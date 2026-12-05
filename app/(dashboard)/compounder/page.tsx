@@ -27,12 +27,13 @@ export default function CompounderDashboard() {
 
   // Live Chamber Status State
   const [rosters, setRosters] = useState<any[]>([])
-  const [nowTime, setNowTime] = useState(new Date())
+  const [nowTime, setNowTime] = useState<Date | null>(null)
 
   const inlineBookingRef = useRef<HTMLInputElement | null>(null)
 
-  useEffect(() => {
+    useEffect(() => {
     setCurrentTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))
+    setNowTime(new Date())
   }, [])
 
   const loadAppointments = async (supabase: any, cId: string) => {
@@ -104,7 +105,9 @@ export default function CompounderDashboard() {
     }
   }, [])
 
-  const getDoctorStatus = (doctorId: string) => {
+    const getDoctorStatus = (doctorId: string) => {
+    if (!nowTime) return { status: 'off-duty', label: 'Loading...', icon: '⚪' }
+    // ... rest of the function stays the same
     const todayStr = `${nowTime.getFullYear()}-${String(nowTime.getMonth() + 1).padStart(2, "0")}-${String(nowTime.getDate()).padStart(2, "0")}`
     const todayRoster = rosters.find(r => r.doctor_id === doctorId && r.date === todayStr)
     if (!todayRoster) return { status: 'off-duty', label: 'Off Duty', icon: '⚪' }
