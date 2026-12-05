@@ -9,6 +9,15 @@ import { Badge } from "@/components/ui/badge"
 import { Textarea } from "@/components/ui/textarea"
 import { LogOut, Users, CheckCircle, Loader2, Clock, X, FileText, UserX, Stethoscope } from "lucide-react"
 
+// Safe date formatter - runs only in browser
+const formatTime = (iso: string) => {
+  try {
+    return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  } catch {
+    return ""
+  }
+}
+
 export default function DoctorDashboard() {
   const router = useRouter()
   const [waiting, setWaiting] = useState<any[]>([])
@@ -173,7 +182,7 @@ export default function DoctorDashboard() {
                       <div>
                         <p className="font-bold text-slate-900 text-lg">{apt.patient_name}</p>
                         <p className="text-sm text-slate-500 flex items-center gap-2">
-                          <Clock className="h-3 w-3" /> {new Date(apt.appointment_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          <Clock className="h-3 w-3" /> {formatTime(apt.appointment_time)}
                         </p>
                       </div>
                     </div>
@@ -223,7 +232,7 @@ export default function DoctorDashboard() {
             <div className="flex justify-between items-start mb-6">
               <div>
                 <h3 className="text-2xl font-bold text-slate-900">{selectedPatient.patient_name}</h3>
-                <p className="text-sm text-slate-500">Token A-{selectedPatient.token_number} • {new Date(selectedPatient.appointment_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
+                <p className="text-sm text-slate-500">Token A-{selectedPatient.token_number} • {formatTime(selectedPatient.appointment_time)}</p>
               </div>
               <Button variant="ghost" size="sm" onClick={closeConsultation}><X className="h-5 w-5" /></Button>
             </div>

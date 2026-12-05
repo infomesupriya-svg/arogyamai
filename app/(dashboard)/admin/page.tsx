@@ -35,7 +35,7 @@ export default function AdminDashboard() {
   // Live Chamber Status State
   const [doctors, setDoctors] = useState<any[]>([])
   const [rosters, setRosters] = useState<any[]>([])
-  const [nowTime, setNowTime] = useState(new Date())
+  const [nowTime, setNowTime] = useState<Date | null>(null)
 
   const [form, setForm] = useState({ 
     email: "", password: "", role: "doctor", 
@@ -47,7 +47,7 @@ export default function AdminDashboard() {
     const today = new Date()
     today.setHours(0, 0, 0, 0)
 
-        const [r1, r2, r3, r4, r5] = await Promise.all([
+    const [r1, r2, r3, r4, r5] = await Promise.all([
       supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).gte("created_at", today.toISOString()).order("created_at", { ascending: false }),
       supabase.from("clinics").select("*").eq("id", cId).single(),
       supabase.from("profiles").select("id, email, role, full_name, phone, doctors(id, name, specialty, degree, designation, consultation_fee)").eq("clinic_id", cId).order("role"),
@@ -95,6 +95,7 @@ export default function AdminDashboard() {
       if (profile.role !== "admin") { router.replace("/login"); return }
       
       setClinicId(profile.clinic_id)
+      setNowTime(new Date()) // Set time here (inside useEffect) to avoid prerender error
       await loadData(supabase, profile.clinic_id)
       if (cancelled) return
 
@@ -120,6 +121,7 @@ export default function AdminDashboard() {
   }, [])
 
   const getDoctorStatus = (doctorId: string) => {
+    if (!nowTime) return { status: 'off-duty', label: 'Loading...', color: 'slate', icon: '⚪' }
     const todayStr = `${nowTime.getFullYear()}-${String(nowTime.getMonth() + 1).padStart(2, "0")}-${String(nowTime.getDate()).padStart(2, "0")}`
     const todayRoster = rosters.find(r => r.doctor_id === doctorId && r.date === todayStr)
     if (!todayRoster) return { status: 'off-duty', label: 'Off Duty Today', color: 'slate', icon: '⚪' }
@@ -233,9 +235,7 @@ export default function AdminDashboard() {
     if (authError) { toast.error("Auth Error: " + authError.message); return }
     if (!authData.user) { toast.error("Failed to create user"); return }
 
-     const userId = authData.user.id
-    
-    // Use upsert to overwrite the blank row created by the database trigger
+    const userId = authData.user.id
     const { error: profileError } = await supabase.from("profiles").upsert(
       { 
         id: userId, 
@@ -344,7 +344,6 @@ export default function AdminDashboard() {
                 <Card><CardContent className="pt-6 text-center"><div className="text-3xl font-bold text-green-600">{stats.completed}</div><p className="text-xs text-slate-500 mt-1">Completed</p></CardContent></Card>
               </div>
 
-              {/* LIVE CHAMBER STATUS CARD */}
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
