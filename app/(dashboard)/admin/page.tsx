@@ -1,0 +1,605 @@
+"use client"
+
+import { useState, useEffect } from "react"
+import { createClient } from "@/lib/supabase/client"
+import { useRouter } from "next/navigation"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
+import { Badge } from "@/components/ui/badge"
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { LogOut, LayoutDashboard, CalendarDays, Users, AlertTriangle, Activity, Clock, Shield, Stethoscope, GraduationCap, Briefcase, Edit, X, Save, Settings, Building2 } from "lucide-react"
+import RosterManager from "@/components/roster-manager"
+import { toast } from "sonner"
+
+const getDoc = (staff: any) => {
+  if (!staff.doctors) return null
+  return Array.isArray(staff.doctors) ? staff.doctors[0] : staff.doctors
+}
+
+export default function AdminDashboard() {
+  const router = useRouter()
+  const [activeTab, setActiveTab] = useState<"overview" | "roster" | "staff" | "settings">("overview")
+  const [clinicId, setClinicId] = useState<string | null>(null)
+  const [emergency, setEmergency] = useState(false)
+  const [stats, setStats] = useState({ total: 0, completed: 0, waiting: 0, withDoctor: 0 })
+  const [activity, setActivity] = useState<any[]>([])
+  const [staffList, setStaffList] = useState<any[]>([])
+  const [staffFilter, setStaffFilter] = useState<"all" | "doctor" | "compounder" | "admin">("all")
+  const [editingId, setEditingId] = useState<string | null>(null)
+
+  // Settings State
+  const [clinicData, setClinicData] = useState({ name: "", address: "", token_prefix: "A", require_booking_fee: true })
+  const [savingSettings, setSavingSettings] = useState(false)
+
+  // Live Chamber Status State
+  const [doctors, setDoctors] = useState<any[]>([])
+  const [rosters, setRosters] = useState<any[]>([])
+  const [nowTime, setNowTime] = useState(new Date())
+
+  const [form, setForm] = useState({ 
+    email: "", password: "", role: "doctor", 
+    fullName: "", phone: "", 
+    specialty: "", degree: "", designation: "", fee: 300 
+  })
+
+  const loadData = async (supabase: any, cId: string) => {
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+
+        const [r1, r2, r3, r4, r5] = await Promise.all([
+      supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).gte("created_at", today.toISOString()).order("created_at", { ascending: false }),
+      supabase.from("clinics").select("*").eq("id", cId).single(),
+      supabase.from("profiles").select("id, email, role, full_name, phone, doctors(id, name, specialty, degree, designation, consultation_fee)").eq("clinic_id", cId).order("role"),
+      supabase.from("doctors").select("id, name, specialty, consultation_fee").eq("clinic_id", cId).eq("is_active", true).order("name"),
+      supabase.from("roster").select("doctor_id, date, start_time, end_time").eq("clinic_id", cId),
+    ])
+    console.log("ERR appts:", r1.error, "| clinic:", r2.error, "| staff:", r3.error, "| docs:", r4.error, "| ros:", r5.error)
+    const appts = r1.data, clinic = r2.data, staff = r3.data, docs = r4.data, ros = r5.data
+
+    if (appts) {
+      setActivity(appts)
+      setStats({
+        total: appts.length,
+        completed: appts.filter((a: any) => a.status === "completed").length,
+        waiting: appts.filter((a: any) => a.status === "checked_in" || a.status === "booked").length,
+        withDoctor: appts.filter((a: any) => a.status === "in_consultation").length,
+      })
+    }
+    if (staff) setStaffList(staff)
+    if (docs) setDoctors(docs)
+    if (ros) setRosters(ros)
+    if (clinic) {
+      setEmergency(!!clinic.emergency_mode)
+      setClinicData({
+        name: clinic.name || "",
+        address: clinic.address || "",
+        token_prefix: clinic.token_prefix || "A",
+        require_booking_fee: clinic.require_booking_fee !== false
+      })
+    }
+  }
+
+  useEffect(() => {
+    const supabase = createClient()
+    let cancelled = false
+    let ch1: any = null
+    let ch2: any = null
+    let clockInterval: any = null
+
+    const setup = async () => {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user || cancelled) return
+      const { data: profile } = await supabase.from("profiles").select("clinic_id, role").eq("id", user.id).single()
+      if (!profile?.clinic_id || cancelled) return
+      if (profile.role !== "admin") { router.replace("/login"); return }
+      
+      setClinicId(profile.clinic_id)
+      await loadData(supabase, profile.clinic_id)
+      if (cancelled) return
+
+      ch1 = supabase.channel(`appts-live-admin-${user.id}`)
+        .on("postgres_changes", { event: "*", schema: "public", table: "appointments", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id))
+        .subscribe()
+      ch2 = supabase.channel(`clinic-live-admin-${user.id}`)
+        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
+          setEmergency(!!payload.new.emergency_mode)
+          setClinicData(prev => ({ ...prev, name: payload.new.name, address: payload.new.address, token_prefix: payload.new.token_prefix, require_booking_fee: payload.new.require_booking_fee !== false }))
+        })
+        .subscribe()
+
+      clockInterval = setInterval(() => setNowTime(new Date()), 30000)
+    }
+    setup()
+    return () => { 
+      cancelled = true
+      if (ch1) supabase.removeChannel(ch1)
+      if (ch2) supabase.removeChannel(ch2)
+      if (clockInterval) clearInterval(clockInterval)
+    }
+  }, [])
+
+  const getDoctorStatus = (doctorId: string) => {
+    const todayStr = `${nowTime.getFullYear()}-${String(nowTime.getMonth() + 1).padStart(2, "0")}-${String(nowTime.getDate()).padStart(2, "0")}`
+    const todayRoster = rosters.find(r => r.doctor_id === doctorId && r.date === todayStr)
+    if (!todayRoster) return { status: 'off-duty', label: 'Off Duty Today', color: 'slate', icon: '⚪' }
+    
+    const nowMins = nowTime.getHours() * 60 + nowTime.getMinutes()
+    const [sh, sm] = todayRoster.start_time.split(':').map(Number)
+    const [eh, em] = todayRoster.end_time.split(':').map(Number)
+    const startMins = sh * 60 + sm
+    const endMins = eh * 60 + em
+    
+    if (nowMins < startMins) return { status: 'upcoming', label: `Arrives ${todayRoster.start_time.slice(0, 5)}`, color: 'amber', icon: '🟡' }
+    if (nowMins <= endMins) return { status: 'in-chamber', label: 'In Chamber Now', color: 'green', icon: '🟢' }
+    return { status: 'ended', label: 'Shift Ended', color: 'red', icon: '🔴' }
+  }
+
+  const toggleEmergency = async () => {
+    if (!clinicId) return
+    const supabase = createClient()
+    const next = !emergency
+    await supabase.auth.getSession()
+    const { data, error } = await supabase.from("clinics").update({ emergency_mode: next }).eq("id", clinicId).select()
+    if (error) toast.error("Failed to toggle emergency")
+    else if (data && data.length > 0) {
+      setEmergency(!!data[0].emergency_mode)
+      toast.success(next ? "🚨 Emergency Mode Activated" : "✅ Emergency Resolved")
+    }
+  }
+
+  const handleUpdateSettings = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!clinicId) return
+    setSavingSettings(true)
+    const supabase = createClient()
+    const { error } = await supabase.from("clinics").update({
+      name: clinicData.name,
+      address: clinicData.address,
+      token_prefix: clinicData.token_prefix,
+      require_booking_fee: clinicData.require_booking_fee
+    }).eq("id", clinicId)
+
+    if (error) toast.error("Failed to save settings")
+    else toast.success("Clinic settings updated successfully")
+    setSavingSettings(false)
+  }
+
+  const toggleBookingMode = async () => {
+    if (!clinicId) return
+    const next = !clinicData.require_booking_fee
+    setClinicData({ ...clinicData, require_booking_fee: next })
+    const supabase = createClient()
+    const { error } = await supabase.from("clinics").update({ require_booking_fee: next }).eq("id", clinicId)
+    if (error) {
+      toast.error("Failed to update mode: " + error.message)
+      setClinicData({ ...clinicData, require_booking_fee: !next })
+    } else {
+      toast.success(next ? "📋 Booking Mode ON" : "⚡ Simple Mode ON")
+    }
+  }
+
+  const handleEditClick = (staff: any) => {
+    const doc = getDoc(staff)
+    setEditingId(staff.id)
+    setForm({
+      email: staff.email, password: "", role: staff.role,
+      fullName: staff.full_name || doc?.name || "", phone: staff.phone || "",
+      specialty: doc?.specialty || "", degree: doc?.degree || "",
+      designation: doc?.designation || "", fee: doc?.consultation_fee || 300
+    })
+  }
+
+  const handleCancelEdit = () => {
+    setEditingId(null)
+    setForm({ email: "", password: "", role: "doctor", fullName: "", phone: "", specialty: "", degree: "", designation: "", fee: 300 })
+  }
+
+  const handleSaveStaff = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!clinicId || !form.email || !form.fullName) return
+    const supabase = createClient()
+
+    if (editingId) {
+      const { error: profileError } = await supabase.from("profiles").update({ full_name: form.fullName, phone: form.phone }).eq("id", editingId)
+      if (profileError) { toast.error("Profile Update Error"); return }
+
+      if (form.role === "doctor") {
+        const rawDoc = staffList.find(s => s.id === editingId)?.doctors
+        const doctorRecord = Array.isArray(rawDoc) ? rawDoc[0] : rawDoc
+
+        if (doctorRecord?.id) {
+          const { error: docError } = await supabase.from("doctors").update({
+            name: form.fullName, specialty: form.specialty, degree: form.degree,
+            designation: form.designation, consultation_fee: form.fee
+          }).eq("id", doctorRecord.id)
+          if (docError) { toast.error("Doctor Update Error"); return }
+        } else {
+          const { error: docError } = await supabase.from("doctors").insert({
+            clinic_id: clinicId, user_id: editingId, name: form.fullName, specialty: form.specialty,
+            degree: form.degree, designation: form.designation, consultation_fee: form.fee, is_active: true
+          })
+          if (docError) { toast.error("Doctor Record Error"); return }
+        }
+      }
+      toast.success("Staff updated successfully")
+      handleCancelEdit()
+      loadData(supabase, clinicId)
+      return
+    }
+
+    if (!form.password) { toast.error("Password is required"); return }
+    const { data: authData, error: authError } = await supabase.auth.signUp({ email: form.email, password: form.password })
+    if (authError) { toast.error("Auth Error: " + authError.message); return }
+    if (!authData.user) { toast.error("Failed to create user"); return }
+
+     const userId = authData.user.id
+    
+    // Use upsert to overwrite the blank row created by the database trigger
+    const { error: profileError } = await supabase.from("profiles").upsert(
+      { 
+        id: userId, 
+        email: form.email, 
+        role: form.role, 
+        clinic_id: clinicId, 
+        full_name: form.fullName, 
+        phone: form.phone 
+      }, 
+      { onConflict: 'id' }
+    )
+    if (profileError) { 
+      toast.error("Profile Error: " + profileError.message); 
+      console.error("Full Profile Error:", profileError);
+      return 
+    }
+
+    if (form.role === "doctor") {
+      const { error: docError } = await supabase.from("doctors").insert({
+        clinic_id: clinicId, user_id: userId, name: form.fullName, specialty: form.specialty,
+        degree: form.degree, designation: form.designation, consultation_fee: form.fee, is_active: true
+      })
+      if (docError) { toast.error("Doctor Record Error"); return }
+    }
+
+    toast.success(`${form.fullName} created successfully!`)
+    handleCancelEdit()
+    loadData(supabase, clinicId)
+  }
+
+  const handleLogout = async () => {
+    const supabase = createClient()
+    await supabase.auth.signOut()
+    router.push("/login")
+  }
+
+  const getRoleBadge = (role: string) => {
+    if (role === "admin") return <Badge className="bg-purple-100 text-purple-700">Admin</Badge>
+    if (role === "doctor") return <Badge className="bg-blue-100 text-blue-700">Doctor</Badge>
+    if (role === "compounder") return <Badge className="bg-emerald-100 text-emerald-700">Compounder</Badge>
+    return <Badge>{role}</Badge>
+  }
+
+  return (
+    <div className="flex h-screen bg-slate-100">
+      <aside className="w-64 bg-slate-900 text-slate-100 flex flex-col">
+        <div className="p-6 border-b border-slate-800">
+          <div className="flex items-center gap-3">
+            <div className="h-10 w-10 rounded-lg bg-purple-600 flex items-center justify-center text-white font-bold text-xl">D</div>
+            <div>
+              <h1 className="font-bold text-lg">DrClinic</h1>
+              <p className="text-xs text-slate-400">Admin Control Room</p>
+            </div>
+          </div>
+        </div>
+        <nav className="flex-1 p-4 space-y-2">
+          <button onClick={() => setActiveTab("overview")} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeTab === "overview" ? "bg-purple-600 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+            <LayoutDashboard className="h-5 w-5" /> Overview
+          </button>
+          <button onClick={() => setActiveTab("roster")} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeTab === "roster" ? "bg-purple-600 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+            <CalendarDays className="h-5 w-5" /> Roster & Schedule
+          </button>
+          <button onClick={() => setActiveTab("staff")} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeTab === "staff" ? "bg-purple-600 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+            <Users className="h-5 w-5" /> Staff Management
+          </button>
+          <button onClick={() => setActiveTab("settings")} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeTab === "settings" ? "bg-purple-600 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+            <Settings className="h-5 w-5" /> Clinic Settings
+          </button>
+        </nav>
+        <div className="p-4 border-t border-slate-800">
+          <Button variant="ghost" onClick={handleLogout} className="w-full justify-start text-slate-400 hover:text-white hover:bg-slate-800">
+            <LogOut className="mr-2 h-4 w-4" /> Logout
+          </Button>
+        </div>
+      </aside>
+
+      <main className="flex-1 overflow-y-auto">
+        <header className="bg-white border-b border-slate-200 px-8 py-4 flex justify-between items-center sticky top-0 z-10">
+          <h2 className="text-xl font-bold text-slate-900 capitalize">
+            {activeTab === "overview" ? "Clinic Overview" : activeTab === "roster" ? "Roster Management" : activeTab === "staff" ? "Staff Management" : "Clinic Settings"}
+          </h2>
+          {emergency && <Badge className="bg-red-100 text-red-700 border border-red-200 px-3 py-1 animate-pulse">🚨 EMERGENCY MODE</Badge>}
+        </header>
+
+        <div className="p-8 max-w-7xl mx-auto space-y-8">
+          {activeTab === "overview" && (
+            <>
+              <Card className={emergency ? "border-red-300 bg-red-50" : "border-green-300 bg-green-50"}>
+                <CardContent className="flex flex-col md:flex-row md:items-center justify-between gap-4 py-5">
+                  <div className="flex items-center gap-3">
+                    <AlertTriangle className={`h-8 w-8 ${emergency ? "text-red-600" : "text-green-600"}`} />
+                    <div>
+                      <p className={`font-bold ${emergency ? "text-red-700" : "text-green-700"}`}>{emergency ? "Queue is PAUSED" : "Clinic operating normally"}</p>
+                      <p className="text-sm text-slate-500">{emergency ? "Compounder cannot add or call patients." : "You can pause the whole queue instantly."}</p>
+                    </div>
+                  </div>
+                  <Button onClick={toggleEmergency} className={emergency ? "bg-green-600 hover:bg-green-700" : "bg-red-600 hover:bg-red-700"}>
+                    {emergency ? "Resolve Emergency" : "Activate Emergency"}
+                  </Button>
+                </CardContent>
+              </Card>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <Card><CardContent className="pt-6 text-center"><div className="text-3xl font-bold text-slate-900">{stats.total}</div><p className="text-xs text-slate-500 mt-1">Total Today</p></CardContent></Card>
+                <Card><CardContent className="pt-6 text-center"><div className="text-3xl font-bold text-blue-600">{stats.waiting}</div><p className="text-xs text-slate-500 mt-1">Waiting</p></CardContent></Card>
+                <Card><CardContent className="pt-6 text-center"><div className="text-3xl font-bold text-orange-600">{stats.withDoctor}</div><p className="text-xs text-slate-500 mt-1">In Consult</p></CardContent></Card>
+                <Card><CardContent className="pt-6 text-center"><div className="text-3xl font-bold text-green-600">{stats.completed}</div><p className="text-xs text-slate-500 mt-1">Completed</p></CardContent></Card>
+              </div>
+
+              {/* LIVE CHAMBER STATUS CARD */}
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <Stethoscope className="h-5 w-5 text-purple-600" /> Live Chamber Status
+                  </CardTitle>
+                  <CardDescription>Real-time doctor availability based on today's roster. Updates every 30s.</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  {doctors.length === 0 ? (
+                    <p className="text-center text-slate-500 py-8">No doctors in the clinic.</p>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {doctors.map(doc => {
+                        const st = getDoctorStatus(doc.id)
+                        return (
+                          <div key={doc.id} className={`p-4 rounded-lg border ${st.status === 'in-chamber' ? 'bg-green-50 border-green-200' : st.status === 'upcoming' ? 'bg-amber-50 border-amber-200' : st.status === 'ended' ? 'bg-red-50 border-red-200' : 'bg-slate-50 border-slate-200'}`}>
+                            <div className="flex items-start justify-between mb-2">
+                              <div>
+                                <p className="font-bold text-slate-900">{doc.name}</p>
+                                <p className="text-xs text-slate-500">{doc.specialty || 'General'}</p>
+                              </div>
+                              <span className="text-xl">{st.icon}</span>
+                            </div>
+                            <div className="flex items-center justify-between">
+                              <span className={`text-xs font-semibold ${st.color === 'green' ? 'text-green-700' : st.color === 'amber' ? 'text-amber-700' : st.color === 'red' ? 'text-red-700' : 'text-slate-500'}`}>
+                                {st.label}
+                              </span>
+                              <span className="text-xs text-slate-400">₹{doc.consultation_fee}</span>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader><CardTitle className="flex items-center gap-2"><Activity className="h-5 w-5 text-purple-600" /> Live Activity Feed</CardTitle></CardHeader>
+                <CardContent>
+                  {activity.length === 0 ? <p className="text-center text-slate-500 py-8">No activity today.</p> : (
+                    <div className="space-y-2 max-h-[400px] overflow-y-auto">
+                      {activity.map((a) => (
+                        <div key={a.id} className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-100">
+                          <div className="flex items-center gap-3">
+                            <div className="h-8 w-8 rounded-full bg-purple-100 flex items-center justify-center font-bold text-purple-700 text-xs">A-{a.token_number}</div>
+                            <div>
+                              <p className="font-medium text-slate-900 text-sm">{a.patient_name}</p>
+                              {a.doctors?.name && <p className="text-xs text-purple-600">🩺 {a.doctors.name}</p>}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs text-slate-400 flex items-center gap-1"><Clock className="h-3 w-3" /> {new Date(a.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                            <Badge variant={a.status === 'completed' ? 'default' : 'secondary'} className={a.status === 'completed' ? 'bg-green-100 text-green-700' : ''}>{a.status}</Badge>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </>
+          )}
+
+          {activeTab === "roster" && clinicId && <RosterManager clinicId={clinicId} />}
+
+          {activeTab === "staff" && (
+            <div className="space-y-6">
+              <div className="flex gap-2 bg-white p-1.5 rounded-xl border border-slate-200 w-fit">
+                {([
+                  { key: "all", label: "All Staff" },
+                  { key: "doctor", label: "Doctors" },
+                  { key: "compounder", label: "Compounders" },
+                  { key: "admin", label: "Admins" },
+                ] as const).map(tab => {
+                  const count = tab.key === "all" ? staffList.length : staffList.filter(s => s.role === tab.key).length
+                  return (
+                    <button key={tab.key} onClick={() => setStaffFilter(tab.key)} className={`px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 ${staffFilter === tab.key ? "bg-purple-600 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}>
+                      {tab.label}
+                      <span className={`text-xs px-1.5 py-0.5 rounded-full ${staffFilter === tab.key ? "bg-white/20 text-white" : "bg-slate-200 text-slate-600"}`}>{count}</span>
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <Card className="lg:col-span-1 h-fit">
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      {editingId ? <><Edit className="h-5 w-5 text-purple-600" /> Edit Staff</> : <><Shield className="h-5 w-5 text-purple-600" /> Add New Staff</>}
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <form onSubmit={handleSaveStaff} className="space-y-4">
+                      <div>
+                        <label className="text-xs font-medium text-slate-600">Role {editingId && "(Locked)"}</label>
+                        <select value={form.role} onChange={e => setForm({...form, role: e.target.value})} disabled={!!editingId} className="w-full border border-slate-200 rounded-md px-3 py-2 text-sm bg-white disabled:bg-slate-100">
+                          <option value="doctor">Doctor</option>
+                          <option value="compounder">Compounder</option>
+                          <option value="admin">Admin</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-xs font-medium text-slate-600">Full Name</label>
+                        <Input value={form.fullName} onChange={e => setForm({...form, fullName: e.target.value})} placeholder={form.role === 'doctor' ? "Dr. John Doe" : "Jane Smith"} required />
+                      </div>
+                      <div>
+                        <label className="text-xs font-medium text-slate-600">Email (Login)</label>
+                        <Input type="email" value={form.email} onChange={e => setForm({...form, email: e.target.value})} placeholder="staff@drclinic.in" required disabled={!!editingId} className="disabled:bg-slate-100" />
+                      </div>
+                      <div>
+                        <label className="text-xs font-medium text-slate-600">Phone Number</label>
+                        <Input value={form.phone} onChange={e => setForm({...form, phone: e.target.value})} placeholder="+91 98765 43210" />
+                      </div>
+                      {!editingId && (
+                        <div>
+                          <label className="text-xs font-medium text-slate-600">Temporary Password</label>
+                          <Input type="password" value={form.password} onChange={e => setForm({...form, password: e.target.value})} placeholder="Min 6 chars" minLength={6} required />
+                        </div>
+                      )}
+                      {form.role === "doctor" && (
+                        <div className="space-y-4 pt-4 border-t border-slate-100">
+                          <p className="text-xs font-bold text-purple-600 uppercase tracking-wide">Medical Profile</p>
+                          <div>
+                            <label className="text-xs font-medium text-slate-600">Specialty</label>
+                            <Input value={form.specialty} onChange={e => setForm({...form, specialty: e.target.value})} placeholder="e.g. Cardiology" />
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="text-xs font-medium text-slate-600">Degree</label>
+                              <Input value={form.degree} onChange={e => setForm({...form, degree: e.target.value})} placeholder="MBBS, MD" />
+                            </div>
+                            <div>
+                              <label className="text-xs font-medium text-slate-600">Designation</label>
+                              <Input value={form.designation} onChange={e => setForm({...form, designation: e.target.value})} placeholder="Consultant" />
+                            </div>
+                          </div>
+                          <div>
+                            <label className="text-xs font-medium text-slate-600">Consultation Fee (₹)</label>
+                            <Input type="number" value={form.fee} onChange={e => setForm({...form, fee: Number(e.target.value)})} />
+                          </div>
+                        </div>
+                      )}
+                      <div className="flex gap-2">
+                        {editingId && (
+                          <Button type="button" variant="outline" onClick={handleCancelEdit} className="flex-1">
+                            <X className="mr-2 h-4 w-4" /> Cancel
+                          </Button>
+                        )}
+                        <Button type="submit" className={`flex-1 ${editingId ? "bg-blue-600 hover:bg-blue-700" : "bg-purple-600 hover:bg-purple-700"}`}>
+                          <Save className="mr-2 h-4 w-4" /> {editingId ? "Update Staff" : "Create Staff"}
+                        </Button>
+                      </div>
+                    </form>
+                  </CardContent>
+                </Card>
+                <Card className="lg:col-span-2">
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      {staffFilter === "doctor" ? <Stethoscope className="h-5 w-5 text-blue-600" /> :
+                       staffFilter === "compounder" ? <Users className="h-5 w-5 text-emerald-600" /> :
+                       staffFilter === "admin" ? <Shield className="h-5 w-5 text-purple-600" /> :
+                       <Users className="h-5 w-5 text-purple-600" />}
+                      {staffFilter === "all" ? "All Staff" : `${staffFilter.charAt(0).toUpperCase() + staffFilter.slice(1)}s`}
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    {(() => {
+                      const filtered = staffFilter === "all" ? staffList : staffList.filter(s => s.role === staffFilter)
+                      if (filtered.length === 0) return <p className="text-slate-500 text-sm py-8 text-center">No {staffFilter === "all" ? "staff" : staffFilter + "s"} found.</p>
+                      return (
+                        <div className="space-y-3">
+                          {filtered.map((s) => {
+                            const doc = getDoc(s)
+                            return (
+                              <div key={s.id} className="flex items-center justify-between p-4 bg-slate-50 rounded-lg border border-slate-100 hover:shadow-sm transition-shadow">
+                                <div className="flex items-center gap-4 flex-1">
+                                  <div className={`h-11 w-11 rounded-full flex items-center justify-center font-bold text-white ${s.role === 'doctor' ? 'bg-blue-600' : s.role === 'compounder' ? 'bg-emerald-600' : 'bg-purple-600'}`}>
+                                    {(s.full_name || doc?.name || s.email).charAt(0).toUpperCase()}
+                                  </div>
+                                  <div className="flex-1 min-w-0">
+                                    <div className="flex items-center gap-2 mb-1">
+                                      <p className="font-bold text-slate-900 truncate">{s.full_name || doc?.name || s.email}</p>
+                                      {staffFilter === "all" && getRoleBadge(s.role)}
+                                    </div>
+                                    <p className="text-sm text-slate-500 truncate">{s.email} {s.phone && `• 📞 ${s.phone}`}</p>
+                                    {s.role === 'doctor' && doc && (
+                                      <div className="flex flex-wrap gap-2 mt-2 text-xs">
+                                        {doc.specialty && <Badge variant="outline" className="text-blue-600 border-blue-200">{doc.specialty}</Badge>}
+                                        {doc.degree && <Badge variant="outline" className="text-slate-600 border-slate-200 flex items-center gap-1"><GraduationCap className="h-3 w-3" /> {doc.degree}</Badge>}
+                                        {doc.designation && <Badge variant="outline" className="text-slate-600 border-slate-200 flex items-center gap-1"><Briefcase className="h-3 w-3" /> {doc.designation}</Badge>}
+                                        <span className="text-slate-500 self-center font-semibold">Fee: ₹{doc.consultation_fee}</span>
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                                <Button variant="ghost" size="sm" onClick={() => handleEditClick(s)} className="ml-2">
+                                  <Edit className="h-4 w-4 text-slate-500" />
+                                </Button>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )
+                    })()}
+                  </CardContent>
+                </Card>
+              </div>
+            </div>
+          )}
+
+          {activeTab === "settings" && (
+            <div className="max-w-2xl mx-auto">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2"><Building2 className="h-5 w-5 text-purple-600" /> Clinic Information</CardTitle>
+                  <CardDescription>Update your clinic's public details and token configuration.</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <form onSubmit={handleUpdateSettings} className="space-y-6">
+                    <div>
+                      <label className="text-sm font-medium text-slate-700">Clinic Name</label>
+                      <Input value={clinicData.name} onChange={e => setClinicData({...clinicData, name: e.target.value})} placeholder="e.g. Model Chamber, Bankura" required />
+                    </div>
+                    <div>
+                      <label className="text-sm font-medium text-slate-700">Address</label>
+                      <Textarea value={clinicData.address} onChange={e => setClinicData({...clinicData, address: e.target.value})} placeholder="Full address for prescriptions and receipts" rows={3} />
+                    </div>
+                    <div className="flex items-center justify-between p-4 bg-slate-50 rounded-lg border border-slate-200">
+                      <div>
+                        <p className="text-sm font-medium text-slate-700">Require Booking Fee</p>
+                        <p className="text-xs text-slate-500">ON = strict booking flow. OFF = simple queue (no booking).</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={toggleBookingMode}
+                        className={`relative h-7 w-12 rounded-full transition-colors ${clinicData.require_booking_fee ? "bg-purple-600" : "bg-slate-300"}`}
+                      >
+                        <span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${clinicData.require_booking_fee ? "left-6" : "left-1"}`} />
+                      </button>
+                    </div>
+                    <div>
+                      <label className="text-sm font-medium text-slate-700">Token Prefix</label>
+                      <Input value={clinicData.token_prefix} onChange={e => setClinicData({...clinicData, token_prefix: e.target.value})} placeholder="A" maxLength={3} />
+                      <p className="text-xs text-slate-500 mt-1">The letter used before token numbers (e.g., 'A' makes tokens like A-1, A-2).</p>
+                    </div>
+                    <Button type="submit" disabled={savingSettings} className="bg-purple-600 hover:bg-purple-700">
+                      {savingSettings ? "Saving..." : "Save Settings"}
+                    </Button>
+                  </form>
+                </CardContent>
+              </Card>
+            </div>
+          )}
+        </div>
+      </main>
+    </div>
+  )
+}
