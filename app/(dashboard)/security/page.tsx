@@ -16,6 +16,7 @@ export default function SecurityTestPage() {
     const supabase = createClient()
     const { data: { user } } = await supabase.auth.getUser()
     const { data: profile } = await supabase.from("profiles").select("clinic_id, role").eq("id", user!.id).single()
+    if (!profile) throw new Error("No profile found for this user")
     return { supabase, profile }
   }
 
