@@ -12,11 +12,14 @@ export default function SecurityTestPage() {
   const [log, setLog] = useState<string[]>([])
   const add = (line: string) => setLog((l) => [...l, line])
 
-  const getMe = async () => {
+    const getMe = async () => {
     const supabase = createClient()
     const { data: { user } } = await supabase.auth.getUser()
-    const { data: profile } = await supabase.from("profiles").select("clinic_id, role").eq("id", user!.id).single()
-    if (!profile) throw new Error("No profile found for this user")
+    if (!user) throw new Error("Not logged in")
+    
+    const { data: profile } = await supabase.from("profiles").select("clinic_id, role").eq("id", user.id).single()
+    if (!profile) throw new Error("Profile not found") // This fixes the build error
+    
     return { supabase, profile }
   }
 
@@ -27,9 +30,11 @@ export default function SecurityTestPage() {
       token_number: 900, appointment_time: new Date().toISOString(),
     }]).select()
     if (error) add(`🚫 HACK 1 (create in my clinic): BLOCKED — ${error.message}`)
-    else {
+        else {
       add(`✅ HACK 1 (create in my clinic): ALLOWED for role '${profile.role}' (as designed). Auto-cancelling test row...`)
-      await supabase.from("appointments").update({ status: "cancelled" }).eq("id", data![0].id)
+      if (data && data.length > 0) {
+        await supabase.from("appointments").update({ status: "cancelled" }).eq("id", data[0].id)
+      }
       add("   → test row cancelled, queue stays clean.")
     }
   }
