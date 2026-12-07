@@ -22,7 +22,15 @@ export default function CompounderDashboard() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [clinicSettings, setClinicSettings] = useState({ is_transactional: true, require_booking_fee: true })
 
-  const [form, setForm] = useState({ patientName: "", phone: "", altPhone: "", doctorId: "" })
+  // 👇 form now includes the two fee options
+  const [form, setForm] = useState({
+    patientName: "",
+    phone: "",
+    altPhone: "",
+    doctorId: "",
+    payBooking: false,
+    payConsult: false
+  })
 
   const getDoctorStatus = (doctorId: string) => {
     if (!nowTime) return { status: 'off-duty', label: 'Loading...', color: 'slate', icon: '⚪' }
@@ -41,7 +49,6 @@ export default function CompounderDashboard() {
     const [docsRes, rosRes, apptsRes] = await Promise.all([
       supabase.from("doctors").select("id, name, specialty, consultation_fee").eq("clinic_id", cId).eq("is_active", true).order("name"),
       supabase.from("roster").select("doctor_id, date, start_time, end_time").eq("clinic_id", cId),
-      // 👇 Include online bookings
       supabase.from("appointments").select("*").eq("clinic_id", cId).in("status", ["waiting", "booked"]).order("created_at", { ascending: true })
     ])
     if (docsRes.data) setDoctors(docsRes.data)
@@ -100,6 +107,7 @@ export default function CompounderDashboard() {
 
     const supabase = createClient()
     const doc = doctors.find(d => d.id === form.doctorId)
+
     const { error } = await supabase.from("appointments").insert({
       clinic_id: clinicId,
       doctor_id: form.doctorId,
@@ -109,22 +117,22 @@ export default function CompounderDashboard() {
       token_number: queue.length + 1,
       status: "waiting",
       appointment_time: new Date().toISOString(),
-      // 👇 Walk-ins start unpaid
-      booking_fee_paid: false,
-      consultation_fee_paid: false,
+      // 👇 Save what the compounder collected at the counter
+      booking_fee_paid: form.payBooking,
+      consultation_fee_paid: form.payConsult,
       booking_fee_amount: 100,
       consultation_fee_amount: doc?.consultation_fee || 0
     })
 
     if (error) toast.error("Failed to add patient: " + error.message)
     else {
-      toast.success(`✅ ${form.patientName} added (Token #${queue.length + 1})`)
-      setForm({ patientName: "", phone: "", altPhone: "", doctorId: "" })
+      const collected = (form.payBooking ? 100 : 0) + (form.payConsult ? (doc?.consultation_fee || 0) : 0)
+      toast.success(`✅ ${form.patientName} added (Token #${queue.length + 1})${collected > 0 ? ` • ₹${collected} collected` : ""}`)
+      setForm({ patientName: "", phone: "", altPhone: "", doctorId: "", payBooking: false, payConsult: false })
       loadAll(supabase, clinicId)
     }
   }
 
-  // 👇 STEP 1: Collect booking fee
   const collectBookingFee = async (appt: any) => {
     const supabase = createClient()
     const { error } = await supabase.from("appointments").update({ booking_fee_paid: true }).eq("id", appt.id)
@@ -132,7 +140,6 @@ export default function CompounderDashboard() {
     else toast.success(`✅ Booking fee ₹${appt.booking_fee_amount || 100} collected`)
   }
 
-  // 👇 STEP 2: Collect consultation fee
   const collectConsultFee = async (appt: any) => {
     const supabase = createClient()
     const { error } = await supabase.from("appointments").update({ consultation_fee_paid: true }).eq("id", appt.id)
@@ -140,7 +147,6 @@ export default function CompounderDashboard() {
     else toast.success(`✅ Consultation fee ₹${appt.consultation_fee_amount} collected`)
   }
 
-  // 👇 STEP 3: Call patient
   const updateStatus = async (apptId: string, newStatus: string) => {
     const supabase = createClient()
     const { error } = await supabase.from("appointments").update({ status: newStatus }).eq("id", apptId)
@@ -155,13 +161,13 @@ export default function CompounderDashboard() {
   }
 
   const selectedDoctor = doctors.find(d => d.id === form.doctorId)
+  const collectedNow = (form.payBooking ? 100 : 0) + (form.payConsult ? (selectedDoctor?.consultation_fee || 0) : 0)
 
-  // 👇 Payment step logic
   const getPaymentStep = (appt: any) => {
-    if (!clinicSettings.is_transactional) return "call" // Privacy mode: no payments
-    if (!appt.booking_fee_paid) return "booking"       // Step 1
-    if (!appt.consultation_fee_paid && (appt.consultation_fee_amount || 0) > 0) return "consult" // Step 2
-    return "call"                                       // Step 3
+    if (!clinicSettings.is_transactional) return "call"
+    if (!appt.booking_fee_paid) return "booking"
+    if (!appt.consultation_fee_paid && (appt.consultation_fee_amount || 0) > 0) return "consult"
+    return "call"
   }
 
   if (loading) return <div className="flex h-screen items-center justify-center">Loading...</div>
@@ -198,6 +204,7 @@ export default function CompounderDashboard() {
         </header>
 
         <div className="p-4 md:p-8 max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-6 md:gap-8">
+          {/* Add Patient Form */}
           <Card className="lg:col-span-1 h-fit">
             <CardHeader>
               <CardTitle className="flex items-center gap-2"><UserPlus className="h-5 w-5 text-purple-600" /> Add Patient</CardTitle>
@@ -217,18 +224,44 @@ export default function CompounderDashboard() {
                     })}
                   </select>
                 </div>
+
+                {/* 👇 TWO FEE OPTIONS FOR COMPOUNDER */}
                 {clinicSettings.is_transactional && selectedDoctor && (
-                  <div className="p-3 bg-purple-50 border border-purple-200 rounded-lg text-xs text-purple-700 space-y-1">
-                    <div className="flex justify-between"><span>Booking Fee (collect first)</span><strong>₹100</strong></div>
-                    <div className="flex justify-between"><span>Consultation Fee (collect next)</span><strong>₹{selectedDoctor.consultation_fee || 0}</strong></div>
+                  <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
+                    <p className="text-xs font-semibold text-slate-700 flex items-center gap-1">
+                      <IndianRupee className="h-3 w-3 text-purple-600" /> Counter Payment (collected now)
+                    </p>
+                    <label className="flex items-center justify-between p-2.5 bg-white rounded-md border border-slate-200 cursor-pointer">
+                      <span className="text-xs font-medium text-slate-700">Booking Fee</span>
+                      <span className="flex items-center gap-2">
+                        <span className="text-xs font-bold text-slate-900">₹100</span>
+                        <input type="checkbox" checked={form.payBooking} onChange={e => setForm({ ...form, payBooking: e.target.checked })} className="h-4 w-4 accent-purple-600" />
+                      </span>
+                    </label>
+                    <label className="flex items-center justify-between p-2.5 bg-white rounded-md border border-slate-200 cursor-pointer">
+                      <span className="text-xs font-medium text-slate-700">Consultation Fee</span>
+                      <span className="flex items-center gap-2">
+                        <span className="text-xs font-bold text-slate-900">₹{selectedDoctor.consultation_fee || 0}</span>
+                        <input type="checkbox" checked={form.payConsult} onChange={e => setForm({ ...form, payConsult: e.target.checked })} className="h-4 w-4 accent-purple-600" />
+                      </span>
+                    </label>
+                    <div className="flex items-center justify-between pt-1 border-t border-slate-200">
+                      <span className="text-xs font-semibold text-slate-600">Collected now</span>
+                      <span className="text-sm font-bold text-purple-700">₹{collectedNow}</span>
+                    </div>
+                    {collectedNow === 0 && (
+                      <p className="text-[10px] text-amber-600">Uncollected fees will appear as payment steps in the queue.</p>
+                    )}
                   </div>
                 )}
+
                 <Button type="submit" className="w-full bg-purple-600 hover:bg-purple-700"><UserPlus className="mr-2 h-4 w-4" /> Add to Queue</Button>
               </form>
             </CardContent>
           </Card>
 
           <div className="lg:col-span-2 space-y-6 md:space-y-8">
+            {/* Live Chamber Status */}
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2"><Stethoscope className="h-5 w-5 text-purple-600" /> Live Chamber Status</CardTitle>
@@ -260,6 +293,7 @@ export default function CompounderDashboard() {
               </CardContent>
             </Card>
 
+            {/* Waiting Queue */}
             <Card>
               <CardHeader className="flex flex-row items-center justify-between">
                 <CardTitle className="flex items-center gap-2"><Clock className="h-5 w-5 text-blue-600" /> Waiting Queue</CardTitle>
@@ -288,7 +322,6 @@ export default function CompounderDashboard() {
                                 <span className="flex items-center gap-1"><Phone className="h-3 w-3" /> {appt.patient_phone}</span>
                                 {appt.patient_alt_phone && <span className="text-slate-400">(Alt: {appt.patient_alt_phone})</span>}
                               </div>
-                              {/* 👇 Payment status badges */}
                               {clinicSettings.is_transactional && (
                                 <div className="flex gap-1.5 mt-2 flex-wrap">
                                   <Badge className={appt.booking_fee_paid ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}>
@@ -304,7 +337,6 @@ export default function CompounderDashboard() {
                             </div>
                           </div>
 
-                          {/* 👇 SEQUENTIAL ACTION BUTTONS */}
                           <div className="flex gap-2 flex-shrink-0 flex-wrap">
                             {step === "booking" && (
                               <Button size="sm" onClick={() => collectBookingFee(appt)} className="bg-amber-600 hover:bg-amber-700">
