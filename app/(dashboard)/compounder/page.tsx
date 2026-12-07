@@ -104,6 +104,8 @@ export default function CompounderDashboard() {
 
     const supabase = createClient()
     const doc = doctors.find((d: any) => d.id === form.doctorId)
+    // 👇 Booking fee obligation only exists when require_booking_fee is ON
+    const bookingApplicable = clinicSettings.is_transactional && clinicSettings.require_booking_fee
 
     const { error } = await supabase.from("appointments").insert({
       clinic_id: clinicId,
@@ -114,15 +116,15 @@ export default function CompounderDashboard() {
       token_number: queue.length + 1,
       status: "waiting",
       appointment_time: new Date().toISOString(),
-      booking_fee_paid: form.payBooking,
+      booking_fee_paid: bookingApplicable ? form.payBooking : true,
       consultation_fee_paid: form.payConsult,
-      booking_fee_amount: 100,
+      booking_fee_amount: bookingApplicable ? 100 : 0,
       consultation_fee_amount: doc?.consultation_fee || 0
     })
 
     if (error) toast.error("Failed to add patient: " + error.message)
     else {
-      const collected = (form.payBooking ? 100 : 0) + (form.payConsult ? (doc?.consultation_fee || 0) : 0)
+      const collected = (bookingApplicable && form.payBooking ? 100 : 0) + (form.payConsult ? (doc?.consultation_fee || 0) : 0)
       toast.success(`✅ ${form.patientName} added (Token #${queue.length + 1})${collected > 0 ? ` • ₹${collected} collected` : ""}`)
       setForm({ patientName: "", phone: "", altPhone: "", doctorId: "", payBooking: false, payConsult: false })
       loadAll(supabase, clinicId)
@@ -171,11 +173,13 @@ export default function CompounderDashboard() {
   }
 
   const selectedDoctor = doctors.find((d: any) => d.id === form.doctorId)
-  const collectedNow = (form.payBooking ? 100 : 0) + (form.payConsult ? (selectedDoctor?.consultation_fee || 0) : 0)
+  const bookingApplicable = clinicSettings.is_transactional && clinicSettings.require_booking_fee
+  const collectedNow = (bookingApplicable && form.payBooking ? 100 : 0) + (form.payConsult ? (selectedDoctor?.consultation_fee || 0) : 0)
 
+  // 👇 STEP LOGIC: booking step skipped entirely when require_booking_fee is OFF
   const getPaymentStep = (appt: any) => {
     if (!clinicSettings.is_transactional) return "call"
-    if (!appt.booking_fee_paid) return "booking"
+    if (clinicSettings.require_booking_fee && !appt.booking_fee_paid) return "booking"
     if (!appt.consultation_fee_paid && (appt.consultation_fee_amount || 0) > 0) return "consult"
     return "call"
   }
@@ -244,19 +248,21 @@ export default function CompounderDashboard() {
                   </select>
                 </div>
 
-                {/* Two Fee Options for Compounder */}
+                {/* 👇 COUNTER PAYMENT BOX — adapts to mode */}
                 {clinicSettings.is_transactional && selectedDoctor && (
                   <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
                     <p className="text-xs font-semibold text-slate-700 flex items-center gap-1">
                       <IndianRupee className="h-3 w-3 text-purple-600" /> Counter Payment (collected now)
                     </p>
-                    <label className="flex items-center justify-between p-2.5 bg-white rounded-md border border-slate-200 cursor-pointer">
-                      <span className="text-xs font-medium text-slate-700">Booking Fee</span>
-                      <span className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-slate-900">₹100</span>
-                        <input type="checkbox" checked={form.payBooking} onChange={e => setForm({ ...form, payBooking: e.target.checked })} className="h-4 w-4 accent-purple-600" />
-                      </span>
-                    </label>
+                    {bookingApplicable && (
+                      <label className="flex items-center justify-between p-2.5 bg-white rounded-md border border-slate-200 cursor-pointer">
+                        <span className="text-xs font-medium text-slate-700">Booking Fee</span>
+                        <span className="flex items-center gap-2">
+                          <span className="text-xs font-bold text-slate-900">₹100</span>
+                          <input type="checkbox" checked={form.payBooking} onChange={e => setForm({ ...form, payBooking: e.target.checked })} className="h-4 w-4 accent-purple-600" />
+                        </span>
+                      </label>
+                    )}
                     <label className="flex items-center justify-between p-2.5 bg-white rounded-md border border-slate-200 cursor-pointer">
                       <span className="text-xs font-medium text-slate-700">Consultation Fee</span>
                       <span className="flex items-center gap-2">
@@ -268,7 +274,11 @@ export default function CompounderDashboard() {
                       <span className="text-xs font-semibold text-slate-600">Collected now</span>
                       <span className="text-sm font-bold text-purple-700">₹{collectedNow}</span>
                     </div>
-                    {collectedNow === 0 && <p className="text-[10px] text-amber-600">Uncollected fees will appear as payment steps in the queue.</p>}
+                    {collectedNow === 0 && (
+                      <p className="text-[10px] text-amber-600">
+                        {bookingApplicable ? "Uncollected fees will appear as payment steps in the queue." : "Consultation fee will appear as a payment step in the queue."}
+                      </p>
+                    )}
                   </div>
                 )}
 
@@ -328,7 +338,6 @@ export default function CompounderDashboard() {
                         <span className="font-semibold text-slate-900 truncate">{a.patient_name}</span>
                         <span className="text-xs text-slate-500 truncate">with {a.doctors?.name || "Doctor"}</span>
                       </div>
-                      {/* 👇 UPDATED: Clear status */}
                       <Badge className="bg-amber-100 text-amber-700 flex-shrink-0">🩺 With Doctor</Badge>
                     </div>
                   ))}
@@ -369,9 +378,12 @@ export default function CompounderDashboard() {
                               </div>
                               {clinicSettings.is_transactional && (
                                 <div className="flex gap-1.5 mt-2 flex-wrap">
-                                  <Badge className={appt.booking_fee_paid ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}>
-                                    Booking ₹{appt.booking_fee_amount || 100}: {appt.booking_fee_paid ? "Paid" : "Due"}
-                                  </Badge>
+                                  {/* 👇 Booking badge only when applicable */}
+                                  {bookingApplicable && (
+                                    <Badge className={appt.booking_fee_paid ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}>
+                                      Booking ₹{appt.booking_fee_amount || 100}: {appt.booking_fee_paid ? "Paid" : "Due"}
+                                    </Badge>
+                                  )}
                                   {(appt.consultation_fee_amount || 0) > 0 && (
                                     <Badge className={appt.consultation_fee_paid ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}>
                                       Consult ₹{appt.consultation_fee_amount}: {appt.consultation_fee_paid ? "Paid" : "Due"}
@@ -395,7 +407,6 @@ export default function CompounderDashboard() {
                             )}
                             {step === "call" && (
                               doctorBusy ? (
-                                /* 👇 UPDATED: Clear status */
                                 <Badge className="bg-slate-100 text-slate-600 border border-slate-300 flex items-center gap-1">
                                   <Lock className="h-3 w-3" /> Doctor Busy — Waiting
                                 </Badge>
@@ -404,7 +415,6 @@ export default function CompounderDashboard() {
                                   Call
                                 </Button>
                               ) : (
-                                /* 👇 UPDATED: Clear status */
                                 <Badge className="bg-blue-50 text-blue-700 border border-blue-200 flex items-center gap-1">
                                   <Hourglass className="h-3 w-3" /> In Queue — Waiting
                                 </Badge>
