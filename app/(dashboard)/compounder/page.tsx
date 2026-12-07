@@ -239,14 +239,14 @@ export default function CompounderDashboard() {
                 <div>
                   <Label className="text-xs">Select Doctor *</Label>
                   <select value={form.doctorId} onChange={e => setForm({ ...form, doctorId: e.target.value })} required className="w-full border border-slate-200 rounded-md px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-purple-500">
-                    <option value="" disabled>Choose a doctor</option>
-                    {doctors.map((doc: any) => {
-                      const st = getDoctorStatus(doc.id)
-                      const busy = busyDoctorIds.has(doc.id)
-                      const docName = doc.name || "Doctor";
-                      return <option key={doc.id} value={doc.id}>{docName} — {busy ? "🔴 In Consultation" : st.label} {busy ? "" : st.icon}{clinicSettings.is_transactional && doc.consultation_fee ? ` (₹${doc.consultation_fee})` : ""}</option>
-                    })}
-                  </select>
+                  <option value="" disabled>Choose a doctor</option>
+                  {doctors.map((doc: any) => {
+                    const st = getDoctorStatus(doc.id)
+                    const busy = busyDoctorIds.has(doc.id)
+                    const docName = doc.name || "Doctor"
+                    return <option key={doc.id} value={doc.id}>{docName} — {busy ? "🔴 In Consultation" : st.label} {busy ? "" : st.icon}{clinicSettings.is_transactional && doc.consultation_fee ? ` (₹${doc.consultation_fee})` : ""}</option>
+                  })}
+                </select>
                 </div>
 
                 {/* 👇 COUNTER PAYMENT BOX — adapts to mode */}
@@ -376,6 +376,11 @@ export default function CompounderDashboard() {
                               <div className="flex items-center gap-3 text-xs text-slate-500 mt-1 flex-wrap">
                                 <span className="flex items-center gap-1"><Phone className="h-3 w-3" /> {appt.patient_phone}</span>
                                 {appt.patient_alt_phone && <span className="text-slate-400">(Alt: {appt.patient_alt_phone})</span>}
+                                {appt.doctors?.name && (
+                                  <span className="flex items-center gap-1 text-purple-600 font-medium">
+                                    🩺 {appt.doctors.name}
+                                  </span>
+                                )}
                               </div>
                               {clinicSettings.is_transactional && (
                                 <div className="flex gap-1.5 mt-2 flex-wrap">
