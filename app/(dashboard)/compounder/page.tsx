@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { LogOut, UserPlus, Users, Phone, XCircle, Clock, Stethoscope } from "lucide-react"
+import { LogOut, UserPlus, Users, Phone, XCircle, Clock, Stethoscope, Menu, X } from "lucide-react"
 import { toast } from "sonner"
 
 export default function CompounderDashboard() {
@@ -19,6 +19,10 @@ export default function CompounderDashboard() {
   const [rosters, setRosters] = useState<any[]>([])
   const [queue, setQueue] = useState<any[]>([])
   const [nowTime, setNowTime] = useState<Date | null>(null)
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+
+  // 👇 NEW: Clinic financial settings
+  const [clinicSettings, setClinicSettings] = useState({ is_transactional: true, require_booking_fee: true })
 
   const [form, setForm] = useState({
     patientName: "",
@@ -27,7 +31,6 @@ export default function CompounderDashboard() {
     doctorId: ""
   })
 
-  // 👇 Restored: doctor availability from roster + current time
   const getDoctorStatus = (doctorId: string) => {
     if (!nowTime) return { status: 'off-duty', label: 'Loading...', color: 'slate', icon: '⚪' }
     const todayStr = `${nowTime.getFullYear()}-${String(nowTime.getMonth() + 1).padStart(2, "0")}-${String(nowTime.getDate()).padStart(2, "0")}`
@@ -45,9 +48,10 @@ export default function CompounderDashboard() {
     return { status: 'ended', label: 'Shift Ended', color: 'red', icon: '🔴' }
   }
 
+  // 👇 UPDATED: doctors now include consultation_fee
   const loadAll = async (supabase: any, cId: string) => {
     const [docsRes, rosRes, apptsRes] = await Promise.all([
-      supabase.from("doctors").select("id, name, specialty").eq("clinic_id", cId).eq("is_active", true).order("name"),
+      supabase.from("doctors").select("id, name, specialty, consultation_fee").eq("clinic_id", cId).eq("is_active", true).order("name"),
       supabase.from("roster").select("doctor_id, date, start_time, end_time").eq("clinic_id", cId),
       supabase.from("appointments").select("*").eq("clinic_id", cId).eq("status", "waiting").order("created_at", { ascending: true })
     ])
@@ -61,6 +65,7 @@ export default function CompounderDashboard() {
     let cancelled = false
     let chAppts: any = null
     let chRoster: any = null
+    let chClinic: any = null
     let clockInterval: any = null
 
     const setup = async () => {
@@ -75,19 +80,37 @@ export default function CompounderDashboard() {
 
       setClinicId(profile.clinic_id)
       setNowTime(new Date())
+
+      // 👇 NEW: Load clinic financial settings
+      const { data: clinic } = await supabase.from("clinics")
+        .select("is_transactional, require_booking_fee")
+        .eq("id", profile.clinic_id).single()
+      if (clinic) {
+        setClinicSettings({
+          is_transactional: clinic.is_transactional !== false,
+          require_booking_fee: clinic.require_booking_fee !== false
+        })
+      }
+
       await loadAll(supabase, profile.clinic_id)
       if (cancelled) return setLoading(false)
 
-      // Live queue updates
       chAppts = supabase.channel(`appts-live-comp-${user.id}`)
         .on("postgres_changes", { event: "*", schema: "public", table: "appointments", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadAll(supabase, profile.clinic_id))
         .subscribe()
-      // Live roster updates (status colors refresh)
       chRoster = supabase.channel(`roster-live-comp-${user.id}`)
         .on("postgres_changes", { event: "*", schema: "public", table: "roster", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadAll(supabase, profile.clinic_id))
         .subscribe()
+      // 👇 NEW: Live-update when admin/super flips financial toggles
+      chClinic = supabase.channel(`clinic-live-comp-${user.id}`)
+        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
+          setClinicSettings({
+            is_transactional: payload.new.is_transactional !== false,
+            require_booking_fee: payload.new.require_booking_fee !== false
+          })
+        })
+        .subscribe()
 
-      // Refresh status every 30s
       clockInterval = setInterval(() => setNowTime(new Date()), 30000)
       setLoading(false)
     }
@@ -96,6 +119,7 @@ export default function CompounderDashboard() {
       cancelled = true
       if (chAppts) supabase.removeChannel(chAppts)
       if (chRoster) supabase.removeChannel(chRoster)
+      if (chClinic) supabase.removeChannel(chClinic)
       if (clockInterval) clearInterval(clockInterval)
     }
   }, [])
@@ -117,7 +141,8 @@ export default function CompounderDashboard() {
       patient_phone: form.phone,
       patient_alt_phone: form.altPhone || null,
       token_number: nextToken,
-      status: "waiting"
+      status: "waiting",
+      appointment_time: new Date().toISOString()
     })
 
     if (error) toast.error("Failed to add patient: " + error.message)
@@ -141,15 +166,27 @@ export default function CompounderDashboard() {
     router.push("/login")
   }
 
+  const selectedDoctor = doctors.find(d => d.id === form.doctorId)
+
   if (loading) return <div className="flex h-screen items-center justify-center">Loading...</div>
 
   return (
     <div className="flex h-screen bg-slate-100">
-      {/* Sidebar */}
-      <aside className="w-64 bg-slate-900 text-slate-100 flex flex-col">
-        <div className="p-6 border-b border-slate-800">
-          <h1 className="font-bold text-lg">DrClinic</h1>
-          <p className="text-xs text-slate-400">Compounder Portal</p>
+      {/* Mobile overlay */}
+      {sidebarOpen && (
+        <div className="fixed inset-0 bg-black/50 z-40 md:hidden" onClick={() => setSidebarOpen(false)} />
+      )}
+
+      {/* 👇 RESPONSIVE SIDEBAR */}
+      <aside className={`fixed md:static inset-y-0 left-0 z-50 w-64 bg-slate-900 text-slate-100 flex flex-col transform transition-transform duration-200 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0`}>
+        <div className="p-6 border-b border-slate-800 flex items-center justify-between">
+          <div>
+            <h1 className="font-bold text-lg">DrClinic</h1>
+            <p className="text-xs text-slate-400">Compounder Portal</p>
+          </div>
+          <button onClick={() => setSidebarOpen(false)} className="md:hidden text-slate-400 hover:text-white">
+            <X className="h-5 w-5" />
+          </button>
         </div>
         <nav className="flex-1 p-4">
           <div className="flex items-center gap-3 px-4 py-3 rounded-lg bg-purple-600 text-white">
@@ -164,8 +201,19 @@ export default function CompounderDashboard() {
       </aside>
 
       {/* Main */}
-      <main className="flex-1 overflow-y-auto p-8">
-        <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-8">
+      <main className="flex-1 overflow-y-auto">
+        {/* 👇 MOBILE HEADER */}
+        <header className="bg-white border-b border-slate-200 px-4 md:px-8 py-3 md:py-4 flex justify-between items-center sticky top-0 z-30">
+          <div className="flex items-center gap-3">
+            <button onClick={() => setSidebarOpen(true)} className="md:hidden text-slate-700 hover:text-purple-600">
+              <Menu className="h-6 w-6" />
+            </button>
+            <h2 className="text-lg md:text-xl font-bold text-slate-900">Patient Queue</h2>
+          </div>
+          <Badge variant="secondary" className="text-sm px-3 py-1">{queue.length} Waiting</Badge>
+        </header>
+
+        <div className="p-4 md:p-8 max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-6 md:gap-8">
 
           {/* Add Patient Form */}
           <Card className="lg:col-span-1 h-fit">
@@ -189,7 +237,6 @@ export default function CompounderDashboard() {
                   <Input type="tel" inputMode="numeric" maxLength={10} value={form.altPhone} onChange={e => setForm({ ...form, altPhone: e.target.value.replace(/\D/g, "") })} placeholder="9876543210" />
                 </div>
 
-                {/* Doctor dropdown now shows live status text */}
                 <div>
                   <Label className="text-xs">Select Doctor *</Label>
                   <select
@@ -203,12 +250,23 @@ export default function CompounderDashboard() {
                       const st = getDoctorStatus(doc.id)
                       return (
                         <option key={doc.id} value={doc.id}>
-                          {doc.name} — {st.label} {st.icon}
+                          {doc.name} — {st.label} {st.icon}{clinicSettings.is_transactional && doc.consultation_fee ? ` (₹${doc.consultation_fee})` : ""}
                         </option>
                       )
                     })}
                   </select>
                 </div>
+
+                {/* 👇 NEW: Fee display when Financial Transactions = ON */}
+                {clinicSettings.is_transactional && selectedDoctor && (
+                  <div className="flex items-center justify-between p-3 bg-purple-50 border border-purple-200 rounded-lg">
+                    <span className="text-xs font-medium text-purple-700">Consultation Fee</span>
+                    <span className="text-sm font-bold text-purple-700">₹{selectedDoctor.consultation_fee || 0}</span>
+                  </div>
+                )}
+                {clinicSettings.is_transactional && clinicSettings.require_booking_fee && (
+                  <p className="text-[11px] text-slate-500 -mt-2">💳 Booking fee applies — collect at counter.</p>
+                )}
 
                 <Button type="submit" className="w-full bg-purple-600 hover:bg-purple-700">
                   <UserPlus className="mr-2 h-4 w-4" /> Add to Queue
@@ -217,10 +275,10 @@ export default function CompounderDashboard() {
             </CardContent>
           </Card>
 
-          {/* Right column: Chamber Status + Queue */}
-          <div className="lg:col-span-2 space-y-8">
+          {/* Right column */}
+          <div className="lg:col-span-2 space-y-6 md:space-y-8">
 
-            {/* 👇 RESTORED: Live Chamber Status */}
+            {/* Live Chamber Status */}
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
@@ -232,21 +290,25 @@ export default function CompounderDashboard() {
                 {doctors.length === 0 ? (
                   <p className="text-center text-slate-500 py-6">No doctors in the clinic.</p>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {doctors.map(doc => {
                       const st = getDoctorStatus(doc.id)
                       return (
                         <div key={doc.id} className={`p-4 rounded-lg border ${st.status === 'in-chamber' ? 'bg-green-50 border-green-200' : st.status === 'upcoming' ? 'bg-amber-50 border-amber-200' : st.status === 'ended' ? 'bg-red-50 border-red-200' : 'bg-slate-50 border-slate-200'}`}>
                           <div className="flex items-start justify-between mb-2">
-                            <div>
-                              <p className="font-bold text-slate-900">{doc.name}</p>
-                              <p className="text-xs text-slate-500">{doc.specialty || 'General'}</p>
+                            <div className="min-w-0">
+                              <p className="font-bold text-slate-900 truncate">{doc.name}</p>
+                              <p className="text-xs text-slate-500 truncate">{doc.specialty || 'General'}</p>
                             </div>
                             <span className="text-xl">{st.icon}</span>
                           </div>
-                          <span className={`text-xs font-semibold ${st.color === 'green' ? 'text-green-700' : st.color === 'amber' ? 'text-amber-700' : st.color === 'red' ? 'text-red-700' : 'text-slate-500'}`}>
-                            {st.label}
-                          </span>
+                          <div className="flex items-center justify-between">
+                            <span className={`text-xs font-semibold ${st.color === 'green' ? 'text-green-700' : st.color === 'amber' ? 'text-amber-700' : st.color === 'red' ? 'text-red-700' : 'text-slate-500'}`}>
+                              {st.label}
+                            </span>
+                            {/* 👇 Fee shows only when Financial Transactions = ON */}
+                            {clinicSettings.is_transactional && <span className="text-xs font-semibold text-slate-500">₹{doc.consultation_fee || 0}</span>}
+                          </div>
                         </div>
                       )
                     })}
@@ -272,20 +334,26 @@ export default function CompounderDashboard() {
                 ) : (
                   <div className="space-y-3">
                     {queue.map((appt, index) => (
-                      <div key={appt.id} className="flex items-center justify-between p-4 bg-white border border-slate-200 rounded-lg hover:shadow-sm transition-shadow">
-                        <div className="flex items-center gap-4">
-                          <div className="h-12 w-12 rounded-full bg-purple-100 flex items-center justify-center font-bold text-purple-700 text-lg">{index + 1}</div>
-                          <div>
-                            <p className="font-bold text-slate-900">{appt.patient_name}</p>
-                            <div className="flex items-center gap-3 text-xs text-slate-500 mt-1">
+                      <div key={appt.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-white border border-slate-200 rounded-lg hover:shadow-sm transition-shadow">
+                        <div className="flex items-center gap-4 min-w-0">
+                          <div className="h-12 w-12 rounded-full bg-purple-100 flex items-center justify-center font-bold text-purple-700 text-lg flex-shrink-0">
+                            {index + 1}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-bold text-slate-900 truncate">{appt.patient_name}</p>
+                            <div className="flex items-center gap-3 text-xs text-slate-500 mt-1 flex-wrap">
                               <span className="flex items-center gap-1"><Phone className="h-3 w-3" /> {appt.patient_phone}</span>
                               {appt.patient_alt_phone && <span className="text-slate-400">(Alt: {appt.patient_alt_phone})</span>}
                             </div>
                           </div>
                         </div>
-                        <div className="flex gap-2">
-                          <Button size="sm" variant="outline" onClick={() => updateStatus(appt.id, "in_consultation")} className="text-blue-600 border-blue-200 hover:bg-blue-50">Call</Button>
-                          <Button size="sm" variant="destructive" onClick={() => updateStatus(appt.id, "cancelled")}><XCircle className="h-4 w-4" /></Button>
+                        <div className="flex gap-2 flex-shrink-0">
+                          <Button size="sm" variant="outline" onClick={() => updateStatus(appt.id, "in_consultation")} className="text-blue-600 border-blue-200 hover:bg-blue-50">
+                            Call
+                          </Button>
+                          <Button size="sm" variant="destructive" onClick={() => updateStatus(appt.id, "cancelled")}>
+                            <XCircle className="h-4 w-4" />
+                          </Button>
                         </div>
                       </div>
                     ))}

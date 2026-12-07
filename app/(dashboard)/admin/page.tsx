@@ -95,57 +95,67 @@ export default function AdminDashboard() {
   }
 
   useEffect(() => {
-    const supabase = createClient()
-    let cancelled = false
-    let ch1: any = null
-    let ch2: any = null
-    let clockInterval: any = null
+  const supabase = createClient()
+  let cancelled = false
+  let ch1: any = null
+  let ch2: any = null
+  let ch3: any = null
+  let clockInterval: any = null
 
-    const setup = async () => {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user || cancelled) return
+  const setup = async () => {
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user || cancelled) return
 
-      const { data: profile, error } = await supabase.from("profiles")
-        .select("clinic_id, role, platform_admin")
-        .eq("id", user.id).single()
+    const { data: profile, error } = await supabase.from("profiles")
+      .select("clinic_id, role, platform_admin")
+      .eq("id", user.id).single()
 
-      if (error || !profile) { setLoading(false); return }
-      if (profile.platform_admin) { router.replace("/super"); return }
-      if (profile.role !== "admin") { setLoading(false); return }
-      if (!profile.clinic_id) { setLoading(false); return }
+    if (error || !profile) { setLoading(false); return }
+    if (profile.platform_admin) { router.replace("/super"); return }
+    if (profile.role !== "admin") { setLoading(false); return }
+    if (!profile.clinic_id) { setLoading(false); return }
 
-      setClinicId(profile.clinic_id)
-      setNowTime(new Date())
-      await loadData(supabase, profile.clinic_id)
-      if (cancelled) return
+    setClinicId(profile.clinic_id)
+    setNowTime(new Date())
+    await loadData(supabase, profile.clinic_id)
+    if (cancelled) return
 
-      ch1 = supabase.channel(`appts-live-admin-${user.id}`)
-        .on("postgres_changes", { event: "*", schema: "public", table: "appointments", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id))
-        .subscribe()
-      ch2 = supabase.channel(`clinic-live-admin-${user.id}`)
-        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
-          setEmergency(!!payload.new.emergency_mode)
-          setClinicData(prev => ({ 
-            ...prev, 
-            name: payload.new.name, 
-            address: payload.new.address, 
-            token_prefix: payload.new.token_prefix, 
-            require_booking_fee: payload.new.require_booking_fee !== false,
-            is_transactional: payload.new.is_transactional !== false
-          }))
-        })
-        .subscribe()
+    // Appointments live updates
+    ch1 = supabase.channel(`appts-live-admin-${user.id}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "appointments", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id))
+      .subscribe()
 
-      clockInterval = setInterval(() => setNowTime(new Date()), 30000)
-    }
-    setup()
-    return () => { 
-      cancelled = true
-      if (ch1) supabase.removeChannel(ch1)
-      if (ch2) supabase.removeChannel(ch2)
-      if (clockInterval) clearInterval(clockInterval)
-    }
-  }, [])
+    // Clinic settings live updates
+    ch2 = supabase.channel(`clinic-live-admin-${user.id}`)
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
+        setEmergency(!!payload.new.emergency_mode)
+        setClinicData(prev => ({ 
+          ...prev, 
+          name: payload.new.name, 
+          address: payload.new.address, 
+          token_prefix: payload.new.token_prefix, 
+          require_booking_fee: payload.new.require_booking_fee !== false,
+          is_transactional: payload.new.is_transactional !== false
+        }))
+      })
+      .subscribe()
+
+    // 👇 NEW: Roster live updates — refreshes Live Chamber Status instantly
+    ch3 = supabase.channel(`roster-live-admin-${user.id}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "roster", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id))
+      .subscribe()
+
+    clockInterval = setInterval(() => setNowTime(new Date()), 30000)
+  }
+  setup()
+  return () => { 
+    cancelled = true
+    if (ch1) supabase.removeChannel(ch1)
+    if (ch2) supabase.removeChannel(ch2)
+    if (ch3) supabase.removeChannel(ch3)
+    if (clockInterval) clearInterval(clockInterval)
+  }
+}, [])
 
   const getDoctorStatus = (doctorId: string) => {
     if (!nowTime) return { status: 'off-duty', label: 'Loading...', color: 'slate', icon: '⚪' }
