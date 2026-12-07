@@ -328,7 +328,8 @@ export default function CompounderDashboard() {
                         <span className="font-semibold text-slate-900 truncate">{a.patient_name}</span>
                         <span className="text-xs text-slate-500 truncate">with {a.doctors?.name || "Doctor"}</span>
                       </div>
-                      <Badge className="bg-amber-100 text-amber-700 flex-shrink-0">Consulting…</Badge>
+                      {/* 👇 UPDATED: Clear status */}
+                      <Badge className="bg-amber-100 text-amber-700 flex-shrink-0">🩺 With Doctor</Badge>
                     </div>
                   ))}
                 </CardContent>
@@ -394,16 +395,18 @@ export default function CompounderDashboard() {
                             )}
                             {step === "call" && (
                               doctorBusy ? (
-                                <Badge variant="secondary" className="bg-slate-100 text-slate-500 border border-slate-200 flex items-center gap-1">
-                                  <Lock className="h-3 w-3" /> Dr. in consultation
+                                /* 👇 UPDATED: Clear status */
+                                <Badge className="bg-slate-100 text-slate-600 border border-slate-300 flex items-center gap-1">
+                                  <Lock className="h-3 w-3" /> Doctor Busy — Waiting
                                 </Badge>
                               ) : isNext ? (
                                 <Button size="sm" variant="outline" onClick={() => callPatient(appt)} className="text-blue-600 border-blue-200 hover:bg-blue-50">
                                   Call
                                 </Button>
                               ) : (
-                                <Badge variant="secondary" className="bg-slate-100 text-slate-500 border border-slate-200 flex items-center gap-1">
-                                  <Hourglass className="h-3 w-3" /> Wait for turn
+                                /* 👇 UPDATED: Clear status */
+                                <Badge className="bg-blue-50 text-blue-700 border border-blue-200 flex items-center gap-1">
+                                  <Hourglass className="h-3 w-3" /> In Queue — Waiting
                                 </Badge>
                               )
                             )}
