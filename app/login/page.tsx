@@ -1,4 +1,4 @@
-"use client" // This tells Next.js this page runs in the browser
+"use client"
 
 import { useState } from "react"
 import { createClient } from "@/lib/supabase/client"
@@ -15,47 +15,57 @@ export default function LoginPage() {
   const router = useRouter()
 
   const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault() // Stop the page from refreshing
+    e.preventDefault()
     setLoading(true)
+    console.log("🔐 Login attempt for:", email)
 
     const supabase = createClient()
 
-    // 1. Try to sign in with Supabase Auth
+    // 1. Sign in with Supabase Auth
     const { data: { user }, error } = await supabase.auth.signInWithPassword({
       email,
       password,
     })
 
     if (error) {
+      console.error("❌ Auth Error:", error)
       alert("Login failed: " + error.message)
       setLoading(false)
       return
     }
 
-    // 2. If successful, find out their role (Doctor, Compounder, or Admin)
+    console.log("✅ Auth Success. User ID:", user?.id)
+
+    // 2. Fetch role + platform_admin flag
     if (user) {
       const { data: profile, error: profileError } = await supabase
         .from("profiles")
-        .select("role")
+        .select("role, platform_admin, clinic_id")
         .eq("id", user.id)
         .single()
 
-         if (profileError || !profile) {
-     // This will show us the exact Supabase error message!
-     alert("Profile Error: " + (profileError?.message || "Profile is null"))
-     setLoading(false)
-     return
-   }
+      console.log("📋 Profile Result:", { profile, profileError })
 
-      // 3. Redirect them to their specific dashboard
-      if (profile.role === "doctor") {
+      if (profileError || !profile) {
+        console.error("❌ Profile Fetch Failed:", profileError)
+        alert("Profile Error: " + (profileError?.message || "Profile is null. Check RLS policies."))
+        setLoading(false)
+        return
+      }
+
+      console.log("🚀 Redirecting to:", profile.platform_admin ? "/super" : profile.role === "admin" ? "/admin" : profile.role === "doctor" ? "/doctor" : "/compounder")
+
+      // 3. Redirect based on role / platform_admin
+      if (profile.platform_admin) {
+        router.push("/super")
+      } else if (profile.role === "admin") {
+        router.push("/admin")
+      } else if (profile.role === "doctor") {
         router.push("/doctor")
       } else if (profile.role === "compounder") {
         router.push("/compounder")
-      } else if (profile.role === "admin") {
-        router.push("/admin")
       } else {
-        alert("Unknown role. Please contact admin.")
+        alert("Unknown role. Please contact support.")
         setLoading(false)
       }
     }
