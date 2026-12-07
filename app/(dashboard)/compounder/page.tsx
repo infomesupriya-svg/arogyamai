@@ -4,166 +4,292 @@ import { useState, useEffect } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { LogOut, UserPlus, Users, Phone, XCircle, Clock, Stethoscope, Menu, X, IndianRupee, Globe, Lock, Hourglass } from "lucide-react"
+import { Textarea } from "@/components/ui/textarea"
+import { LogOut, LayoutDashboard, CalendarDays, Users, AlertTriangle, Activity, Clock, Shield, Stethoscope, GraduationCap, Briefcase, Edit, X, Save, Settings, Building2, Menu, XCircle } from "lucide-react"
+import RosterManager from "@/components/roster-manager"
 import { toast } from "sonner"
 
-export default function CompounderDashboard() {
+const getDoc = (staff: any) => {
+  if (!staff.doctors) return null
+  return Array.isArray(staff.doctors) ? staff.doctors[0] : staff.doctors
+}
+
+export default function AdminDashboard() {
   const router = useRouter()
-  const [loading, setLoading] = useState(true)
+  const [activeTab, setActiveTab] = useState<"overview" | "roster" | "staff" | "settings">("overview")
   const [clinicId, setClinicId] = useState<string | null>(null)
+  const [emergency, setEmergency] = useState(false)
+  const [stats, setStats] = useState({ total: 0, completed: 0, waiting: 0, withDoctor: 0 })
+  const [activity, setActivity] = useState<any[]>([])
+  const [staffList, setStaffList] = useState<any[]>([])
+  const [staffFilter, setStaffFilter] = useState<"all" | "doctor" | "compounder" | "admin">("all")
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [sidebarVisible, setSidebarVisible] = useState(true)
+
+  const [clinicData, setClinicData] = useState({
+    name: "", address: "", token_prefix: "A",
+    require_booking_fee: true,
+    is_transactional: true
+  })
+  const [savingSettings, setSavingSettings] = useState(false)
+
   const [doctors, setDoctors] = useState<any[]>([])
   const [rosters, setRosters] = useState<any[]>([])
-  const [queue, setQueue] = useState<any[]>([])
-  const [inConsult, setInConsult] = useState<any[]>([])   // 👇 patients currently in chamber
   const [nowTime, setNowTime] = useState<Date | null>(null)
-  const [sidebarOpen, setSidebarOpen] = useState(false)
-  const [clinicSettings, setClinicSettings] = useState({ is_transactional: true, require_booking_fee: true })
 
   const [form, setForm] = useState({
-    patientName: "", phone: "", altPhone: "", doctorId: "", payBooking: false, payConsult: false
+    email: "", password: "", role: "doctor",
+    fullName: "", phone: "",
+    specialty: "", degree: "", designation: "", fee: 300
   })
 
-  const getDoctorStatus = (doctorId: string) => {
-    if (!nowTime) return { status: 'off-duty', label: 'Loading...', color: 'slate', icon: '⚪' }
-    const todayStr = `${nowTime.getFullYear()}-${String(nowTime.getMonth() + 1).padStart(2, "0")}-${String(nowTime.getDate()).padStart(2, "0")}`
-    const todayRoster = rosters.find(r => r.doctor_id === doctorId && r.date === todayStr)
-    if (!todayRoster) return { status: 'off-duty', label: 'Off Duty Today', color: 'slate', icon: '⚪' }
-    const nowMins = nowTime.getHours() * 60 + nowTime.getMinutes()
-    const [sh, sm] = todayRoster.start_time.split(':').map(Number)
-    const [eh, em] = todayRoster.end_time.split(':').map(Number)
-    if (nowMins < sh * 60 + sm) return { status: 'upcoming', label: `Arrives ${todayRoster.start_time.slice(0, 5)}`, color: 'amber', icon: '🟡' }
-    if (nowMins <= eh * 60 + em) return { status: 'in-chamber', label: 'In Chamber Now', color: 'green', icon: '🟢' }
-    return { status: 'ended', label: 'Shift Ended', color: 'red', icon: '🔴' }
-  }
+  const loadData = async (supabase: any, cId: string) => {
+    try {
+      const today = new Date()
+      today.setHours(0, 0, 0, 0)
 
-  // 👇 Now also loads in_consultation patients
-  const loadAll = async (supabase: any, cId: string) => {
-    const [docsRes, rosRes, apptsRes] = await Promise.all([
-      supabase.from("doctors").select("id, name, specialty, consultation_fee").eq("clinic_id", cId).eq("is_active", true).order("name"),
-      supabase.from("roster").select("doctor_id, date, start_time, end_time").eq("clinic_id", cId),
-      supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).in("status", ["waiting", "booked", "in_consultation"]).order("created_at", { ascending: true })
-    ])
-    if (docsRes.data) setDoctors(docsRes.data)
-    if (rosRes.data) setRosters(rosRes.data)
-    const all = apptsRes.data || []
-    setQueue(all.filter(a => a.status === "waiting" || a.status === "booked"))
-    setInConsult(all.filter(a => a.status === "in_consultation"))
+      const results = await Promise.allSettled([
+        supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).gte("created_at", today.toISOString()).order("created_at", { ascending: false }),
+        supabase.from("clinics").select("*").eq("id", cId).single(),
+        supabase.from("profiles").select("id, email, role, full_name, phone, doctors(id, name, specialty, degree, designation, consultation_fee)").eq("clinic_id", cId).order("role"),
+        supabase.from("doctors").select("id, name, specialty, consultation_fee").eq("clinic_id", cId).eq("is_active", true).order("name"),
+        supabase.from("roster").select("doctor_id, date, start_time, end_time").eq("clinic_id", cId),
+      ])
+
+      const appts = results[0].status === 'fulfilled' ? results[0].value.data : []
+      const clinic = results[1].status === 'fulfilled' ? results[1].value.data : null
+      const staff = results[2].status === 'fulfilled' ? results[2].value.data : []
+      const docs = results[3].status === 'fulfilled' ? results[3].value.data : []
+      const ros = results[4].status === 'fulfilled' ? results[4].value.data : []
+
+      if (appts) {
+        setActivity(appts)
+        setStats({
+          total: appts.length,
+          completed: appts.filter((a: any) => a.status === "completed").length,
+          waiting: appts.filter((a: any) => a.status === "checked_in" || a.status === "booked" || a.status === "waiting").length,
+          withDoctor: appts.filter((a: any) => a.status === "in_consultation").length,
+        })
+      }
+      if (staff) setStaffList(staff)
+      if (docs) setDoctors(docs)
+      if (ros) setRosters(ros)
+      if (clinic) {
+        setEmergency(!!clinic.emergency_mode)
+        setClinicData({
+          name: clinic.name || "",
+          address: clinic.address || "",
+          token_prefix: clinic.token_prefix || "A",
+          require_booking_fee: clinic.require_booking_fee !== false,
+          is_transactional: clinic.is_transactional !== false
+        })
+      }
+    } catch (error) {
+      console.error("❌ loadData error:", error)
+    } finally {
+      setLoading(false)
+    }
   }
 
   useEffect(() => {
     const supabase = createClient()
     let cancelled = false
-    let chAppts: any = null, chRoster: any = null, chClinic: any = null, clockInterval: any = null
+    let ch1: any = null
+    let ch2: any = null
+    let ch3: any = null
+    let clockInterval: any = null
 
     const setup = async () => {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user || cancelled) return
-      const { data: profile } = await supabase.from("profiles").select("clinic_id, role").eq("id", user.id).single()
-      if (!profile || profile.role !== "compounder") { router.replace("/login"); return }
+
+      const { data: profile, error } = await supabase.from("profiles")
+        .select("clinic_id, role, platform_admin")
+        .eq("id", user.id).single()
+
+      if (error || !profile) { setLoading(false); return }
+      if (profile.platform_admin) { router.replace("/super"); return }
+      if (profile.role !== "admin") { setLoading(false); return }
+      if (!profile.clinic_id) { setLoading(false); return }
+
       setClinicId(profile.clinic_id)
       setNowTime(new Date())
+      await loadData(supabase, profile.clinic_id)
+      if (cancelled) return
 
-      const { data: clinic } = await supabase.from("clinics").select("is_transactional, require_booking_fee").eq("id", profile.clinic_id).single()
-      if (clinic) setClinicSettings({ is_transactional: clinic.is_transactional !== false, require_booking_fee: clinic.require_booking_fee !== false })
-
-      await loadAll(supabase, profile.clinic_id)
-      if (cancelled) return setLoading(false)
-
-      chAppts = supabase.channel(`appts-live-comp-${user.id}`)
-        .on("postgres_changes", { event: "*", schema: "public", table: "appointments", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadAll(supabase, profile.clinic_id))
+      ch1 = supabase.channel(`appts-live-admin-${user.id}`)
+        .on("postgres_changes", { event: "*", schema: "public", table: "appointments", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id))
         .subscribe()
-      chRoster = supabase.channel(`roster-live-comp-${user.id}`)
-        .on("postgres_changes", { event: "*", schema: "public", table: "roster", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadAll(supabase, profile.clinic_id))
-        .subscribe()
-      chClinic = supabase.channel(`clinic-live-comp-${user.id}`)
+
+      ch2 = supabase.channel(`clinic-live-admin-${user.id}`)
         .on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
-          setClinicSettings({ is_transactional: payload.new.is_transactional !== false, require_booking_fee: payload.new.require_booking_fee !== false })
+          setEmergency(!!payload.new.emergency_mode)
+          setClinicData(prev => ({
+            ...prev,
+            name: payload.new.name,
+            address: payload.new.address,
+            token_prefix: payload.new.token_prefix,
+            require_booking_fee: payload.new.require_booking_fee !== false,
+            is_transactional: payload.new.is_transactional !== false
+          }))
         })
         .subscribe()
+
+      ch3 = supabase.channel(`roster-live-admin-${user.id}`)
+        .on("postgres_changes", { event: "*", schema: "public", table: "roster", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id))
+        .subscribe()
+
       clockInterval = setInterval(() => setNowTime(new Date()), 30000)
-      setLoading(false)
     }
     setup()
     return () => {
       cancelled = true
-      if (chAppts) supabase.removeChannel(chAppts)
-      if (chRoster) supabase.removeChannel(chRoster)
-      if (chClinic) supabase.removeChannel(chClinic)
+      if (ch1) supabase.removeChannel(ch1)
+      if (ch2) supabase.removeChannel(ch2)
+      if (ch3) supabase.removeChannel(ch3)
       if (clockInterval) clearInterval(clockInterval)
     }
   }, [])
 
-  const handleAddPatient = async (e: React.FormEvent) => {
+  const getDoctorStatus = (doctorId: string) => {
+    if (!nowTime) return { status: 'off-duty', label: 'Loading...', color: 'slate', icon: '⚪' }
+    const todayStr = `${nowTime.getFullYear()}-${String(nowTime.getMonth() + 1).padStart(2, "0")}-${String(nowTime.getDate()).padStart(2, "0")}`
+    const todayRoster = rosters.find((r: any) => r.doctor_id === doctorId && r.date === todayStr)
+    if (!todayRoster) return { status: 'off-duty', label: 'Off Duty Today', color: 'slate', icon: '⚪' }
+
+    const nowMins = nowTime.getHours() * 60 + nowTime.getMinutes()
+    const [sh, sm] = todayRoster.start_time.split(':').map(Number)
+    const [eh, em] = todayRoster.end_time.split(':').map(Number)
+    const startMins = sh * 60 + sm
+    const endMins = eh * 60 + em
+
+    if (nowMins < startMins) return { status: 'upcoming', label: `Arrives ${todayRoster.start_time.slice(0, 5)}`, color: 'amber', icon: '🟡' }
+    if (nowMins <= endMins) return { status: 'in-chamber', label: 'In Chamber Now', color: 'green', icon: '🟢' }
+    return { status: 'ended', label: 'Shift Ended', color: 'red', icon: '🔴' }
+  }
+
+  const toggleEmergency = async () => {
+    if (!clinicId) return
+    const supabase = createClient()
+    const next = !emergency
+    await supabase.auth.getSession()
+    const { data, error } = await supabase.from("clinics").update({ emergency_mode: next }).eq("id", clinicId).select()
+    if (error) toast.error("Failed to toggle emergency")
+    else if (data && data.length > 0) {
+      setEmergency(!!data[0].emergency_mode)
+      toast.success(next ? "🚨 Emergency Mode Activated" : "✅ Emergency Resolved")
+    }
+  }
+
+  const handleUpdateSettings = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!clinicId) return
-    if (!/^[0-9]{10}$/.test(form.phone)) { toast.error("Please enter a valid 10-digit mobile number"); return }
-    if (!form.patientName || !form.doctorId) { toast.error("Patient name and Doctor are required"); return }
-
+    setSavingSettings(true)
     const supabase = createClient()
-    const doc = doctors.find(d => d.id === form.doctorId)
+    const { error } = await supabase.from("clinics").update({
+      name: clinicData.name,
+      address: clinicData.address,
+      token_prefix: clinicData.token_prefix,
+      require_booking_fee: clinicData.require_booking_fee,
+      is_transactional: clinicData.is_transactional
+    }).eq("id", clinicId)
 
-    const { error } = await supabase.from("appointments").insert({
-      clinic_id: clinicId,
-      doctor_id: form.doctorId,
-      patient_name: form.patientName,
-      patient_phone: form.phone,
-      patient_alt_phone: form.altPhone || null,
-      token_number: queue.length + 1,
-      status: "waiting",
-      appointment_time: new Date().toISOString(),
-      booking_fee_paid: form.payBooking,
-      consultation_fee_paid: form.payConsult,
-      booking_fee_amount: 100,
-      consultation_fee_amount: doc?.consultation_fee || 0
+    if (error) toast.error("Failed to save settings")
+    else toast.success("Clinic settings updated successfully")
+    setSavingSettings(false)
+  }
+
+  const toggleBookingMode = () => {
+    const next = !clinicData.require_booking_fee
+    setClinicData({ ...clinicData, require_booking_fee: next })
+  }
+
+  const toggleTransactional = () => {
+    const next = !clinicData.is_transactional
+    setClinicData({
+      ...clinicData,
+      is_transactional: next,
+      require_booking_fee: !next ? false : clinicData.require_booking_fee
     })
-
-    if (error) toast.error("Failed to add patient: " + error.message)
-    else {
-      const collected = (form.payBooking ? 100 : 0) + (form.payConsult ? (doc?.consultation_fee || 0) : 0)
-      toast.success(`✅ ${form.patientName} added (Token #${queue.length + 1})${collected > 0 ? ` • ₹${collected} collected` : ""}`)
-      setForm({ patientName: "", phone: "", altPhone: "", doctorId: "", payBooking: false, payConsult: false })
-      loadAll(supabase, clinicId)
-    }
   }
 
-  const collectBookingFee = async (appt: any) => {
-    const supabase = createClient()
-    const { error } = await supabase.from("appointments").update({ booking_fee_paid: true }).eq("id", appt.id)
-    if (error) toast.error("Update failed")
-    else toast.success(`✅ Booking fee ₹${appt.booking_fee_amount || 100} collected`)
+  const handleEditClick = (staff: any) => {
+    const doc = getDoc(staff)
+    setEditingId(staff.id)
+    setForm({
+      email: staff.email, password: "", role: staff.role,
+      fullName: staff.full_name || doc?.name || "", phone: staff.phone || "",
+      specialty: doc?.specialty || "", degree: doc?.degree || "",
+      designation: doc?.designation || "", fee: doc?.consultation_fee || 300
+    })
   }
 
-  const collectConsultFee = async (appt: any) => {
-    const supabase = createClient()
-    const { error } = await supabase.from("appointments").update({ consultation_fee_paid: true }).eq("id", appt.id)
-    if (error) toast.error("Update failed")
-    else toast.success(`✅ Consultation fee ₹${appt.consultation_fee_amount} collected`)
+  const handleCancelEdit = () => {
+    setEditingId(null)
+    setForm({ email: "", password: "", role: "doctor", fullName: "", phone: "", specialty: "", degree: "", designation: "", fee: 300 })
   }
 
-  // 👇 Call with server-side guard: blocks if doctor already busy
-  const callPatient = async (appt: any) => {
+  const handleSaveStaff = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!clinicId || !form.email || !form.fullName) return
     const supabase = createClient()
-    const { data: busy } = await supabase.from("appointments")
-      .select("id").eq("doctor_id", appt.doctor_id).eq("status", "in_consultation").limit(1)
-    if (busy && busy.length > 0) {
-      toast.error("🔒 This doctor is still in consultation. Please wait.")
-      loadAll(supabase, clinicId!)
+
+    if (editingId) {
+      const { error: profileError } = await supabase.from("profiles").update({ full_name: form.fullName, phone: form.phone }).eq("id", editingId)
+      if (profileError) { toast.error("Profile Update Error"); return }
+
+      if (form.role === "doctor") {
+        const rawDoc = staffList.find((s: any) => s.id === editingId)?.doctors
+        const doctorRecord = Array.isArray(rawDoc) ? rawDoc[0] : rawDoc
+
+        if (doctorRecord?.id) {
+          const { error: docError } = await supabase.from("doctors").update({
+            name: form.fullName, specialty: form.specialty, degree: form.degree,
+            designation: form.designation, consultation_fee: form.fee
+          }).eq("id", doctorRecord.id)
+          if (docError) { toast.error("Doctor Update Error"); return }
+        } else {
+          const { error: docError } = await supabase.from("doctors").insert({
+            clinic_id: clinicId, user_id: editingId, name: form.fullName, specialty: form.specialty,
+            degree: form.degree, designation: form.designation, consultation_fee: form.fee, is_active: true
+          })
+          if (docError) { toast.error("Doctor Record Error"); return }
+        }
+      }
+      toast.success("Staff updated successfully")
+      handleCancelEdit()
+      loadData(supabase, clinicId)
       return
     }
-    const { error } = await supabase.from("appointments").update({ status: "in_consultation" }).eq("id", appt.id)
-    if (error) toast.error("Update failed")
-    else toast.success(`📢 ${appt.patient_name} called to chamber`)
-  }
 
-  const updateStatus = async (apptId: string, newStatus: string) => {
-    const supabase = createClient()
-    const { error } = await supabase.from("appointments").update({ status: newStatus }).eq("id", apptId)
-    if (error) toast.error("Update failed")
-    else { setQueue(prev => prev.filter(a => a.id !== apptId)); toast.success(`Patient marked as ${newStatus}`) }
+    if (!form.password) { toast.error("Password is required"); return }
+    const { data: authData, error: authError } = await supabase.auth.signUp({ email: form.email, password: form.password })
+    if (authError) { toast.error("Auth Error: " + authError.message); return }
+    if (!authData.user) { toast.error("Failed to create user"); return }
+
+    const userId = authData.user.id
+    const { error: profileError } = await supabase.from("profiles").upsert(
+      { id: userId, email: form.email, role: form.role, clinic_id: clinicId, full_name: form.fullName, phone: form.phone },
+      { onConflict: 'id' }
+    )
+    if (profileError) { toast.error("Profile Error: " + profileError.message); return }
+
+    if (form.role === "doctor") {
+      const { error: docError } = await supabase.from("doctors").insert({
+        clinic_id: clinicId, user_id: userId, name: form.fullName, specialty: form.specialty,
+        degree: form.degree, designation: form.designation, consultation_fee: form.fee, is_active: true
+      })
+      if (docError) { toast.error("Doctor Record Error"); return }
+    }
+
+    toast.success(`${form.fullName} created successfully!`)
+    handleCancelEdit()
+    loadData(supabase, clinicId)
   }
 
   const handleLogout = async () => {
@@ -172,42 +298,56 @@ export default function CompounderDashboard() {
     router.push("/login")
   }
 
-  const selectedDoctor = doctors.find(d => d.id === form.doctorId)
-  const collectedNow = (form.payBooking ? 100 : 0) + (form.payConsult ? (selectedDoctor?.consultation_fee || 0) : 0)
-
-  const getPaymentStep = (appt: any) => {
-    if (!clinicSettings.is_transactional) return "call"
-    if (!appt.booking_fee_paid) return "booking"
-    if (!appt.consultation_fee_paid && (appt.consultation_fee_amount || 0) > 0) return "consult"
-    return "call"
+  const getRoleBadge = (role: string) => {
+    if (role === "admin") return <Badge className="bg-purple-100 text-purple-700">Admin</Badge>
+    if (role === "doctor") return <Badge className="bg-blue-100 text-blue-700">Doctor</Badge>
+    if (role === "compounder") return <Badge className="bg-emerald-100 text-emerald-700">Compounder</Badge>
+    return <Badge>{role}</Badge>
   }
 
-  // 👇 LOCK LOGIC: doctors currently busy
-  const busyDoctorIds = new Set(inConsult.map(a => a.doctor_id))
+  const navItems = [
+    { id: "overview", label: "Overview", icon: LayoutDashboard },
+    { id: "roster", label: "Roster", icon: CalendarDays },
+    { id: "staff", label: "Staff", icon: Users },
+    { id: "settings", label: "Settings", icon: Settings },
+  ] as const
 
-  // 👇 NEXT-IN-LINE LOGIC: first payment-cleared patient per doctor
-  const nextCallIdByDoctor: Record<string, string> = {}
-  queue.forEach(a => {
-    if (getPaymentStep(a) !== "call") return
-    if (!nextCallIdByDoctor[a.doctor_id]) nextCallIdByDoctor[a.doctor_id] = a.id
-  })
-
-  if (loading) return <div className="flex h-screen items-center justify-center">Loading...</div>
+  if (loading) {
+    return <div className="flex h-screen items-center justify-center">Loading...</div>
+  }
 
   return (
     <div className="flex h-screen bg-slate-100">
-      {sidebarOpen && <div className="fixed inset-0 bg-black/50 z-40 md:hidden" onClick={() => setSidebarOpen(false)} />}
+      {sidebarOpen && (
+        <div
+          className="fixed inset-0 bg-black/50 z-40 md:hidden"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
 
-      <aside className={`fixed md:static inset-y-0 left-0 z-50 w-64 bg-slate-900 text-slate-100 flex flex-col transform transition-transform duration-200 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0`}>
+      <aside className={`fixed md:static inset-y-0 left-0 z-50 w-64 bg-slate-900 text-slate-100 flex flex-col transform transition-transform duration-200 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0 ${!sidebarVisible ? "md:hidden" : ""}`}>
         <div className="p-6 border-b border-slate-800 flex items-center justify-between">
-          <div>
-            <h1 className="font-bold text-lg">DrClinic</h1>
-            <p className="text-xs text-slate-400">Compounder Portal</p>
+          <div className="flex items-center gap-3">
+            <div className="h-10 w-10 rounded-lg bg-purple-600 flex items-center justify-center text-white font-bold text-xl">D</div>
+            <div>
+              <h1 className="font-bold text-lg">DrClinic</h1>
+              <p className="text-xs text-slate-400">Admin Control Room</p>
+            </div>
           </div>
-          <button onClick={() => setSidebarOpen(false)} className="md:hidden text-slate-400 hover:text-white"><X className="h-5 w-5" /></button>
+          <button onClick={() => setSidebarOpen(false)} className="md:hidden text-slate-400 hover:text-white">
+            <X className="h-5 w-5" />
+          </button>
         </div>
-        <nav className="flex-1 p-4">
-          <div className="flex items-center gap-3 px-4 py-3 rounded-lg bg-purple-600 text-white"><Users className="h-5 w-5" /> Patient Queue</div>
+        <nav className="flex-1 p-4 space-y-2">
+          {navItems.map(item => (
+            <button
+              key={item.id}
+              onClick={() => { setActiveTab(item.id as any); setSidebarOpen(false) }}
+              className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeTab === item.id ? "bg-purple-600 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}
+            >
+              <item.icon className="h-5 w-5" /> {item.label}
+            </button>
+          ))}
         </nav>
         <div className="p-4 border-t border-slate-800">
           <Button variant="ghost" onClick={handleLogout} className="w-full justify-start text-slate-400 hover:text-white hover:bg-slate-800">
@@ -217,211 +357,338 @@ export default function CompounderDashboard() {
       </aside>
 
       <main className="flex-1 overflow-y-auto">
-        <header className="bg-white border-b border-slate-200 px-4 md:px-8 py-3 md:py-4 flex justify-between items-center sticky top-0 z-30">
+        <header className="bg-white border-b border-slate-200 px-4 md:px-8 py-3 md:py-4 flex justify-between items-center sticky top-0 z-30 shadow-sm">
           <div className="flex items-center gap-3">
-            <button onClick={() => setSidebarOpen(true)} className="md:hidden text-slate-700 hover:text-purple-600"><Menu className="h-6 w-6" /></button>
-            <h2 className="text-lg md:text-xl font-bold text-slate-900">Patient Queue</h2>
+            <button
+              onClick={() => {
+                if (window.innerWidth < 768) setSidebarOpen(!sidebarOpen)
+                else setSidebarVisible(!sidebarVisible)
+              }}
+              className="flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-100 hover:bg-purple-100 text-slate-700 hover:text-purple-700 border border-slate-200 hover:border-purple-300 transition-all"
+              title={sidebarVisible ? "Hide sidebar (full screen)" : "Show sidebar"}
+            >
+              <Menu className="h-5 w-5" />
+              <span className="text-xs font-semibold hidden sm:inline">
+                {sidebarVisible ? "Hide Menu" : "Show Menu"}
+              </span>
+            </button>
+            <h2 className="text-lg md:text-xl font-bold text-slate-900 capitalize">
+              {activeTab === "overview" ? "Clinic Overview" : activeTab === "roster" ? "Roster Management" : activeTab === "staff" ? "Staff Management" : "Clinic Settings"}
+            </h2>
           </div>
-          <Badge variant="secondary" className="text-sm px-3 py-1">{queue.length} Waiting</Badge>
+          <div className="flex items-center gap-2 md:gap-3">
+            {emergency && <Badge className="bg-red-100 text-red-700 border border-red-200 px-2 md:px-3 py-1 animate-pulse text-xs md:text-sm">🚨 EMERGENCY</Badge>}
+            <Button variant="outline" size="sm" onClick={handleLogout} className="text-red-500 hover:text-red-600 hover:bg-red-50 border-red-200">
+              <LogOut className="mr-2 h-4 w-4" /> <span className="hidden sm:inline">Logout</span>
+            </Button>
+          </div>
         </header>
 
-        <div className="p-4 md:p-8 max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-6 md:gap-8">
-          {/* Add Patient */}
-          <Card className="lg:col-span-1 h-fit">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2"><UserPlus className="h-5 w-5 text-purple-600" /> Add Patient</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <form onSubmit={handleAddPatient} className="space-y-4">
-                <div><Label className="text-xs">Patient Name *</Label><Input value={form.patientName} onChange={e => setForm({ ...form, patientName: e.target.value })} required placeholder="Full Name" /></div>
-                <div><Label className="text-xs">Mobile Number * (10-digit)</Label><Input type="tel" inputMode="numeric" maxLength={10} value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value.replace(/\D/g, "") })} required placeholder="9876543210" /></div>
-                <div><Label className="text-xs">Alternative Number (Optional)</Label><Input type="tel" inputMode="numeric" maxLength={10} value={form.altPhone} onChange={e => setForm({ ...form, altPhone: e.target.value.replace(/\D/g, "") })} placeholder="9876543210" /></div>
-                <div>
-                  <Label className="text-xs">Select Doctor *</Label>
-                  <select value={form.doctorId} onChange={e => setForm({ ...form, doctorId: e.target.value })} required className="w-full border border-slate-200 rounded-md px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-purple-500">
-                    <option value="" disabled>Choose a doctor</option>
-                    {doctors.map(doc => {
-                      const st = getDoctorStatus(doc.id)
-                      const busy = busyDoctorIds.has(doc.id)
-                      return <option key={doc.id} value={doc.id}>{doc.name} — {busy ? "🔴 In Consultation" : st.label} {busy ? "" : st.icon}{clinicSettings.is_transactional && doc.consultation_fee ? ` (₹${doc.consultation_fee})` : ""}</option>
-                    })}
-                  </select>
-                </div>
-
-                {clinicSettings.is_transactional && selectedDoctor && (
-                  <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
-                    <p className="text-xs font-semibold text-slate-700 flex items-center gap-1">
-                      <IndianRupee className="h-3 w-3 text-purple-600" /> Counter Payment (collected now)
-                    </p>
-                    <label className="flex items-center justify-between p-2.5 bg-white rounded-md border border-slate-200 cursor-pointer">
-                      <span className="text-xs font-medium text-slate-700">Booking Fee</span>
-                      <span className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-slate-900">₹100</span>
-                        <input type="checkbox" checked={form.payBooking} onChange={e => setForm({ ...form, payBooking: e.target.checked })} className="h-4 w-4 accent-purple-600" />
-                      </span>
-                    </label>
-                    <label className="flex items-center justify-between p-2.5 bg-white rounded-md border border-slate-200 cursor-pointer">
-                      <span className="text-xs font-medium text-slate-700">Consultation Fee</span>
-                      <span className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-slate-900">₹{selectedDoctor.consultation_fee || 0}</span>
-                        <input type="checkbox" checked={form.payConsult} onChange={e => setForm({ ...form, payConsult: e.target.checked })} className="h-4 w-4 accent-purple-600" />
-                      </span>
-                    </label>
-                    <div className="flex items-center justify-between pt-1 border-t border-slate-200">
-                      <span className="text-xs font-semibold text-slate-600">Collected now</span>
-                      <span className="text-sm font-bold text-purple-700">₹{collectedNow}</span>
+        <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6 md:space-y-8">
+          {activeTab === "overview" && (
+            <>
+              <Card className={emergency ? "border-red-300 bg-red-50" : "border-green-300 bg-green-50"}>
+                <CardContent className="flex flex-col md:flex-row md:items-center justify-between gap-4 py-5">
+                  <div className="flex items-center gap-3">
+                    <AlertTriangle className={`h-8 w-8 ${emergency ? "text-red-600" : "text-green-600"}`} />
+                    <div>
+                      <p className={`font-bold ${emergency ? "text-red-700" : "text-green-700"}`}>{emergency ? "Queue is PAUSED" : "Clinic operating normally"}</p>
+                      <p className="text-sm text-slate-500">{emergency ? "Compounder cannot add or call patients." : "You can pause the whole queue instantly."}</p>
                     </div>
-                    {collectedNow === 0 && <p className="text-[10px] text-amber-600">Uncollected fees will appear as payment steps in the queue.</p>}
                   </div>
-                )}
-
-                <Button type="submit" className="w-full bg-purple-600 hover:bg-purple-700"><UserPlus className="mr-2 h-4 w-4" /> Add to Queue</Button>
-              </form>
-            </CardContent>
-          </Card>
-
-          <div className="lg:col-span-2 space-y-6 md:space-y-8">
-            {/* Live Chamber Status */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2"><Stethoscope className="h-5 w-5 text-purple-600" /> Live Chamber Status</CardTitle>
-                <p className="text-xs text-slate-500">Doctor availability based on today's roster. Updates every 30s.</p>
-              </CardHeader>
-              <CardContent>
-                {doctors.length === 0 ? <p className="text-center text-slate-500 py-6">No doctors in the clinic.</p> : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {doctors.map(doc => {
-                      const st = getDoctorStatus(doc.id)
-                      const busy = busyDoctorIds.has(doc.id)
-                      return (
-                        <div key={doc.id} className={`p-4 rounded-lg border ${busy ? 'bg-amber-50 border-amber-300' : st.status === 'in-chamber' ? 'bg-green-50 border-green-200' : st.status === 'upcoming' ? 'bg-amber-50 border-amber-200' : st.status === 'ended' ? 'bg-red-50 border-red-200' : 'bg-slate-50 border-slate-200'}`}>
-                          <div className="flex items-start justify-between mb-2">
-                            <div className="min-w-0">
-                              <p className="font-bold text-slate-900 truncate">{doc.name}</p>
-                              <p className="text-xs text-slate-500 truncate">{doc.specialty || 'General'}</p>
-                            </div>
-                            <span className="text-xl">{busy ? '🔒' : st.icon}</span>
-                          </div>
-                          <div className="flex items-center justify-between">
-                            <span className={`text-xs font-semibold ${busy ? 'text-amber-700' : st.color === 'green' ? 'text-green-700' : st.color === 'amber' ? 'text-amber-700' : st.color === 'red' ? 'text-red-700' : 'text-slate-500'}`}>
-                              {busy ? 'In Consultation' : st.label}
-                            </span>
-                            {clinicSettings.is_transactional && <span className="text-xs font-semibold text-slate-500">₹{doc.consultation_fee || 0}</span>}
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-
-            {/* 👇 IN CHAMBER NOW */}
-            {inConsult.length > 0 && (
-              <Card className="border-amber-200">
-                <CardHeader className="py-3">
-                  <CardTitle className="text-sm flex items-center gap-2 text-amber-700">
-                    <Lock className="h-4 w-4" /> In Chamber Now ({inConsult.length})
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="px-6 pb-4 space-y-2">
-                  {inConsult.map(a => (
-                    <div key={a.id} className="flex items-center justify-between gap-2 text-sm bg-amber-50 rounded-lg border border-amber-200 p-3">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="font-semibold text-slate-900 truncate">{a.patient_name}</span>
-                        <span className="text-xs text-slate-500 truncate">with {a.doctors?.name || "Doctor"}</span>
-                      </div>
-                      <Badge className="bg-amber-100 text-amber-700 flex-shrink-0">Consulting…</Badge>
-                    </div>
-                  ))}
+                  <Button onClick={toggleEmergency} className={emergency ? "bg-green-600 hover:bg-green-700" : "bg-red-600 hover:bg-red-700"}>
+                    {emergency ? "Resolve Emergency" : "Activate Emergency"}
+                  </Button>
                 </CardContent>
               </Card>
-            )}
 
-            {/* Waiting Queue */}
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between">
-                <CardTitle className="flex items-center gap-2"><Clock className="h-5 w-5 text-blue-600" /> Waiting Queue</CardTitle>
-                <Badge variant="secondary" className="text-base px-3 py-1">{queue.length} Patients</Badge>
-              </CardHeader>
-              <CardContent>
-                {queue.length === 0 ? (
-                  <div className="text-center py-10 text-slate-500">
-                    <Users className="h-10 w-10 mx-auto mb-3 opacity-20" />
-                    <p>No patients waiting right now.</p>
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {queue.map((appt, index) => {
-                      const step = getPaymentStep(appt)
-                      const doctorBusy = busyDoctorIds.has(appt.doctor_id)
-                      const isNext = nextCallIdByDoctor[appt.doctor_id] === appt.id
-                      return (
-                        <div key={appt.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-white border border-slate-200 rounded-lg hover:shadow-sm transition-shadow">
-                          <div className="flex items-center gap-4 min-w-0">
-                            <div className="h-12 w-12 rounded-full bg-purple-100 flex items-center justify-center font-bold text-purple-700 text-lg flex-shrink-0">{index + 1}</div>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <p className="font-bold text-slate-900 truncate">{appt.patient_name}</p>
-                                {appt.status === "booked" && <Badge className="bg-blue-100 text-blue-700 text-[10px] flex items-center gap-1"><Globe className="h-3 w-3" /> Online</Badge>}
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
+                <Card><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-slate-900">{stats.total}</div><p className="text-xs text-slate-500 mt-1">Total Today</p></CardContent></Card>
+                <Card><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-blue-600">{stats.waiting}</div><p className="text-xs text-slate-500 mt-1">Waiting</p></CardContent></Card>
+                <Card><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-orange-600">{stats.withDoctor}</div><p className="text-xs text-slate-500 mt-1">In Consult</p></CardContent></Card>
+                <Card><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-green-600">{stats.completed}</div><p className="text-xs text-slate-500 mt-1">Completed</p></CardContent></Card>
+              </div>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <Stethoscope className="h-5 w-5 text-purple-600" /> Live Chamber Status
+                  </CardTitle>
+                  <CardDescription>Real-time doctor availability based on today's roster.</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  {doctors.length === 0 ? (
+                    <p className="text-center text-slate-500 py-8">No doctors in the clinic.</p>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {doctors.map((doc: any) => {
+                        const st = getDoctorStatus(doc.id)
+                        return (
+                          <div key={doc.id} className={`p-4 rounded-lg border ${st.status === 'in-chamber' ? 'bg-green-50 border-green-200' : st.status === 'upcoming' ? 'bg-amber-50 border-amber-200' : st.status === 'ended' ? 'bg-red-50 border-red-200' : 'bg-slate-50 border-slate-200'}`}>
+                            <div className="flex items-start justify-between mb-2">
+                              <div>
+                                <p className="font-bold text-slate-900">{doc.name}</p>
+                                <p className="text-xs text-slate-500">{doc.specialty || 'General'}</p>
                               </div>
-                              <div className="flex items-center gap-3 text-xs text-slate-500 mt-1 flex-wrap">
-                                <span className="flex items-center gap-1"><Phone className="h-3 w-3" /> {appt.patient_phone}</span>
-                                {appt.patient_alt_phone && <span className="text-slate-400">(Alt: {appt.patient_alt_phone})</span>}
-                              </div>
-                              {clinicSettings.is_transactional && (
-                                <div className="flex gap-1.5 mt-2 flex-wrap">
-                                  <Badge className={appt.booking_fee_paid ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}>
-                                    Booking ₹{appt.booking_fee_amount || 100}: {appt.booking_fee_paid ? "Paid" : "Due"}
-                                  </Badge>
-                                  {(appt.consultation_fee_amount || 0) > 0 && (
-                                    <Badge className={appt.consultation_fee_paid ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}>
-                                      Consult ₹{appt.consultation_fee_amount}: {appt.consultation_fee_paid ? "Paid" : "Due"}
-                                    </Badge>
-                                  )}
-                                </div>
-                              )}
+                              <span className="text-xl">{st.icon}</span>
+                            </div>
+                            <div className="flex items-center justify-between">
+                              <span className={`text-xs font-semibold ${st.color === 'green' ? 'text-green-700' : st.color === 'amber' ? 'text-amber-700' : st.color === 'red' ? 'text-red-700' : 'text-slate-500'}`}>
+                                {st.label}
+                              </span>
+                              {clinicData.is_transactional && <span className="text-xs text-slate-400">₹{doc.consultation_fee}</span>}
                             </div>
                           </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
 
-                          <div className="flex gap-2 flex-shrink-0 flex-wrap items-center">
-                            {step === "booking" && (
-                              <Button size="sm" onClick={() => collectBookingFee(appt)} className="bg-amber-600 hover:bg-amber-700">
-                                <IndianRupee className="mr-1 h-4 w-4" /> Collect Booking ₹{appt.booking_fee_amount || 100}
-                              </Button>
-                            )}
-                            {step === "consult" && (
-                              <Button size="sm" onClick={() => collectConsultFee(appt)} className="bg-amber-600 hover:bg-amber-700">
-                                <IndianRupee className="mr-1 h-4 w-4" /> Collect Consult ₹{appt.consultation_fee_amount}
-                              </Button>
-                            )}
-                            {step === "call" && (
-                              doctorBusy ? (
-                                <Badge variant="secondary" className="bg-slate-100 text-slate-500 border border-slate-200 flex items-center gap-1">
-                                  <Lock className="h-3 w-3" /> Dr. in consultation
-                                </Badge>
-                              ) : isNext ? (
-                                <Button size="sm" variant="outline" onClick={() => callPatient(appt)} className="text-blue-600 border-blue-200 hover:bg-blue-50">
-                                  Call
-                                </Button>
-                              ) : (
-                                <Badge variant="secondary" className="bg-slate-100 text-slate-500 border border-slate-200 flex items-center gap-1">
-                                  <Hourglass className="h-3 w-3" /> Wait for turn
-                                </Badge>
-                              )
-                            )}
-                            <Button size="sm" variant="destructive" onClick={() => updateStatus(appt.id, "cancelled")}>
-                              <XCircle className="h-4 w-4" />
-                            </Button>
+              <Card>
+                <CardHeader><CardTitle className="flex items-center gap-2"><Activity className="h-5 w-5 text-purple-600" /> Live Activity Feed</CardTitle></CardHeader>
+                <CardContent>
+                  {activity.length === 0 ? <p className="text-center text-slate-500 py-8">No activity today.</p> : (
+                    <div className="space-y-2 max-h-[400px] overflow-y-auto">
+                      {activity.map((a: any) => (
+                        <div key={a.id} className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-100 gap-2">
+                          <div className="flex items-center gap-3 flex-1 min-w-0">
+                            <div className="h-8 w-8 rounded-full bg-purple-100 flex items-center justify-center font-bold text-purple-700 text-xs flex-shrink-0">
+                              {a.token_number || "-"}
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <p className="font-medium text-slate-900 text-sm truncate">{a.patient_name}</p>
+                              <div className="flex items-center gap-2 text-xs text-slate-500 mt-0.5 flex-wrap">
+                                {a.patient_phone && <span className="flex items-center gap-1">📞 {a.patient_phone}</span>}
+                                {a.doctors?.name && <span className="text-purple-600">• 🩺 {a.doctors.name}</span>}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 flex-shrink-0">
+                            <span className="text-xs text-slate-400 hidden sm:flex items-center gap-1"><Clock className="h-3 w-3" /> {new Date(a.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                            <Badge variant={a.status === 'completed' ? 'default' : 'secondary'} className={a.status === 'completed' ? 'bg-green-100 text-green-700' : ''}>{a.status}</Badge>
                           </div>
                         </div>
+                      ))}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </>
+          )}
+
+          {activeTab === "roster" && clinicId && <RosterManager clinicId={clinicId} />}
+
+          {activeTab === "staff" && (
+            <div className="space-y-6">
+              <div className="flex gap-2 bg-white p-1.5 rounded-xl border border-slate-200 overflow-x-auto">
+                {([
+                  { key: "all", label: "All Staff" },
+                  { key: "doctor", label: "Doctors" },
+                  { key: "compounder", label: "Compounders" },
+                  { key: "admin", label: "Admins" },
+                ] as const).map(tab => {
+                  const count = tab.key === "all" ? staffList.length : staffList.filter((s: any) => s.role === tab.key).length
+                  return (
+                    <button key={tab.key} onClick={() => setStaffFilter(tab.key)} className={`px-3 md:px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 flex-shrink-0 ${staffFilter === tab.key ? "bg-purple-600 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}>
+                      {tab.label}
+                      <span className={`text-xs px-1.5 py-0.5 rounded-full ${staffFilter === tab.key ? "bg-white/20 text-white" : "bg-slate-200 text-slate-600"}`}>{count}</span>
+                    </button>
+                  )
+                })}
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <Card className="lg:col-span-1 h-fit">
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      {editingId ? <><Edit className="h-5 w-5 text-purple-600" /> Edit Staff</> : <><Shield className="h-5 w-5 text-purple-600" /> Add New Staff</>}
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <form onSubmit={handleSaveStaff} className="space-y-4">
+                      <div>
+                        <label className="text-xs font-medium text-slate-600">Role {editingId && "(Locked)"}</label>
+                        <select value={form.role} onChange={e => setForm({ ...form, role: e.target.value })} disabled={!!editingId} className="w-full border border-slate-200 rounded-md px-3 py-2 text-sm bg-white disabled:bg-slate-100">
+                          <option value="doctor">Doctor</option>
+                          <option value="compounder">Compounder</option>
+                          <option value="admin">Admin</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-xs font-medium text-slate-600">Full Name</label>
+                        <Input value={form.fullName} onChange={e => setForm({ ...form, fullName: e.target.value })} placeholder={form.role === 'doctor' ? "Dr. John Doe" : "Jane Smith"} required />
+                      </div>
+                      <div>
+                        <label className="text-xs font-medium text-slate-600">Email (Login)</label>
+                        <Input type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="staff@drclinic.in" required disabled={!!editingId} className="disabled:bg-slate-100" />
+                      </div>
+                      <div>
+                        <label className="text-xs font-medium text-slate-600">Phone Number</label>
+                        <Input value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} placeholder="+91 98765 43210" />
+                      </div>
+                      {!editingId && (
+                        <div>
+                          <label className="text-xs font-medium text-slate-600">Temporary Password</label>
+                          <Input type="password" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} placeholder="Min 6 chars" minLength={6} required />
+                        </div>
+                      )}
+                      {form.role === "doctor" && (
+                        <div className="space-y-4 pt-4 border-t border-slate-100">
+                          <p className="text-xs font-bold text-purple-600 uppercase tracking-wide">Medical Profile</p>
+                          <div>
+                            <label className="text-xs font-medium text-slate-600">Specialty</label>
+                            <Input value={form.specialty} onChange={e => setForm({ ...form, specialty: e.target.value })} placeholder="e.g. Cardiology" />
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="text-xs font-medium text-slate-600">Degree</label>
+                              <Input value={form.degree} onChange={e => setForm({ ...form, degree: e.target.value })} placeholder="MBBS, MD" />
+                            </div>
+                            <div>
+                              <label className="text-xs font-medium text-slate-600">Designation</label>
+                              <Input value={form.designation} onChange={e => setForm({ ...form, designation: e.target.value })} placeholder="Consultant" />
+                            </div>
+                          </div>
+                          {clinicData.is_transactional && (
+                            <div>
+                              <label className="text-xs font-medium text-slate-600">Consultation Fee (₹)</label>
+                              <Input type="number" value={form.fee} onChange={e => setForm({ ...form, fee: Number(e.target.value) })} />
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      <div className="flex gap-2">
+                        {editingId && (
+                          <Button type="button" variant="outline" onClick={handleCancelEdit} className="flex-1">
+                            <XCircle className="mr-2 h-4 w-4" /> Cancel
+                          </Button>
+                        )}
+                        <Button type="submit" className={`flex-1 ${editingId ? "bg-blue-600 hover:bg-blue-700" : "bg-purple-600 hover:bg-purple-700"}`}>
+                          <Save className="mr-2 h-4 w-4" /> {editingId ? "Update Staff" : "Create Staff"}
+                        </Button>
+                      </div>
+                    </form>
+                  </CardContent>
+                </Card>
+
+                <Card className="lg:col-span-2">
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      {staffFilter === "doctor" ? <Stethoscope className="h-5 w-5 text-blue-600" /> :
+                        staffFilter === "compounder" ? <Users className="h-5 w-5 text-emerald-600" /> :
+                          staffFilter === "admin" ? <Shield className="h-5 w-5 text-purple-600" /> :
+                            <Users className="h-5 w-5 text-purple-600" />}
+                      {staffFilter === "all" ? "All Staff" : `${staffFilter.charAt(0).toUpperCase() + staffFilter.slice(1)}s`}
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    {(() => {
+                      const filtered = staffFilter === "all" ? staffList : staffList.filter((s: any) => s.role === staffFilter)
+                      if (filtered.length === 0) return <p className="text-slate-500 text-sm py-8 text-center">No {staffFilter === "all" ? "staff" : staffFilter + "s"} found.</p>
+                      return (
+                        <div className="space-y-3">
+                          {filtered.map((s: any) => {
+                            const doc = getDoc(s)
+                            return (
+                              <div key={s.id} className="flex items-center justify-between p-4 bg-slate-50 rounded-lg border border-slate-100 hover:shadow-sm transition-shadow gap-3">
+                                <div className="flex items-center gap-3 flex-1 min-w-0">
+                                  <div className={`h-11 w-11 rounded-full flex items-center justify-center font-bold text-white flex-shrink-0 ${s.role === 'doctor' ? 'bg-blue-600' : s.role === 'compounder' ? 'bg-emerald-600' : 'bg-purple-600'}`}>
+                                    {(s.full_name || doc?.name || s.email).charAt(0).toUpperCase()}
+                                  </div>
+                                  <div className="flex-1 min-w-0">
+                                    <div className="flex items-center gap-2 mb-1 flex-wrap">
+                                      <p className="font-bold text-slate-900 truncate">{s.full_name || doc?.name || s.email}</p>
+                                      {staffFilter === "all" && getRoleBadge(s.role)}
+                                    </div>
+                                    <p className="text-sm text-slate-500 truncate">{s.email} {s.phone && `• 📞 ${s.phone}`}</p>
+                                    {s.role === 'doctor' && doc && (
+                                      <div className="flex flex-wrap gap-2 mt-2 text-xs">
+                                        {doc.specialty && <Badge variant="outline" className="text-blue-600 border-blue-200">{doc.specialty}</Badge>}
+                                        {doc.degree && <Badge variant="outline" className="text-slate-600 border-slate-200 flex items-center gap-1"><GraduationCap className="h-3 w-3" /> {doc.degree}</Badge>}
+                                        {doc.designation && <Badge variant="outline" className="text-slate-600 border-slate-200 flex items-center gap-1"><Briefcase className="h-3 w-3" /> {doc.designation}</Badge>}
+                                        {clinicData.is_transactional && <span className="text-slate-500 self-center font-semibold">Fee: ₹{doc.consultation_fee}</span>}
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                                <Button variant="ghost" size="sm" onClick={() => handleEditClick(s)} className="flex-shrink-0">
+                                  <Edit className="h-4 w-4 text-slate-500" />
+                                </Button>
+                              </div>
+                            )
+                          })}
+                        </div>
                       )
-                    })}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </div>
+                    })()}
+                  </CardContent>
+                </Card>
+              </div>
+            </div>
+          )}
+
+          {activeTab === "settings" && (
+            <div className="max-w-2xl mx-auto">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2"><Building2 className="h-5 w-5 text-purple-600" /> Clinic Settings</CardTitle>
+                  <CardDescription>Manage your clinic details and operational modes.</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <form onSubmit={handleUpdateSettings} className="space-y-6">
+                    <div>
+                      <label className="text-sm font-medium text-slate-700">Clinic Name</label>
+                      <Input value={clinicData.name} onChange={e => setClinicData({ ...clinicData, name: e.target.value })} placeholder="e.g. Model Chamber, Bankura" required />
+                    </div>
+                    <div>
+                      <label className="text-sm font-medium text-slate-700">Address</label>
+                      <Textarea value={clinicData.address} onChange={e => setClinicData({ ...clinicData, address: e.target.value })} placeholder="Full address for prescriptions and receipts" rows={3} />
+                    </div>
+
+                    <div className="flex items-center justify-between p-4 bg-slate-50 rounded-lg border border-slate-200">
+                      <div>
+                        <p className="text-sm font-medium text-slate-700">Enable Financial Transactions</p>
+                        <p className="text-xs text-slate-500">ON = Track payments & fees. OFF = Queue only (Privacy mode).</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={toggleTransactional}
+                        className={`relative h-7 w-12 rounded-full transition-colors ${clinicData.is_transactional ? "bg-purple-600" : "bg-slate-300"}`}
+                      >
+                        <span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${clinicData.is_transactional ? "left-6" : "left-1"}`} />
+                      </button>
+                    </div>
+
+                    {clinicData.is_transactional && (
+                      <div className="flex items-center justify-between p-4 bg-slate-50 rounded-lg border border-slate-200">
+                        <div>
+                          <p className="text-sm font-medium text-slate-700">Require Booking Fee</p>
+                          <p className="text-xs text-slate-500">ON = strict booking flow. OFF = simple queue (no booking).</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={toggleBookingMode}
+                          className={`relative h-7 w-12 rounded-full transition-colors ${clinicData.require_booking_fee ? "bg-purple-600" : "bg-slate-300"}`}
+                        >
+                          <span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${clinicData.require_booking_fee ? "left-6" : "left-1"}`} />
+                        </button>
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="text-sm font-medium text-slate-700">Token Prefix</label>
+                      <Input value={clinicData.token_prefix} onChange={e => setClinicData({ ...clinicData, token_prefix: e.target.value })} placeholder="A" maxLength={3} />
+                      <p className="text-xs text-slate-500 mt-1">The letter used before token numbers (e.g., 'A' makes tokens like A-1, A-2).</p>
+                    </div>
+                    <Button type="submit" disabled={savingSettings} className="bg-purple-600 hover:bg-purple-700">
+                      {savingSettings ? "Saving..." : "Save Settings"}
+                    </Button>
+                  </form>
+                </CardContent>
+              </Card>
+            </div>
+          )}
         </div>
       </main>
     </div>
