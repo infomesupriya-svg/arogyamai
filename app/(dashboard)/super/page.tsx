@@ -4,12 +4,12 @@ import { useState, useEffect } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
-import { LogOut, Plus, Building2, Users, Search, Eye, Power, X, Save, Stethoscope, Phone, MapPin } from "lucide-react"
+import { LogOut, Plus, Building2, Search, Eye, Power, X, Save, Stethoscope, Phone, MapPin, Users } from "lucide-react"
 import { toast } from "sonner"
 
 export default function SuperAdminDashboard() {
@@ -58,12 +58,29 @@ export default function SuperAdminDashboard() {
 
   const loadClinics = async () => {
     const supabase = createClient()
-    const { data, error } = await supabase.from("clinics")
-      .select("*, doctors(count), profiles(count)")
+    
+    // 1. Fetch clinics
+    const { data: clinicsData, error } = await supabase.from("clinics")
+      .select("*")
       .order("created_at", { ascending: false })
 
-    if (error) toast.error("Failed to load clinics: " + (error?.message || "Unknown error"))
-    else setClinics(data || [])
+    if (error) {
+      toast.error("Failed to load clinics: " + (error?.message || "Unknown error"))
+      return
+    }
+
+    // 2. Fetch counts separately to avoid relationship errors
+    const { data: docs } = await supabase.from("doctors").select("clinic_id")
+    const { data: pros } = await supabase.from("profiles").select("clinic_id")
+
+    // 3. Map counts to clinics
+    const mapped = (clinicsData || []).map(c => ({
+      ...c,
+      doctors: [{ count: docs?.filter((d: any) => d.clinic_id === c.id).length || 0 }],
+      profiles: [{ count: pros?.filter((p: any) => p.clinic_id === c.id).length || 0 }]
+    }))
+
+    setClinics(mapped)
   }
 
   const handleCreateClinic = async (e: React.FormEvent) => {
@@ -84,6 +101,7 @@ export default function SuperAdminDashboard() {
         phone: form.phone,
         token_prefix: "A",
         require_booking_fee: true,
+        is_transactional: true,
         emergency_mode: false
       })
       .select()
@@ -103,7 +121,6 @@ export default function SuperAdminDashboard() {
 
     if (aErr || !authData.user) {
       toast.error("Failed to create admin user: " + (aErr?.message || "Unknown error"))
-      // rollback clinic
       await supabase.from("clinics").delete().eq("id", clinic.id)
       setSaving(false)
       return
@@ -115,7 +132,8 @@ export default function SuperAdminDashboard() {
       email: form.adminEmail,
       role: "admin",
       clinic_id: clinic.id,
-      full_name: form.adminName || "Clinic Admin"
+      full_name: form.adminName || "Clinic Admin",
+      platform_admin: false
     })
 
     if (pErr) {
@@ -124,7 +142,7 @@ export default function SuperAdminDashboard() {
       return
     }
 
-    toast.success(`✅ Clinic "${form.name}" created with admin ${form.adminEmail}`)
+    toast.success(`✅ Clinic "${form.name}" created successfully`)
     setCreateModal(false)
     setForm({ name: "", address: "", phone: "", adminEmail: "", adminName: "", adminPassword: "" })
     await loadClinics()
@@ -324,7 +342,7 @@ export default function SuperAdminDashboard() {
               <h3 className="text-xl font-bold text-slate-900">{viewModal.clinic.name}</h3>
               <button onClick={() => setViewModal({ open: false, clinic: null })} className="text-slate-400 hover:text-slate-600"><X className="h-5 w-5" /></button>
             </div>
-            <CardContent className="p-6 space-y-3">
+            <div className="p-6 space-y-3">
               <div className="flex items-start gap-2 text-sm"><MapPin className="h-4 w-4 text-slate-400 mt-0.5" /><span>{viewModal.clinic.address || "No address"}</span></div>
               {viewModal.clinic.phone && <div className="flex items-center gap-2 text-sm"><Phone className="h-4 w-4 text-slate-400" /> {viewModal.clinic.phone}</div>}
               <div className="flex items-center gap-2 text-sm"><Users className="h-4 w-4 text-slate-400" /> {viewModal.clinic.doctors?.[0]?.count || 0} doctors</div>
@@ -334,7 +352,7 @@ export default function SuperAdminDashboard() {
                 </Badge>
               </div>
               <div className="text-xs text-slate-400">Created: {new Date(viewModal.clinic.created_at).toLocaleDateString()}</div>
-            </CardContent>
+            </div>
           </div>
         </div>
       )}

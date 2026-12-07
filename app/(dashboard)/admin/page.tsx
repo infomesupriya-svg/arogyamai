@@ -31,7 +31,8 @@ export default function AdminDashboard() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [sidebarVisible, setSidebarVisible] = useState(true)
 
-  const [clinicData, setClinicData] = useState({ name: "", address: "", token_prefix: "A", require_booking_fee: true })
+  // 👇 UPDATED: Added is_transactional
+  const [clinicData, setClinicData] = useState({ name: "", address: "", token_prefix: "A", require_booking_fee: true, is_transactional: true })
   const [savingSettings, setSavingSettings] = useState(false)
 
   const [doctors, setDoctors] = useState<any[]>([])
@@ -77,11 +78,13 @@ export default function AdminDashboard() {
       if (ros) setRosters(ros)
       if (clinic) {
         setEmergency(!!clinic.emergency_mode)
+        // 👇 UPDATED: Load is_transactional
         setClinicData({
           name: clinic.name || "",
           address: clinic.address || "",
           token_prefix: clinic.token_prefix || "A",
-          require_booking_fee: clinic.require_booking_fee !== false
+          require_booking_fee: clinic.require_booking_fee !== false,
+          is_transactional: clinic.is_transactional !== false
         })
       }
     } catch (error) {
@@ -122,7 +125,14 @@ export default function AdminDashboard() {
       ch2 = supabase.channel(`clinic-live-admin-${user.id}`)
         .on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
           setEmergency(!!payload.new.emergency_mode)
-          setClinicData(prev => ({ ...prev, name: payload.new.name, address: payload.new.address, token_prefix: payload.new.token_prefix, require_booking_fee: payload.new.require_booking_fee !== false }))
+          setClinicData(prev => ({ 
+            ...prev, 
+            name: payload.new.name, 
+            address: payload.new.address, 
+            token_prefix: payload.new.token_prefix, 
+            require_booking_fee: payload.new.require_booking_fee !== false,
+            is_transactional: payload.new.is_transactional !== false
+          }))
         })
         .subscribe()
 
@@ -167,6 +177,7 @@ export default function AdminDashboard() {
     }
   }
 
+  // 👇 UPDATED: Save is_transactional
   const handleUpdateSettings = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!clinicId) return
@@ -176,7 +187,8 @@ export default function AdminDashboard() {
       name: clinicData.name,
       address: clinicData.address,
       token_prefix: clinicData.token_prefix,
-      require_booking_fee: clinicData.require_booking_fee
+      require_booking_fee: clinicData.require_booking_fee,
+      is_transactional: clinicData.is_transactional
     }).eq("id", clinicId)
 
     if (error) toast.error("Failed to save settings")
@@ -340,35 +352,32 @@ export default function AdminDashboard() {
 
       {/* Main */}
       <main className="flex-1 overflow-y-auto">
-        {/* Header */}
         <header className="bg-white border-b border-slate-200 px-4 md:px-8 py-3 md:py-4 flex justify-between items-center sticky top-0 z-30 shadow-sm">
-  <div className="flex items-center gap-3">
-    {/* 👇 SIDEBAR TOGGLE BUTTON — Now with label and clear styling */}
-    <button
-      onClick={() => {
-        if (window.innerWidth < 768) setSidebarOpen(!sidebarOpen)
-        else setSidebarVisible(!sidebarVisible)
-      }}
-      className="flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-100 hover:bg-purple-100 text-slate-700 hover:text-purple-700 border border-slate-200 hover:border-purple-300 transition-all"
-      title={sidebarVisible ? "Hide sidebar (full screen)" : "Show sidebar"}
-    >
-      <Menu className="h-5 w-5" />
-      <span className="text-xs font-semibold hidden sm:inline">
-        {sidebarVisible ? "Hide Menu" : "Show Menu"}
-      </span>
-    </button>
-
-    <h2 className="text-lg md:text-xl font-bold text-slate-900 capitalize">
-      {activeTab === "overview" ? "Clinic Overview" : activeTab === "roster" ? "Roster Management" : activeTab === "staff" ? "Staff Management" : "Clinic Settings"}
-    </h2>
-  </div>
-  <div className="flex items-center gap-2 md:gap-3">
-    {emergency && <Badge className="bg-red-100 text-red-700 border border-red-200 px-2 md:px-3 py-1 animate-pulse text-xs md:text-sm">🚨 EMERGENCY</Badge>}
-    <Button variant="outline" size="sm" onClick={handleLogout} className="text-red-500 hover:text-red-600 hover:bg-red-50 border-red-200">
-      <LogOut className="mr-2 h-4 w-4" /> <span className="hidden sm:inline">Logout</span>
-    </Button>
-  </div>
-</header>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => {
+                if (window.innerWidth < 768) setSidebarOpen(!sidebarOpen)
+                else setSidebarVisible(!sidebarVisible)
+              }}
+              className="flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-100 hover:bg-purple-100 text-slate-700 hover:text-purple-700 border border-slate-200 hover:border-purple-300 transition-all"
+              title={sidebarVisible ? "Hide sidebar (full screen)" : "Show sidebar"}
+            >
+              <Menu className="h-5 w-5" />
+              <span className="text-xs font-semibold hidden sm:inline">
+                {sidebarVisible ? "Hide Menu" : "Show Menu"}
+              </span>
+            </button>
+            <h2 className="text-lg md:text-xl font-bold text-slate-900 capitalize">
+              {activeTab === "overview" ? "Clinic Overview" : activeTab === "roster" ? "Roster Management" : activeTab === "staff" ? "Staff Management" : "Clinic Settings"}
+            </h2>
+          </div>
+          <div className="flex items-center gap-2 md:gap-3">
+            {emergency && <Badge className="bg-red-100 text-red-700 border border-red-200 px-2 md:px-3 py-1 animate-pulse text-xs md:text-sm">🚨 EMERGENCY</Badge>}
+            <Button variant="outline" size="sm" onClick={handleLogout} className="text-red-500 hover:text-red-600 hover:bg-red-50 border-red-200">
+              <LogOut className="mr-2 h-4 w-4" /> <span className="hidden sm:inline">Logout</span>
+            </Button>
+          </div>
+        </header>
 
         <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6 md:space-y-8">
           {activeTab === "overview" && (
@@ -422,7 +431,7 @@ export default function AdminDashboard() {
                               <span className={`text-xs font-semibold ${st.color === 'green' ? 'text-green-700' : st.color === 'amber' ? 'text-amber-700' : st.color === 'red' ? 'text-red-700' : 'text-slate-500'}`}>
                                 {st.label}
                               </span>
-                              <span className="text-xs text-slate-400">₹{doc.consultation_fee}</span>
+                              {clinicData.is_transactional && <span className="text-xs text-slate-400">₹{doc.consultation_fee}</span>}
                             </div>
                           </div>
                         )
@@ -537,10 +546,12 @@ export default function AdminDashboard() {
                               <Input value={form.designation} onChange={e => setForm({...form, designation: e.target.value})} placeholder="Consultant" />
                             </div>
                           </div>
-                          <div>
-                            <label className="text-xs font-medium text-slate-600">Consultation Fee (₹)</label>
-                            <Input type="number" value={form.fee} onChange={e => setForm({...form, fee: Number(e.target.value)})} />
-                          </div>
+                          {clinicData.is_transactional && (
+                            <div>
+                              <label className="text-xs font-medium text-slate-600">Consultation Fee (₹)</label>
+                              <Input type="number" value={form.fee} onChange={e => setForm({...form, fee: Number(e.target.value)})} />
+                            </div>
+                          )}
                         </div>
                       )}
                       <div className="flex gap-2">
@@ -592,7 +603,7 @@ export default function AdminDashboard() {
                                         {doc.specialty && <Badge variant="outline" className="text-blue-600 border-blue-200">{doc.specialty}</Badge>}
                                         {doc.degree && <Badge variant="outline" className="text-slate-600 border-slate-200 flex items-center gap-1"><GraduationCap className="h-3 w-3" /> {doc.degree}</Badge>}
                                         {doc.designation && <Badge variant="outline" className="text-slate-600 border-slate-200 flex items-center gap-1"><Briefcase className="h-3 w-3" /> {doc.designation}</Badge>}
-                                        <span className="text-slate-500 self-center font-semibold">Fee: ₹{doc.consultation_fee}</span>
+                                        {clinicData.is_transactional && <span className="text-slate-500 self-center font-semibold">Fee: ₹{doc.consultation_fee}</span>}
                                       </div>
                                     )}
                                   </div>
@@ -616,8 +627,8 @@ export default function AdminDashboard() {
             <div className="max-w-2xl mx-auto">
               <Card>
                 <CardHeader>
-                  <CardTitle className="flex items-center gap-2"><Building2 className="h-5 w-5 text-purple-600" /> Clinic Information</CardTitle>
-                  <CardDescription>Update your clinic's public details and token configuration.</CardDescription>
+                  <CardTitle className="flex items-center gap-2"><Building2 className="h-5 w-5 text-purple-600" /> Clinic Settings</CardTitle>
+                  <CardDescription>Manage your clinic details and operational modes.</CardDescription>
                 </CardHeader>
                 <CardContent>
                   <form onSubmit={handleUpdateSettings} className="space-y-6">
@@ -629,19 +640,43 @@ export default function AdminDashboard() {
                       <label className="text-sm font-medium text-slate-700">Address</label>
                       <Textarea value={clinicData.address} onChange={e => setClinicData({...clinicData, address: e.target.value})} placeholder="Full address for prescriptions and receipts" rows={3} />
                     </div>
+
+                    {/* 👇 NEW: Financial Mode Toggle 👇 */}
                     <div className="flex items-center justify-between p-4 bg-slate-50 rounded-lg border border-slate-200">
                       <div>
-                        <p className="text-sm font-medium text-slate-700">Require Booking Fee</p>
-                        <p className="text-xs text-slate-500">ON = strict booking flow. OFF = simple queue (no booking).</p>
+                        <p className="text-sm font-medium text-slate-700">Enable Financial Transactions</p>
+                        <p className="text-xs text-slate-500">ON = Track payments & fees. OFF = Queue only (Privacy mode).</p>
                       </div>
                       <button
                         type="button"
-                        onClick={toggleBookingMode}
-                        className={`relative h-7 w-12 rounded-full transition-colors ${clinicData.require_booking_fee ? "bg-purple-600" : "bg-slate-300"}`}
+                        onClick={() => setClinicData({ 
+                          ...clinicData, 
+                          is_transactional: !clinicData.is_transactional,
+                          require_booking_fee: !clinicData.is_transactional ? false : clinicData.require_booking_fee 
+                        })}
+                        className={`relative h-7 w-12 rounded-full transition-colors ${clinicData.is_transactional ? "bg-purple-600" : "bg-slate-300"}`}
                       >
-                        <span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${clinicData.require_booking_fee ? "left-6" : "left-1"}`} />
+                        <span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${clinicData.is_transactional ? "left-6" : "left-1"}`} />
                       </button>
                     </div>
+
+                    {/* 👇 CONDITIONAL: Only show Booking Fee if Transactional is ON 👇 */}
+                    {clinicData.is_transactional && (
+                      <div className="flex items-center justify-between p-4 bg-slate-50 rounded-lg border border-slate-200">
+                        <div>
+                          <p className="text-sm font-medium text-slate-700">Require Booking Fee</p>
+                          <p className="text-xs text-slate-500">ON = strict booking flow. OFF = simple queue (no booking).</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={toggleBookingMode}
+                          className={`relative h-7 w-12 rounded-full transition-colors ${clinicData.require_booking_fee ? "bg-purple-600" : "bg-slate-300"}`}
+                        >
+                          <span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${clinicData.require_booking_fee ? "left-6" : "left-1"}`} />
+                        </button>
+                      </div>
+                    )}
+
                     <div>
                       <label className="text-sm font-medium text-slate-700">Token Prefix</label>
                       <Input value={clinicData.token_prefix} onChange={e => setClinicData({...clinicData, token_prefix: e.target.value})} placeholder="A" maxLength={3} />
