@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useMemo } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { LogOut, LayoutDashboard, CalendarDays, Users, AlertTriangle, Activity, Clock, Shield, Stethoscope, GraduationCap, Briefcase, Edit, X, Save, Settings, Building2, Menu, XCircle } from "lucide-react"
+import { LogOut, LayoutDashboard, CalendarDays, Users, AlertTriangle, Activity, Clock, Shield, Stethoscope, GraduationCap, Briefcase, Edit, X, Save, Settings, Building2, Menu, XCircle, RotateCcw, Search, Phone } from "lucide-react"
 import RosterManager from "@/components/roster-manager"
 import { toast } from "sonner"
 
@@ -19,7 +19,7 @@ const getDoc = (staff: any) => {
 
 export default function AdminDashboard() {
   const router = useRouter()
-  const [activeTab, setActiveTab] = useState<"overview" | "roster" | "staff" | "settings">("overview")
+  const [activeTab, setActiveTab] = useState<"overview" | "roster" | "staff" | "refund" | "settings">("overview")
   const [clinicId, setClinicId] = useState<string | null>(null)
   const [emergency, setEmergency] = useState(false)
   const [stats, setStats] = useState({ total: 0, completed: 0, waiting: 0, withDoctor: 0 })
@@ -42,6 +42,10 @@ export default function AdminDashboard() {
   const [rosters, setRosters] = useState<any[]>([])
   const [nowTime, setNowTime] = useState<Date | null>(null)
 
+  // 👇 REFUND STATES
+  const [refundList, setRefundList] = useState<any[]>([])
+  const [refundSearch, setRefundSearch] = useState("")
+
   const [form, setForm] = useState({
     email: "", password: "", role: "doctor",
     fullName: "", phone: "",
@@ -59,6 +63,8 @@ export default function AdminDashboard() {
         supabase.from("profiles").select("id, email, role, full_name, phone, doctors(id, name, specialty, degree, designation, consultation_fee)").eq("clinic_id", cId).order("role"),
         supabase.from("doctors").select("id, name, specialty, consultation_fee").eq("clinic_id", cId).eq("is_active", true).order("name"),
         supabase.from("roster").select("doctor_id, date, start_time, end_time").eq("clinic_id", cId),
+        // 👇 REFUND LIST: all appointments with any paid fee
+        supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).or("booking_fee_paid.eq.true,consultation_fee_paid.eq.true").order("created_at", { ascending: false }).limit(300),
       ])
 
       const appts = results[0].status === 'fulfilled' ? results[0].value.data : []
@@ -66,6 +72,7 @@ export default function AdminDashboard() {
       const staff = results[2].status === 'fulfilled' ? results[2].value.data : []
       const docs = results[3].status === 'fulfilled' ? results[3].value.data : []
       const ros = results[4].status === 'fulfilled' ? results[4].value.data : []
+      const refunds = results[5].status === 'fulfilled' ? results[5].value.data : []
 
       if (appts) {
         setActivity(appts)
@@ -79,6 +86,7 @@ export default function AdminDashboard() {
       if (staff) setStaffList(staff)
       if (docs) setDoctors(docs)
       if (ros) setRosters(ros)
+      if (refunds) setRefundList(refunds)
       if (clinic) {
         setEmergency(!!clinic.emergency_mode)
         setClinicData({
@@ -185,6 +193,37 @@ export default function AdminDashboard() {
       toast.success(next ? "🚨 Emergency Mode Activated" : "✅ Emergency Resolved")
     }
   }
+
+  // 👇 REFUND ACTION
+  const refundFee = async (appt: any, type: "booking" | "consult") => {
+    const amount = type === "booking" ? (appt.booking_fee_amount || 100) : (appt.consultation_fee_amount || 0)
+    if (!confirm(`Refund ₹${amount} to ${appt.patient_name}?\n\n(This records the refund — return the cash/UPI at the counter.)`)) return
+    const supabase = createClient()
+    const patch = type === "booking" ? { booking_fee_refunded: true } : { consultation_fee_refunded: true }
+    const { error } = await supabase.from("appointments")
+      .update({ ...patch, refunded_at: new Date().toISOString() })
+      .eq("id", appt.id)
+    if (error) toast.error("Refund failed: " + (error?.message || "Unknown error"))
+    else {
+      toast.success(`✅ ₹${amount} refunded to ${appt.patient_name}`)
+      if (clinicId) loadData(supabase, clinicId)
+    }
+  }
+
+  // 👇 SEARCH FILTER (name or phone)
+  const filteredRefunds = useMemo(() => {
+    const q = refundSearch.trim().toLowerCase()
+    if (!q) return refundList
+    return refundList.filter((a: any) =>
+      (a.patient_name || "").toLowerCase().includes(q) ||
+      (a.patient_phone || "").includes(q)
+    )
+  }, [refundList, refundSearch])
+
+  const pendingRefundCount = refundList.filter((a: any) =>
+    (a.booking_fee_paid && !a.booking_fee_refunded) || (a.consultation_fee_paid && !a.consultation_fee_refunded)
+  ).length
+  const refundedCount = refundList.filter((a: any) => a.booking_fee_refunded || a.consultation_fee_refunded).length
 
   const handleUpdateSettings = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -309,6 +348,7 @@ export default function AdminDashboard() {
     { id: "overview", label: "Overview", icon: LayoutDashboard },
     { id: "roster", label: "Roster", icon: CalendarDays },
     { id: "staff", label: "Staff", icon: Users },
+    { id: "refund", label: "Refund Booking", icon: RotateCcw },
     { id: "settings", label: "Settings", icon: Settings },
   ] as const
 
@@ -319,10 +359,7 @@ export default function AdminDashboard() {
   return (
     <div className="flex h-screen bg-slate-100">
       {sidebarOpen && (
-        <div
-          className="fixed inset-0 bg-black/50 z-40 md:hidden"
-          onClick={() => setSidebarOpen(false)}
-        />
+        <div className="fixed inset-0 bg-black/50 z-40 md:hidden" onClick={() => setSidebarOpen(false)} />
       )}
 
       <aside className={`fixed md:static inset-y-0 left-0 z-50 w-64 bg-slate-900 text-slate-100 flex flex-col transform transition-transform duration-200 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0 ${!sidebarVisible ? "md:hidden" : ""}`}>
@@ -373,7 +410,7 @@ export default function AdminDashboard() {
               </span>
             </button>
             <h2 className="text-lg md:text-xl font-bold text-slate-900 capitalize">
-              {activeTab === "overview" ? "Clinic Overview" : activeTab === "roster" ? "Roster Management" : activeTab === "staff" ? "Staff Management" : "Clinic Settings"}
+              {activeTab === "overview" ? "Clinic Overview" : activeTab === "roster" ? "Roster Management" : activeTab === "staff" ? "Staff Management" : activeTab === "refund" ? "Refund Booking" : "Clinic Settings"}
             </h2>
           </div>
           <div className="flex items-center gap-2 md:gap-3">
@@ -479,6 +516,104 @@ export default function AdminDashboard() {
           )}
 
           {activeTab === "roster" && clinicId && <RosterManager clinicId={clinicId} />}
+
+          {/* 👇 REFUND BOOKING TAB */}
+          {activeTab === "refund" && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-2 gap-3 md:gap-4 max-w-md">
+                <Card><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-amber-600">{pendingRefundCount}</div><p className="text-xs text-slate-500 mt-1">Pending Refunds</p></CardContent></Card>
+                <Card><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-green-600">{refundedCount}</div><p className="text-xs text-slate-500 mt-1">Refunded</p></CardContent></Card>
+              </div>
+
+              <Card>
+                <CardContent className="p-4">
+                  <div className="relative max-w-md">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                    <Input
+                      value={refundSearch}
+                      onChange={e => setRefundSearch(e.target.value)}
+                      placeholder="Search by patient name or contact number..."
+                      className="pl-9 h-10 text-sm"
+                    />
+                  </div>
+                </CardContent>
+              </Card>
+
+              {filteredRefunds.length === 0 ? (
+                <Card className="border-dashed">
+                  <CardContent className="flex flex-col items-center justify-center py-16 text-center">
+                    <RotateCcw className="h-12 w-12 text-slate-300 mb-3" />
+                    <h3 className="text-lg font-semibold text-slate-900">{refundSearch ? "No bookings match your search" : "No paid bookings found"}</h3>
+                    <p className="text-slate-500 mt-1">{refundSearch ? "Try a different name or number." : "Bookings with paid fees will appear here for refunds."}</p>
+                  </CardContent>
+                </Card>
+              ) : (
+                <div className="space-y-3">
+                  {filteredRefunds.map((appt: any) => {
+                    const bookingPaid = !!appt.booking_fee_paid
+                    const bookingRefunded = !!appt.booking_fee_refunded
+                    const consultPaid = !!appt.consultation_fee_paid
+                    const consultRefunded = !!appt.consultation_fee_refunded
+                    const fullyRefunded = (bookingPaid ? bookingRefunded : true) && (consultPaid ? consultRefunded : true)
+                    return (
+                      <Card key={appt.id} className={fullyRefunded ? "opacity-70 border-green-200" : ""}>
+                        <CardContent className="p-4">
+                          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                            <div className="flex items-center gap-4 flex-1 min-w-0">
+                              <div className={`h-12 w-12 rounded-full flex items-center justify-center font-bold text-lg flex-shrink-0 ${fullyRefunded ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}`}>
+                                {appt.token_number || "-"}
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <p className="font-bold text-slate-900 truncate">{appt.patient_name}</p>
+                                  {fullyRefunded && <Badge className="bg-green-100 text-green-700">Fully Refunded</Badge>}
+                                </div>
+                                <div className="flex items-center gap-3 text-xs text-slate-500 mt-1 flex-wrap">
+                                  <span className="flex items-center gap-1"><Phone className="h-3 w-3" /> {appt.patient_phone}</span>
+                                  {appt.doctors?.name && <span>🩺 {appt.doctors.name}</span>}
+                                  <span>{new Date(appt.created_at).toLocaleDateString()}</span>
+                                </div>
+                                <div className="flex gap-1.5 mt-2 flex-wrap">
+                                  {bookingPaid && (
+                                    <Badge className={bookingRefunded ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}>
+                                      Booking ₹{appt.booking_fee_amount || 100}: {bookingRefunded ? "Refunded" : "Paid"}
+                                    </Badge>
+                                  )}
+                                  {consultPaid && (
+                                    <Badge className={consultRefunded ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}>
+                                      Consult ₹{appt.consultation_fee_amount || 0}: {consultRefunded ? "Refunded" : "Paid"}
+                                    </Badge>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex gap-2 flex-shrink-0 flex-wrap">
+                              {bookingPaid && !bookingRefunded && (
+                                <Button size="sm" variant="outline" onClick={() => refundFee(appt, "booking")} className="text-red-600 border-red-200 hover:bg-red-50">
+                                  <RotateCcw className="mr-1 h-4 w-4" /> Refund Booking ₹{appt.booking_fee_amount || 100}
+                                </Button>
+                              )}
+                              {consultPaid && !consultRefunded && (
+                                <Button size="sm" variant="outline" onClick={() => refundFee(appt, "consult")} className="text-red-600 border-red-200 hover:bg-red-50">
+                                  <RotateCcw className="mr-1 h-4 w-4" /> Refund Consult ₹{appt.consultation_fee_amount || 0}
+                                </Button>
+                              )}
+                              {fullyRefunded && (
+                                <span className="text-xs text-green-600 font-medium self-center flex items-center gap-1">
+                                  <Save className="h-3 w-3" /> {appt.refunded_at ? new Date(appt.refunded_at).toLocaleString() : "Refunded"}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )}
 
           {activeTab === "staff" && (
             <div className="space-y-6">
@@ -644,6 +779,25 @@ export default function AdminDashboard() {
                     <div>
                       <label className="text-sm font-medium text-slate-700">Address</label>
                       <Textarea value={clinicData.address} onChange={e => setClinicData({ ...clinicData, address: e.target.value })} placeholder="Full address for prescriptions and receipts" rows={3} />
+                    </div>
+
+                    <div className="p-4 bg-slate-50 rounded-lg border border-slate-200">
+                      <p className="text-sm font-medium text-slate-700 mb-1">Public Booking Link</p>
+                      <p className="text-xs text-slate-500 mb-3">Share this link or print it as a QR code for your reception.</p>
+                      <div className="flex gap-2">
+                        <Input readOnly value={typeof window !== "undefined" ? `${window.location.origin}/book/${clinicId}` : ""} className="bg-white text-xs" />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            navigator.clipboard.writeText(`${window.location.origin}/book/${clinicId}`)
+                            toast.success("Booking link copied!")
+                          }}
+                        >
+                          Copy
+                        </Button>
+                      </div>
                     </div>
 
                     <div className="flex items-center justify-between p-4 bg-slate-50 rounded-lg border border-slate-200">
