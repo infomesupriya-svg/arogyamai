@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { LogOut, UserPlus, Users, Phone, XCircle, Clock, Stethoscope, Menu, X, IndianRupee, Globe } from "lucide-react"
+import { LogOut, UserPlus, Users, Phone, XCircle, Clock, Stethoscope, Menu, X, IndianRupee, Globe, Lock, Hourglass } from "lucide-react"
 import { toast } from "sonner"
 
 export default function CompounderDashboard() {
@@ -18,18 +18,13 @@ export default function CompounderDashboard() {
   const [doctors, setDoctors] = useState<any[]>([])
   const [rosters, setRosters] = useState<any[]>([])
   const [queue, setQueue] = useState<any[]>([])
+  const [inConsult, setInConsult] = useState<any[]>([])   // 👇 patients currently in chamber
   const [nowTime, setNowTime] = useState<Date | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [clinicSettings, setClinicSettings] = useState({ is_transactional: true, require_booking_fee: true })
 
-  // 👇 form now includes the two fee options
   const [form, setForm] = useState({
-    patientName: "",
-    phone: "",
-    altPhone: "",
-    doctorId: "",
-    payBooking: false,
-    payConsult: false
+    patientName: "", phone: "", altPhone: "", doctorId: "", payBooking: false, payConsult: false
   })
 
   const getDoctorStatus = (doctorId: string) => {
@@ -45,15 +40,18 @@ export default function CompounderDashboard() {
     return { status: 'ended', label: 'Shift Ended', color: 'red', icon: '🔴' }
   }
 
+  // 👇 Now also loads in_consultation patients
   const loadAll = async (supabase: any, cId: string) => {
     const [docsRes, rosRes, apptsRes] = await Promise.all([
       supabase.from("doctors").select("id, name, specialty, consultation_fee").eq("clinic_id", cId).eq("is_active", true).order("name"),
       supabase.from("roster").select("doctor_id, date, start_time, end_time").eq("clinic_id", cId),
-      supabase.from("appointments").select("*").eq("clinic_id", cId).in("status", ["waiting", "booked"]).order("created_at", { ascending: true })
+      supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).in("status", ["waiting", "booked", "in_consultation"]).order("created_at", { ascending: true })
     ])
     if (docsRes.data) setDoctors(docsRes.data)
     if (rosRes.data) setRosters(rosRes.data)
-    if (apptsRes.data) setQueue(apptsRes.data)
+    const all = apptsRes.data || []
+    setQueue(all.filter(a => a.status === "waiting" || a.status === "booked"))
+    setInConsult(all.filter(a => a.status === "in_consultation"))
   }
 
   useEffect(() => {
@@ -117,7 +115,6 @@ export default function CompounderDashboard() {
       token_number: queue.length + 1,
       status: "waiting",
       appointment_time: new Date().toISOString(),
-      // 👇 Save what the compounder collected at the counter
       booking_fee_paid: form.payBooking,
       consultation_fee_paid: form.payConsult,
       booking_fee_amount: 100,
@@ -147,6 +144,21 @@ export default function CompounderDashboard() {
     else toast.success(`✅ Consultation fee ₹${appt.consultation_fee_amount} collected`)
   }
 
+  // 👇 Call with server-side guard: blocks if doctor already busy
+  const callPatient = async (appt: any) => {
+    const supabase = createClient()
+    const { data: busy } = await supabase.from("appointments")
+      .select("id").eq("doctor_id", appt.doctor_id).eq("status", "in_consultation").limit(1)
+    if (busy && busy.length > 0) {
+      toast.error("🔒 This doctor is still in consultation. Please wait.")
+      loadAll(supabase, clinicId!)
+      return
+    }
+    const { error } = await supabase.from("appointments").update({ status: "in_consultation" }).eq("id", appt.id)
+    if (error) toast.error("Update failed")
+    else toast.success(`📢 ${appt.patient_name} called to chamber`)
+  }
+
   const updateStatus = async (apptId: string, newStatus: string) => {
     const supabase = createClient()
     const { error } = await supabase.from("appointments").update({ status: newStatus }).eq("id", apptId)
@@ -169,6 +181,16 @@ export default function CompounderDashboard() {
     if (!appt.consultation_fee_paid && (appt.consultation_fee_amount || 0) > 0) return "consult"
     return "call"
   }
+
+  // 👇 LOCK LOGIC: doctors currently busy
+  const busyDoctorIds = new Set(inConsult.map(a => a.doctor_id))
+
+  // 👇 NEXT-IN-LINE LOGIC: first payment-cleared patient per doctor
+  const nextCallIdByDoctor: Record<string, string> = {}
+  queue.forEach(a => {
+    if (getPaymentStep(a) !== "call") return
+    if (!nextCallIdByDoctor[a.doctor_id]) nextCallIdByDoctor[a.doctor_id] = a.id
+  })
 
   if (loading) return <div className="flex h-screen items-center justify-center">Loading...</div>
 
@@ -204,7 +226,7 @@ export default function CompounderDashboard() {
         </header>
 
         <div className="p-4 md:p-8 max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-6 md:gap-8">
-          {/* Add Patient Form */}
+          {/* Add Patient */}
           <Card className="lg:col-span-1 h-fit">
             <CardHeader>
               <CardTitle className="flex items-center gap-2"><UserPlus className="h-5 w-5 text-purple-600" /> Add Patient</CardTitle>
@@ -220,12 +242,12 @@ export default function CompounderDashboard() {
                     <option value="" disabled>Choose a doctor</option>
                     {doctors.map(doc => {
                       const st = getDoctorStatus(doc.id)
-                      return <option key={doc.id} value={doc.id}>{doc.name} — {st.label} {st.icon}{clinicSettings.is_transactional && doc.consultation_fee ? ` (₹${doc.consultation_fee})` : ""}</option>
+                      const busy = busyDoctorIds.has(doc.id)
+                      return <option key={doc.id} value={doc.id}>{doc.name} — {busy ? "🔴 In Consultation" : st.label} {busy ? "" : st.icon}{clinicSettings.is_transactional && doc.consultation_fee ? ` (₹${doc.consultation_fee})` : ""}</option>
                     })}
                   </select>
                 </div>
 
-                {/* 👇 TWO FEE OPTIONS FOR COMPOUNDER */}
                 {clinicSettings.is_transactional && selectedDoctor && (
                   <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
                     <p className="text-xs font-semibold text-slate-700 flex items-center gap-1">
@@ -249,9 +271,7 @@ export default function CompounderDashboard() {
                       <span className="text-xs font-semibold text-slate-600">Collected now</span>
                       <span className="text-sm font-bold text-purple-700">₹{collectedNow}</span>
                     </div>
-                    {collectedNow === 0 && (
-                      <p className="text-[10px] text-amber-600">Uncollected fees will appear as payment steps in the queue.</p>
-                    )}
+                    {collectedNow === 0 && <p className="text-[10px] text-amber-600">Uncollected fees will appear as payment steps in the queue.</p>}
                   </div>
                 )}
 
@@ -272,17 +292,20 @@ export default function CompounderDashboard() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {doctors.map(doc => {
                       const st = getDoctorStatus(doc.id)
+                      const busy = busyDoctorIds.has(doc.id)
                       return (
-                        <div key={doc.id} className={`p-4 rounded-lg border ${st.status === 'in-chamber' ? 'bg-green-50 border-green-200' : st.status === 'upcoming' ? 'bg-amber-50 border-amber-200' : st.status === 'ended' ? 'bg-red-50 border-red-200' : 'bg-slate-50 border-slate-200'}`}>
+                        <div key={doc.id} className={`p-4 rounded-lg border ${busy ? 'bg-amber-50 border-amber-300' : st.status === 'in-chamber' ? 'bg-green-50 border-green-200' : st.status === 'upcoming' ? 'bg-amber-50 border-amber-200' : st.status === 'ended' ? 'bg-red-50 border-red-200' : 'bg-slate-50 border-slate-200'}`}>
                           <div className="flex items-start justify-between mb-2">
                             <div className="min-w-0">
                               <p className="font-bold text-slate-900 truncate">{doc.name}</p>
                               <p className="text-xs text-slate-500 truncate">{doc.specialty || 'General'}</p>
                             </div>
-                            <span className="text-xl">{st.icon}</span>
+                            <span className="text-xl">{busy ? '🔒' : st.icon}</span>
                           </div>
                           <div className="flex items-center justify-between">
-                            <span className={`text-xs font-semibold ${st.color === 'green' ? 'text-green-700' : st.color === 'amber' ? 'text-amber-700' : st.color === 'red' ? 'text-red-700' : 'text-slate-500'}`}>{st.label}</span>
+                            <span className={`text-xs font-semibold ${busy ? 'text-amber-700' : st.color === 'green' ? 'text-green-700' : st.color === 'amber' ? 'text-amber-700' : st.color === 'red' ? 'text-red-700' : 'text-slate-500'}`}>
+                              {busy ? 'In Consultation' : st.label}
+                            </span>
                             {clinicSettings.is_transactional && <span className="text-xs font-semibold text-slate-500">₹{doc.consultation_fee || 0}</span>}
                           </div>
                         </div>
@@ -292,6 +315,28 @@ export default function CompounderDashboard() {
                 )}
               </CardContent>
             </Card>
+
+            {/* 👇 IN CHAMBER NOW */}
+            {inConsult.length > 0 && (
+              <Card className="border-amber-200">
+                <CardHeader className="py-3">
+                  <CardTitle className="text-sm flex items-center gap-2 text-amber-700">
+                    <Lock className="h-4 w-4" /> In Chamber Now ({inConsult.length})
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="px-6 pb-4 space-y-2">
+                  {inConsult.map(a => (
+                    <div key={a.id} className="flex items-center justify-between gap-2 text-sm bg-amber-50 rounded-lg border border-amber-200 p-3">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="font-semibold text-slate-900 truncate">{a.patient_name}</span>
+                        <span className="text-xs text-slate-500 truncate">with {a.doctors?.name || "Doctor"}</span>
+                      </div>
+                      <Badge className="bg-amber-100 text-amber-700 flex-shrink-0">Consulting…</Badge>
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+            )}
 
             {/* Waiting Queue */}
             <Card>
@@ -309,6 +354,8 @@ export default function CompounderDashboard() {
                   <div className="space-y-3">
                     {queue.map((appt, index) => {
                       const step = getPaymentStep(appt)
+                      const doctorBusy = busyDoctorIds.has(appt.doctor_id)
+                      const isNext = nextCallIdByDoctor[appt.doctor_id] === appt.id
                       return (
                         <div key={appt.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-white border border-slate-200 rounded-lg hover:shadow-sm transition-shadow">
                           <div className="flex items-center gap-4 min-w-0">
@@ -337,7 +384,7 @@ export default function CompounderDashboard() {
                             </div>
                           </div>
 
-                          <div className="flex gap-2 flex-shrink-0 flex-wrap">
+                          <div className="flex gap-2 flex-shrink-0 flex-wrap items-center">
                             {step === "booking" && (
                               <Button size="sm" onClick={() => collectBookingFee(appt)} className="bg-amber-600 hover:bg-amber-700">
                                 <IndianRupee className="mr-1 h-4 w-4" /> Collect Booking ₹{appt.booking_fee_amount || 100}
@@ -349,9 +396,19 @@ export default function CompounderDashboard() {
                               </Button>
                             )}
                             {step === "call" && (
-                              <Button size="sm" variant="outline" onClick={() => updateStatus(appt.id, "in_consultation")} className="text-blue-600 border-blue-200 hover:bg-blue-50">
-                                Call
-                              </Button>
+                              doctorBusy ? (
+                                <Badge variant="secondary" className="bg-slate-100 text-slate-500 border border-slate-200 flex items-center gap-1">
+                                  <Lock className="h-3 w-3" /> Dr. in consultation
+                                </Badge>
+                              ) : isNext ? (
+                                <Button size="sm" variant="outline" onClick={() => callPatient(appt)} className="text-blue-600 border-blue-200 hover:bg-blue-50">
+                                  Call
+                                </Button>
+                              ) : (
+                                <Badge variant="secondary" className="bg-slate-100 text-slate-500 border border-slate-200 flex items-center gap-1">
+                                  <Hourglass className="h-3 w-3" /> Wait for turn
+                                </Badge>
+                              )
                             )}
                             <Button size="sm" variant="destructive" onClick={() => updateStatus(appt.id, "cancelled")}>
                               <XCircle className="h-4 w-4" />
