@@ -243,7 +243,8 @@ export default function CompounderDashboard() {
                     {doctors.map((doc: any) => {
                       const st = getDoctorStatus(doc.id)
                       const busy = busyDoctorIds.has(doc.id)
-                      return <option key={doc.id} value={doc.id}>{doc.name} — {busy ? "🔴 In Consultation" : st.label} {busy ? "" : st.icon}{clinicSettings.is_transactional && doc.consultation_fee ? ` (₹${doc.consultation_fee})` : ""}</option>
+                      const docName = doc.name || "Doctor";
+                      return <option key={doc.id} value={doc.id}>{docName} — {busy ? "🔴 In Consultation" : st.label} {busy ? "" : st.icon}{clinicSettings.is_transactional && doc.consultation_fee ? ` (₹${doc.consultation_fee})` : ""}</option>
                     })}
                   </select>
                 </div>
