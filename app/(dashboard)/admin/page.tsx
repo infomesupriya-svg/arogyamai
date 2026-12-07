@@ -31,18 +31,21 @@ export default function AdminDashboard() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [sidebarVisible, setSidebarVisible] = useState(true)
 
-  // 👇 UPDATED: Added is_transactional
-  const [clinicData, setClinicData] = useState({ name: "", address: "", token_prefix: "A", require_booking_fee: true, is_transactional: true })
+  const [clinicData, setClinicData] = useState({
+    name: "", address: "", token_prefix: "A",
+    require_booking_fee: true,
+    is_transactional: true
+  })
   const [savingSettings, setSavingSettings] = useState(false)
 
   const [doctors, setDoctors] = useState<any[]>([])
   const [rosters, setRosters] = useState<any[]>([])
   const [nowTime, setNowTime] = useState<Date | null>(null)
 
-  const [form, setForm] = useState({ 
-    email: "", password: "", role: "doctor", 
-    fullName: "", phone: "", 
-    specialty: "", degree: "", designation: "", fee: 300 
+  const [form, setForm] = useState({
+    email: "", password: "", role: "doctor",
+    fullName: "", phone: "",
+    specialty: "", degree: "", designation: "", fee: 300
   })
 
   const loadData = async (supabase: any, cId: string) => {
@@ -57,7 +60,7 @@ export default function AdminDashboard() {
         supabase.from("doctors").select("id, name, specialty, consultation_fee").eq("clinic_id", cId).eq("is_active", true).order("name"),
         supabase.from("roster").select("doctor_id, date, start_time, end_time").eq("clinic_id", cId),
       ])
-      
+
       const appts = results[0].status === 'fulfilled' ? results[0].value.data : []
       const clinic = results[1].status === 'fulfilled' ? results[1].value.data : null
       const staff = results[2].status === 'fulfilled' ? results[2].value.data : []
@@ -78,7 +81,6 @@ export default function AdminDashboard() {
       if (ros) setRosters(ros)
       if (clinic) {
         setEmergency(!!clinic.emergency_mode)
-        // 👇 UPDATED: Load is_transactional
         setClinicData({
           name: clinic.name || "",
           address: clinic.address || "",
@@ -95,80 +97,77 @@ export default function AdminDashboard() {
   }
 
   useEffect(() => {
-  const supabase = createClient()
-  let cancelled = false
-  let ch1: any = null
-  let ch2: any = null
-  let ch3: any = null
-  let clockInterval: any = null
+    const supabase = createClient()
+    let cancelled = false
+    let ch1: any = null
+    let ch2: any = null
+    let ch3: any = null
+    let clockInterval: any = null
 
-  const setup = async () => {
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user || cancelled) return
+    const setup = async () => {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user || cancelled) return
 
-    const { data: profile, error } = await supabase.from("profiles")
-      .select("clinic_id, role, platform_admin")
-      .eq("id", user.id).single()
+      const { data: profile, error } = await supabase.from("profiles")
+        .select("clinic_id, role, platform_admin")
+        .eq("id", user.id).single()
 
-    if (error || !profile) { setLoading(false); return }
-    if (profile.platform_admin) { router.replace("/super"); return }
-    if (profile.role !== "admin") { setLoading(false); return }
-    if (!profile.clinic_id) { setLoading(false); return }
+      if (error || !profile) { setLoading(false); return }
+      if (profile.platform_admin) { router.replace("/super"); return }
+      if (profile.role !== "admin") { setLoading(false); return }
+      if (!profile.clinic_id) { setLoading(false); return }
 
-    setClinicId(profile.clinic_id)
-    setNowTime(new Date())
-    await loadData(supabase, profile.clinic_id)
-    if (cancelled) return
+      setClinicId(profile.clinic_id)
+      setNowTime(new Date())
+      await loadData(supabase, profile.clinic_id)
+      if (cancelled) return
 
-    // Appointments live updates
-    ch1 = supabase.channel(`appts-live-admin-${user.id}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "appointments", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id))
-      .subscribe()
+      ch1 = supabase.channel(`appts-live-admin-${user.id}`)
+        .on("postgres_changes", { event: "*", schema: "public", table: "appointments", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id))
+        .subscribe()
 
-    // Clinic settings live updates
-    ch2 = supabase.channel(`clinic-live-admin-${user.id}`)
-      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
-        setEmergency(!!payload.new.emergency_mode)
-        setClinicData(prev => ({ 
-          ...prev, 
-          name: payload.new.name, 
-          address: payload.new.address, 
-          token_prefix: payload.new.token_prefix, 
-          require_booking_fee: payload.new.require_booking_fee !== false,
-          is_transactional: payload.new.is_transactional !== false
-        }))
-      })
-      .subscribe()
+      ch2 = supabase.channel(`clinic-live-admin-${user.id}`)
+        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
+          setEmergency(!!payload.new.emergency_mode)
+          setClinicData(prev => ({
+            ...prev,
+            name: payload.new.name,
+            address: payload.new.address,
+            token_prefix: payload.new.token_prefix,
+            require_booking_fee: payload.new.require_booking_fee !== false,
+            is_transactional: payload.new.is_transactional !== false
+          }))
+        })
+        .subscribe()
 
-    // 👇 NEW: Roster live updates — refreshes Live Chamber Status instantly
-    ch3 = supabase.channel(`roster-live-admin-${user.id}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "roster", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id))
-      .subscribe()
+      ch3 = supabase.channel(`roster-live-admin-${user.id}`)
+        .on("postgres_changes", { event: "*", schema: "public", table: "roster", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id))
+        .subscribe()
 
-    clockInterval = setInterval(() => setNowTime(new Date()), 30000)
-  }
-  setup()
-  return () => { 
-    cancelled = true
-    if (ch1) supabase.removeChannel(ch1)
-    if (ch2) supabase.removeChannel(ch2)
-    if (ch3) supabase.removeChannel(ch3)
-    if (clockInterval) clearInterval(clockInterval)
-  }
-}, [])
+      clockInterval = setInterval(() => setNowTime(new Date()), 30000)
+    }
+    setup()
+    return () => {
+      cancelled = true
+      if (ch1) supabase.removeChannel(ch1)
+      if (ch2) supabase.removeChannel(ch2)
+      if (ch3) supabase.removeChannel(ch3)
+      if (clockInterval) clearInterval(clockInterval)
+    }
+  }, [])
 
   const getDoctorStatus = (doctorId: string) => {
     if (!nowTime) return { status: 'off-duty', label: 'Loading...', color: 'slate', icon: '⚪' }
     const todayStr = `${nowTime.getFullYear()}-${String(nowTime.getMonth() + 1).padStart(2, "0")}-${String(nowTime.getDate()).padStart(2, "0")}`
-    const todayRoster = rosters.find(r => r.doctor_id === doctorId && r.date === todayStr)
+    const todayRoster = rosters.find((r: any) => r.doctor_id === doctorId && r.date === todayStr)
     if (!todayRoster) return { status: 'off-duty', label: 'Off Duty Today', color: 'slate', icon: '⚪' }
-    
+
     const nowMins = nowTime.getHours() * 60 + nowTime.getMinutes()
     const [sh, sm] = todayRoster.start_time.split(':').map(Number)
     const [eh, em] = todayRoster.end_time.split(':').map(Number)
     const startMins = sh * 60 + sm
     const endMins = eh * 60 + em
-    
+
     if (nowMins < startMins) return { status: 'upcoming', label: `Arrives ${todayRoster.start_time.slice(0, 5)}`, color: 'amber', icon: '🟡' }
     if (nowMins <= endMins) return { status: 'in-chamber', label: 'In Chamber Now', color: 'green', icon: '🟢' }
     return { status: 'ended', label: 'Shift Ended', color: 'red', icon: '🔴' }
@@ -187,7 +186,6 @@ export default function AdminDashboard() {
     }
   }
 
-  // 👇 UPDATED: Save is_transactional
   const handleUpdateSettings = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!clinicId) return
@@ -206,18 +204,18 @@ export default function AdminDashboard() {
     setSavingSettings(false)
   }
 
-  const toggleBookingMode = async () => {
-    if (!clinicId) return
+  const toggleBookingMode = () => {
     const next = !clinicData.require_booking_fee
     setClinicData({ ...clinicData, require_booking_fee: next })
-    const supabase = createClient()
-    const { error } = await supabase.from("clinics").update({ require_booking_fee: next }).eq("id", clinicId)
-    if (error) {
-      toast.error("Failed to update mode: " + error.message)
-      setClinicData({ ...clinicData, require_booking_fee: !next })
-    } else {
-      toast.success(next ? "📋 Booking Mode ON" : "⚡ Simple Mode ON")
-    }
+  }
+
+  const toggleTransactional = () => {
+    const next = !clinicData.is_transactional
+    setClinicData({
+      ...clinicData,
+      is_transactional: next,
+      require_booking_fee: !next ? false : clinicData.require_booking_fee
+    })
   }
 
   const handleEditClick = (staff: any) => {
@@ -246,7 +244,7 @@ export default function AdminDashboard() {
       if (profileError) { toast.error("Profile Update Error"); return }
 
       if (form.role === "doctor") {
-        const rawDoc = staffList.find(s => s.id === editingId)?.doctors
+        const rawDoc = staffList.find((s: any) => s.id === editingId)?.doctors
         const doctorRecord = Array.isArray(rawDoc) ? rawDoc[0] : rawDoc
 
         if (doctorRecord?.id) {
@@ -276,7 +274,7 @@ export default function AdminDashboard() {
 
     const userId = authData.user.id
     const { error: profileError } = await supabase.from("profiles").upsert(
-      { id: userId, email: form.email, role: form.role, clinic_id: clinicId, full_name: form.fullName, phone: form.phone }, 
+      { id: userId, email: form.email, role: form.role, clinic_id: clinicId, full_name: form.fullName, phone: form.phone },
       { onConflict: 'id' }
     )
     if (profileError) { toast.error("Profile Error: " + profileError.message); return }
@@ -320,15 +318,13 @@ export default function AdminDashboard() {
 
   return (
     <div className="flex h-screen bg-slate-100">
-      {/* Mobile overlay */}
       {sidebarOpen && (
-        <div 
+        <div
           className="fixed inset-0 bg-black/50 z-40 md:hidden"
           onClick={() => setSidebarOpen(false)}
         />
       )}
 
-      {/* Sidebar */}
       <aside className={`fixed md:static inset-y-0 left-0 z-50 w-64 bg-slate-900 text-slate-100 flex flex-col transform transition-transform duration-200 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0 ${!sidebarVisible ? "md:hidden" : ""}`}>
         <div className="p-6 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -346,7 +342,7 @@ export default function AdminDashboard() {
           {navItems.map(item => (
             <button
               key={item.id}
-              onClick={() => { setActiveTab(item.id); setSidebarOpen(false) }}
+              onClick={() => { setActiveTab(item.id as any); setSidebarOpen(false) }}
               className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeTab === item.id ? "bg-purple-600 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}
             >
               <item.icon className="h-5 w-5" /> {item.label}
@@ -360,7 +356,6 @@ export default function AdminDashboard() {
         </div>
       </aside>
 
-      {/* Main */}
       <main className="flex-1 overflow-y-auto">
         <header className="bg-white border-b border-slate-200 px-4 md:px-8 py-3 md:py-4 flex justify-between items-center sticky top-0 z-30 shadow-sm">
           <div className="flex items-center gap-3">
@@ -426,7 +421,7 @@ export default function AdminDashboard() {
                     <p className="text-center text-slate-500 py-8">No doctors in the clinic.</p>
                   ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                      {doctors.map(doc => {
+                      {doctors.map((doc: any) => {
                         const st = getDoctorStatus(doc.id)
                         return (
                           <div key={doc.id} className={`p-4 rounded-lg border ${st.status === 'in-chamber' ? 'bg-green-50 border-green-200' : st.status === 'upcoming' ? 'bg-amber-50 border-amber-200' : st.status === 'ended' ? 'bg-red-50 border-red-200' : 'bg-slate-50 border-slate-200'}`}>
@@ -456,7 +451,7 @@ export default function AdminDashboard() {
                 <CardContent>
                   {activity.length === 0 ? <p className="text-center text-slate-500 py-8">No activity today.</p> : (
                     <div className="space-y-2 max-h-[400px] overflow-y-auto">
-                      {activity.map((a) => (
+                      {activity.map((a: any) => (
                         <div key={a.id} className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-100 gap-2">
                           <div className="flex items-center gap-3 flex-1 min-w-0">
                             <div className="h-8 w-8 rounded-full bg-purple-100 flex items-center justify-center font-bold text-purple-700 text-xs flex-shrink-0">
@@ -494,7 +489,7 @@ export default function AdminDashboard() {
                   { key: "compounder", label: "Compounders" },
                   { key: "admin", label: "Admins" },
                 ] as const).map(tab => {
-                  const count = tab.key === "all" ? staffList.length : staffList.filter(s => s.role === tab.key).length
+                  const count = tab.key === "all" ? staffList.length : staffList.filter((s: any) => s.role === tab.key).length
                   return (
                     <button key={tab.key} onClick={() => setStaffFilter(tab.key)} className={`px-3 md:px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 flex-shrink-0 ${staffFilter === tab.key ? "bg-purple-600 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}>
                       {tab.label}
@@ -515,7 +510,7 @@ export default function AdminDashboard() {
                     <form onSubmit={handleSaveStaff} className="space-y-4">
                       <div>
                         <label className="text-xs font-medium text-slate-600">Role {editingId && "(Locked)"}</label>
-                        <select value={form.role} onChange={e => setForm({...form, role: e.target.value})} disabled={!!editingId} className="w-full border border-slate-200 rounded-md px-3 py-2 text-sm bg-white disabled:bg-slate-100">
+                        <select value={form.role} onChange={e => setForm({ ...form, role: e.target.value })} disabled={!!editingId} className="w-full border border-slate-200 rounded-md px-3 py-2 text-sm bg-white disabled:bg-slate-100">
                           <option value="doctor">Doctor</option>
                           <option value="compounder">Compounder</option>
                           <option value="admin">Admin</option>
@@ -523,20 +518,20 @@ export default function AdminDashboard() {
                       </div>
                       <div>
                         <label className="text-xs font-medium text-slate-600">Full Name</label>
-                        <Input value={form.fullName} onChange={e => setForm({...form, fullName: e.target.value})} placeholder={form.role === 'doctor' ? "Dr. John Doe" : "Jane Smith"} required />
+                        <Input value={form.fullName} onChange={e => setForm({ ...form, fullName: e.target.value })} placeholder={form.role === 'doctor' ? "Dr. John Doe" : "Jane Smith"} required />
                       </div>
                       <div>
                         <label className="text-xs font-medium text-slate-600">Email (Login)</label>
-                        <Input type="email" value={form.email} onChange={e => setForm({...form, email: e.target.value})} placeholder="staff@drclinic.in" required disabled={!!editingId} className="disabled:bg-slate-100" />
+                        <Input type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="staff@drclinic.in" required disabled={!!editingId} className="disabled:bg-slate-100" />
                       </div>
                       <div>
                         <label className="text-xs font-medium text-slate-600">Phone Number</label>
-                        <Input value={form.phone} onChange={e => setForm({...form, phone: e.target.value})} placeholder="+91 98765 43210" />
+                        <Input value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} placeholder="+91 98765 43210" />
                       </div>
                       {!editingId && (
                         <div>
                           <label className="text-xs font-medium text-slate-600">Temporary Password</label>
-                          <Input type="password" value={form.password} onChange={e => setForm({...form, password: e.target.value})} placeholder="Min 6 chars" minLength={6} required />
+                          <Input type="password" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} placeholder="Min 6 chars" minLength={6} required />
                         </div>
                       )}
                       {form.role === "doctor" && (
@@ -544,22 +539,22 @@ export default function AdminDashboard() {
                           <p className="text-xs font-bold text-purple-600 uppercase tracking-wide">Medical Profile</p>
                           <div>
                             <label className="text-xs font-medium text-slate-600">Specialty</label>
-                            <Input value={form.specialty} onChange={e => setForm({...form, specialty: e.target.value})} placeholder="e.g. Cardiology" />
+                            <Input value={form.specialty} onChange={e => setForm({ ...form, specialty: e.target.value })} placeholder="e.g. Cardiology" />
                           </div>
                           <div className="grid grid-cols-2 gap-2">
                             <div>
                               <label className="text-xs font-medium text-slate-600">Degree</label>
-                              <Input value={form.degree} onChange={e => setForm({...form, degree: e.target.value})} placeholder="MBBS, MD" />
+                              <Input value={form.degree} onChange={e => setForm({ ...form, degree: e.target.value })} placeholder="MBBS, MD" />
                             </div>
                             <div>
                               <label className="text-xs font-medium text-slate-600">Designation</label>
-                              <Input value={form.designation} onChange={e => setForm({...form, designation: e.target.value})} placeholder="Consultant" />
+                              <Input value={form.designation} onChange={e => setForm({ ...form, designation: e.target.value })} placeholder="Consultant" />
                             </div>
                           </div>
                           {clinicData.is_transactional && (
                             <div>
                               <label className="text-xs font-medium text-slate-600">Consultation Fee (₹)</label>
-                              <Input type="number" value={form.fee} onChange={e => setForm({...form, fee: Number(e.target.value)})} />
+                              <Input type="number" value={form.fee} onChange={e => setForm({ ...form, fee: Number(e.target.value) })} />
                             </div>
                           )}
                         </div>
@@ -582,19 +577,19 @@ export default function AdminDashboard() {
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2">
                       {staffFilter === "doctor" ? <Stethoscope className="h-5 w-5 text-blue-600" /> :
-                       staffFilter === "compounder" ? <Users className="h-5 w-5 text-emerald-600" /> :
-                       staffFilter === "admin" ? <Shield className="h-5 w-5 text-purple-600" /> :
-                       <Users className="h-5 w-5 text-purple-600" />}
+                        staffFilter === "compounder" ? <Users className="h-5 w-5 text-emerald-600" /> :
+                          staffFilter === "admin" ? <Shield className="h-5 w-5 text-purple-600" /> :
+                            <Users className="h-5 w-5 text-purple-600" />}
                       {staffFilter === "all" ? "All Staff" : `${staffFilter.charAt(0).toUpperCase() + staffFilter.slice(1)}s`}
                     </CardTitle>
                   </CardHeader>
                   <CardContent>
                     {(() => {
-                      const filtered = staffFilter === "all" ? staffList : staffList.filter(s => s.role === staffFilter)
+                      const filtered = staffFilter === "all" ? staffList : staffList.filter((s: any) => s.role === staffFilter)
                       if (filtered.length === 0) return <p className="text-slate-500 text-sm py-8 text-center">No {staffFilter === "all" ? "staff" : staffFilter + "s"} found.</p>
                       return (
                         <div className="space-y-3">
-                          {filtered.map((s) => {
+                          {filtered.map((s: any) => {
                             const doc = getDoc(s)
                             return (
                               <div key={s.id} className="flex items-center justify-between p-4 bg-slate-50 rounded-lg border border-slate-100 hover:shadow-sm transition-shadow gap-3">
@@ -644,14 +639,13 @@ export default function AdminDashboard() {
                   <form onSubmit={handleUpdateSettings} className="space-y-6">
                     <div>
                       <label className="text-sm font-medium text-slate-700">Clinic Name</label>
-                      <Input value={clinicData.name} onChange={e => setClinicData({...clinicData, name: e.target.value})} placeholder="e.g. Model Chamber, Bankura" required />
+                      <Input value={clinicData.name} onChange={e => setClinicData({ ...clinicData, name: e.target.value })} placeholder="e.g. Model Chamber, Bankura" required />
                     </div>
                     <div>
                       <label className="text-sm font-medium text-slate-700">Address</label>
-                      <Textarea value={clinicData.address} onChange={e => setClinicData({...clinicData, address: e.target.value})} placeholder="Full address for prescriptions and receipts" rows={3} />
+                      <Textarea value={clinicData.address} onChange={e => setClinicData({ ...clinicData, address: e.target.value })} placeholder="Full address for prescriptions and receipts" rows={3} />
                     </div>
 
-                    {/* 👇 NEW: Financial Mode Toggle 👇 */}
                     <div className="flex items-center justify-between p-4 bg-slate-50 rounded-lg border border-slate-200">
                       <div>
                         <p className="text-sm font-medium text-slate-700">Enable Financial Transactions</p>
@@ -659,18 +653,13 @@ export default function AdminDashboard() {
                       </div>
                       <button
                         type="button"
-                        onClick={() => setClinicData({ 
-                          ...clinicData, 
-                          is_transactional: !clinicData.is_transactional,
-                          require_booking_fee: !clinicData.is_transactional ? false : clinicData.require_booking_fee 
-                        })}
+                        onClick={toggleTransactional}
                         className={`relative h-7 w-12 rounded-full transition-colors ${clinicData.is_transactional ? "bg-purple-600" : "bg-slate-300"}`}
                       >
                         <span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${clinicData.is_transactional ? "left-6" : "left-1"}`} />
                       </button>
                     </div>
 
-                    {/* 👇 CONDITIONAL: Only show Booking Fee if Transactional is ON 👇 */}
                     {clinicData.is_transactional && (
                       <div className="flex items-center justify-between p-4 bg-slate-50 rounded-lg border border-slate-200">
                         <div>
@@ -689,7 +678,7 @@ export default function AdminDashboard() {
 
                     <div>
                       <label className="text-sm font-medium text-slate-700">Token Prefix</label>
-                      <Input value={clinicData.token_prefix} onChange={e => setClinicData({...clinicData, token_prefix: e.target.value})} placeholder="A" maxLength={3} />
+                      <Input value={clinicData.token_prefix} onChange={e => setClinicData({ ...clinicData, token_prefix: e.target.value })} placeholder="A" maxLength={3} />
                       <p className="text-xs text-slate-500 mt-1">The letter used before token numbers (e.g., 'A' makes tokens like A-1, A-2).</p>
                     </div>
                     <Button type="submit" disabled={savingSettings} className="bg-purple-600 hover:bg-purple-700">
