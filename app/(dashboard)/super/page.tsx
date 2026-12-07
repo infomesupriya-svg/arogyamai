@@ -2,14 +2,16 @@
 
 import { useState, useEffect } from "react"
 import { createClient } from "@/lib/supabase/client"
+import { createClient as createRawClient } from "@supabase/supabase-js"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
-import { LogOut, Plus, Building2, Search, Eye, Power, X, Save, Stethoscope, Phone, MapPin, Users } from "lucide-react"
+import { LogOut, Plus, Building2, Users, Search, Power, X, Save, Stethoscope, Phone, MapPin, ArrowLeft, AlertTriangle, Activity, Trash2, CalendarDays, SlidersHorizontal, Shield, Clock } from "lucide-react"
+import RosterManager from "@/components/roster-manager"
 import { toast } from "sonner"
 
 export default function SuperAdminDashboard() {
@@ -17,20 +19,25 @@ export default function SuperAdminDashboard() {
   const [loading, setLoading] = useState(true)
   const [clinics, setClinics] = useState<any[]>([])
   const [search, setSearch] = useState("")
-  const [sidebarOpen, setSidebarOpen] = useState(false)
 
+  // Manage view state
+  const [selectedClinic, setSelectedClinic] = useState<any>(null)
+  const [manageTab, setManageTab] = useState<"controls" | "staff" | "doctors" | "roster" | "activity">("controls")
+  const [clinicStaff, setClinicStaff] = useState<any[]>([])
+  const [clinicDoctors, setClinicDoctors] = useState<any[]>([])
+  const [clinicActivity, setClinicActivity] = useState<any[]>([])
+  const [ctrl, setCtrl] = useState({ name: "", address: "", phone: "", token_prefix: "A", is_active: true, emergency_mode: false, is_transactional: true, require_booking_fee: true })
+  const [savingCtrl, setSavingCtrl] = useState(false)
+  const [manageLoading, setManageLoading] = useState(false)
+
+  // Create clinic modal
   const [createModal, setCreateModal] = useState(false)
-  const [viewModal, setViewModal] = useState<{ open: boolean; clinic: any }>({ open: false, clinic: null })
   const [saving, setSaving] = useState(false)
+  const [form, setForm] = useState({ name: "", address: "", phone: "", adminEmail: "", adminName: "", adminPassword: "" })
 
-  const [form, setForm] = useState({
-    name: "",
-    address: "",
-    phone: "",
-    adminEmail: "",
-    adminName: "",
-    adminPassword: ""
-  })
+  // Add staff form (inside manage view)
+  const [staffForm, setStaffForm] = useState({ email: "", password: "", role: "doctor", fullName: "", phone: "", specialty: "", degree: "", designation: "", fee: 300 })
+  const [addingStaff, setAddingStaff] = useState(false)
 
   useEffect(() => {
     const supabase = createClient()
@@ -58,109 +65,199 @@ export default function SuperAdminDashboard() {
 
   const loadClinics = async () => {
     const supabase = createClient()
-    
-    // 1. Fetch clinics
-    const { data: clinicsData, error } = await supabase.from("clinics")
-      .select("*")
-      .order("created_at", { ascending: false })
+    const { data: clinicsData, error } = await supabase.from("clinics").select("*").order("created_at", { ascending: false })
+    if (error) { toast.error("Failed to load clinics: " + (error?.message || "Unknown error")); return }
 
-    if (error) {
-      toast.error("Failed to load clinics: " + (error?.message || "Unknown error"))
+    const { data: doctorsData } = await supabase.from("doctors").select("clinic_id")
+    const clinicsWithCounts = (clinicsData || []).map(clinic => ({
+      ...clinic,
+      doctorCount: doctorsData?.filter(d => d.clinic_id === clinic.id).length || 0
+    }))
+    setClinics(clinicsWithCounts)
+  }
+
+  const loadClinicData = async (cId: string) => {
+    setManageLoading(true)
+    const supabase = createClient()
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+
+    const [staffRes, docsRes, actRes] = await Promise.all([
+      supabase.from("profiles").select("id, email, role, full_name, phone").eq("clinic_id", cId).order("role"),
+      supabase.from("doctors").select("*").eq("clinic_id", cId).order("name"),
+      supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).gte("created_at", today.toISOString()).order("created_at", { ascending: false })
+    ])
+
+    setClinicStaff(staffRes.data || [])
+    setClinicDoctors(docsRes.data || [])
+    setClinicActivity(actRes.data || [])
+    setManageLoading(false)
+  }
+
+  const openManage = (clinic: any) => {
+    setSelectedClinic(clinic)
+    setManageTab("controls")
+    setCtrl({
+      name: clinic.name || "",
+      address: clinic.address || "",
+      phone: clinic.phone || "",
+      token_prefix: clinic.token_prefix || "A",
+      is_active: clinic.is_active !== false,
+      emergency_mode: !!clinic.emergency_mode,
+      is_transactional: clinic.is_transactional !== false,
+      require_booking_fee: clinic.require_booking_fee !== false
+    })
+    loadClinicData(clinic.id)
+  }
+
+  const updateClinic = async (patch: any, successMsg?: string) => {
+    if (!selectedClinic) return
+    const supabase = createClient()
+    const { error } = await supabase.from("clinics").update(patch).eq("id", selectedClinic.id)
+    if (error) { toast.error("Update failed: " + (error?.message || "Unknown error")); return false }
+    setCtrl(prev => ({ ...prev, ...patch }))
+    setSelectedClinic((prev: any) => ({ ...prev, ...patch }))
+    setClinics(prev => prev.map(c => c.id === selectedClinic.id ? { ...c, ...patch } : c))
+    if (successMsg) toast.success(successMsg)
+    return true
+  }
+
+  const saveControls = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setSavingCtrl(true)
+    const ok = await updateClinic({
+      name: ctrl.name, address: ctrl.address, phone: ctrl.phone, token_prefix: ctrl.token_prefix
+    }, "Clinic details saved")
+    setSavingCtrl(false)
+    if (ok) loadClinics()
+  }
+
+  const handleAddStaff = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!selectedClinic || !staffForm.email || !staffForm.fullName || !staffForm.password) {
+      toast.error("Name, email and password are required")
+      return
+    }
+    setAddingStaff(true)
+
+    // Ephemeral client so signing up the new user does NOT kill the super admin session
+    const authClient = createRawClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      { auth: { persistSession: false, autoRefreshToken: false } }
+    )
+    const { data: authData, error: authErr } = await authClient.auth.signUp({ email: staffForm.email, password: staffForm.password })
+
+    if (authErr || !authData.user) {
+      toast.error("Auth error: " + (authErr?.message || "Unknown error"))
+      setAddingStaff(false)
       return
     }
 
-    // 2. Fetch counts separately to avoid relationship errors
-    const { data: docs } = await supabase.from("doctors").select("clinic_id")
-    const { data: pros } = await supabase.from("profiles").select("clinic_id")
+    const supabase = createClient()
+    const userId = authData.user.id
+    const { error: pErr } = await supabase.from("profiles").insert({
+      id: userId, email: staffForm.email, role: staffForm.role,
+      clinic_id: selectedClinic.id, full_name: staffForm.fullName, phone: staffForm.phone || null
+    })
+    if (pErr) { toast.error("Profile error: " + (pErr?.message || "Unknown error")); setAddingStaff(false); return }
 
-    // 3. Map counts to clinics
-    const mapped = (clinicsData || []).map(c => ({
-      ...c,
-      doctors: [{ count: docs?.filter((d: any) => d.clinic_id === c.id).length || 0 }],
-      profiles: [{ count: pros?.filter((p: any) => p.clinic_id === c.id).length || 0 }]
-    }))
+    if (staffForm.role === "doctor") {
+      const { error: dErr } = await supabase.from("doctors").insert({
+        clinic_id: selectedClinic.id, user_id: userId, name: staffForm.fullName,
+        specialty: staffForm.specialty || null, degree: staffForm.degree || null,
+        designation: staffForm.designation || null, consultation_fee: staffForm.fee, is_active: true
+      })
+      if (dErr) { toast.error("Doctor error: " + (dErr?.message || "Unknown error")); setAddingStaff(false); return }
+    }
 
-    setClinics(mapped)
+    toast.success(`${staffForm.fullName} added to ${selectedClinic.name}`)
+    setStaffForm({ email: "", password: "", role: "doctor", fullName: "", phone: "", specialty: "", degree: "", designation: "", fee: 300 })
+    loadClinicData(selectedClinic.id)
+    setAddingStaff(false)
+  }
+
+  const removeStaff = async (staff: any) => {
+    if (!confirm(`Remove ${staff.full_name || staff.email} from this clinic?`)) return
+    const supabase = createClient()
+    await supabase.from("doctors").delete().eq("user_id", staff.id)
+    const { error } = await supabase.from("profiles").delete().eq("id", staff.id)
+    if (error) toast.error("Remove failed: " + (error?.message || "Unknown error"))
+    else { toast.success("Staff removed"); loadClinicData(selectedClinic.id) }
+  }
+
+  const toggleDoctorActive = async (doc: any) => {
+    const supabase = createClient()
+    const { error } = await supabase.from("doctors").update({ is_active: !doc.is_active }).eq("id", doc.id)
+    if (error) toast.error("Update failed: " + (error?.message || "Unknown error"))
+    else {
+      setClinicDoctors(prev => prev.map(d => d.id === doc.id ? { ...d, is_active: !doc.is_active } : d))
+      toast.success(doc.is_active ? "Doctor deactivated" : "Doctor activated")
+    }
+  }
+
+  const updateDoctorFee = async (doc: any, fee: number) => {
+    const supabase = createClient()
+    const { error } = await supabase.from("doctors").update({ consultation_fee: fee }).eq("id", doc.id)
+    if (error) toast.error("Fee update failed: " + (error?.message || "Unknown error"))
+    else toast.success("Fee updated")
+  }
+
+  const deleteClinic = async () => {
+    if (!selectedClinic) return
+    if (!confirm(`⚠️ DELETE "${selectedClinic.name}" permanently? All staff, doctors, rosters and appointments will be erased. This cannot be undone.`)) return
+    const supabase = createClient()
+    const cId = selectedClinic.id
+    await supabase.from("appointments").delete().eq("clinic_id", cId)
+    await supabase.from("roster").delete().eq("clinic_id", cId)
+    await supabase.from("doctors").delete().eq("clinic_id", cId)
+    await supabase.from("profiles").delete().eq("clinic_id", cId)
+    const { error } = await supabase.from("clinics").delete().eq("id", cId)
+    if (error) toast.error("Delete failed: " + (error?.message || "Unknown error"))
+    else {
+      toast.success("Clinic deleted")
+      setSelectedClinic(null)
+      loadClinics()
+    }
   }
 
   const handleCreateClinic = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!form.name || !form.adminEmail || !form.adminPassword) {
-      toast.error("Name, admin email and password are required")
-      return
-    }
-
+    if (!form.name || !form.adminEmail || !form.adminPassword) { toast.error("Name, admin email and password are required"); return }
     setSaving(true)
     const supabase = createClient()
 
-    // 1. Create clinic
     const { data: clinic, error: cErr } = await supabase.from("clinics")
-      .insert({
-        name: form.name,
-        address: form.address,
-        phone: form.phone,
-        token_prefix: "A",
-        require_booking_fee: true,
-        is_transactional: true,
-        emergency_mode: false
-      })
-      .select()
-      .single()
+      .insert({ name: form.name, address: form.address, phone: form.phone, token_prefix: "A", require_booking_fee: true, emergency_mode: false, is_active: true, is_transactional: true })
+      .select().single()
 
-    if (cErr || !clinic) {
-      toast.error("Failed to create clinic: " + (cErr?.message || "Unknown error"))
-      setSaving(false)
-      return
-    }
+    if (cErr || !clinic) { toast.error("Clinic error: " + (cErr?.message || "Unknown error")); setSaving(false); return }
 
-    // 2. Create admin user
-    const { data: authData, error: aErr } = await supabase.auth.signUp({
-      email: form.adminEmail,
-      password: form.adminPassword
-    })
+    const authClient = createRawClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      { auth: { persistSession: false, autoRefreshToken: false } }
+    )
+    const { data: authData, error: aErr } = await authClient.auth.signUp({ email: form.adminEmail, password: form.adminPassword })
 
     if (aErr || !authData.user) {
-      toast.error("Failed to create admin user: " + (aErr?.message || "Unknown error"))
+      toast.error("Admin auth error: " + (aErr?.message || "Unknown error"))
       await supabase.from("clinics").delete().eq("id", clinic.id)
       setSaving(false)
       return
     }
 
-    // 3. Create profile
     const { error: pErr } = await supabase.from("profiles").insert({
-      id: authData.user.id,
-      email: form.adminEmail,
-      role: "admin",
-      clinic_id: clinic.id,
-      full_name: form.adminName || "Clinic Admin",
-      platform_admin: false
+      id: authData.user.id, email: form.adminEmail, role: "admin",
+      clinic_id: clinic.id, full_name: form.adminName || "Clinic Admin"
     })
+    if (pErr) { toast.error("Profile error: " + (pErr?.message || "Unknown error")); setSaving(false); return }
 
-    if (pErr) {
-      toast.error("Failed to create admin profile: " + (pErr?.message || "Unknown error"))
-      setSaving(false)
-      return
-    }
-
-    toast.success(`✅ Clinic "${form.name}" created successfully`)
+    toast.success(`✅ Clinic "${form.name}" created`)
     setCreateModal(false)
     setForm({ name: "", address: "", phone: "", adminEmail: "", adminName: "", adminPassword: "" })
-    await loadClinics()
+    loadClinics()
     setSaving(false)
-  }
-
-  const toggleSuspend = async (clinic: any) => {
-    const supabase = createClient()
-    const next = !clinic.is_active
-    const { error } = await supabase.from("clinics")
-      .update({ is_active: next })
-      .eq("id", clinic.id)
-
-    if (error) toast.error("Failed: " + (error?.message || "Unknown error"))
-    else {
-      toast.success(next ? "✅ Clinic activated" : "🚫 Clinic suspended")
-      setClinics(prev => prev.map(c => c.id === clinic.id ? { ...c, is_active: next } : c))
-    }
   }
 
   const handleLogout = async () => {
@@ -174,17 +271,22 @@ export default function SuperAdminDashboard() {
     c.address?.toLowerCase().includes(search.toLowerCase())
   )
 
-  const totalDoctors = clinics.reduce((sum, c) => sum + (c.doctors?.[0]?.count || 0), 0)
   const activeClinics = clinics.filter(c => c.is_active !== false).length
+  const totalDoctors = clinics.reduce((sum, c) => sum + (c.doctorCount || 0), 0)
+
+  const roleBadge = (role: string) => {
+    if (role === "admin") return <Badge className="bg-purple-100 text-purple-700">Admin</Badge>
+    if (role === "doctor") return <Badge className="bg-blue-100 text-blue-700">Doctor</Badge>
+    if (role === "compounder") return <Badge className="bg-emerald-100 text-emerald-700">Compounder</Badge>
+    return <Badge>{role}</Badge>
+  }
 
   if (loading) return <div className="flex h-screen items-center justify-center">Loading...</div>
 
   return (
     <div className="flex h-screen bg-slate-100">
-      {sidebarOpen && <div className="fixed inset-0 bg-black/50 z-40 md:hidden" onClick={() => setSidebarOpen(false)} />}
-
-      <aside className={`fixed md:static inset-y-0 left-0 z-50 w-64 bg-slate-900 text-slate-100 flex flex-col transform transition-transform duration-200 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0`}>
-        <div className="p-6 border-b border-slate-800 flex items-center justify-between">
+      <aside className="hidden md:flex w-64 bg-slate-900 text-slate-100 flex-col">
+        <div className="p-6 border-b border-slate-800">
           <div className="flex items-center gap-3">
             <div className="h-10 w-10 rounded-lg bg-purple-600 flex items-center justify-center text-white font-bold text-xl">S</div>
             <div>
@@ -192,12 +294,11 @@ export default function SuperAdminDashboard() {
               <p className="text-xs text-slate-400">Super Admin</p>
             </div>
           </div>
-          <button onClick={() => setSidebarOpen(false)} className="md:hidden text-slate-400 hover:text-white"><X className="h-5 w-5" /></button>
         </div>
         <nav className="flex-1 p-4 space-y-2">
-          <div className="w-full flex items-center gap-3 px-4 py-3 rounded-lg bg-purple-600 text-white text-sm font-medium">
+          <button onClick={() => setSelectedClinic(null)} className="w-full flex items-center gap-3 px-4 py-3 rounded-lg bg-purple-600 text-white text-sm font-medium">
             <Building2 className="h-5 w-5" /> All Clinics
-          </div>
+          </button>
         </nav>
         <div className="p-4 border-t border-slate-800">
           <Button variant="ghost" onClick={handleLogout} className="w-full justify-start text-slate-400 hover:text-white hover:bg-slate-800">
@@ -207,80 +308,313 @@ export default function SuperAdminDashboard() {
       </aside>
 
       <main className="flex-1 overflow-y-auto">
-        <header className="bg-white border-b border-slate-200 px-4 md:px-8 py-3 md:py-4 flex justify-between items-center sticky top-0 z-30">
-          <div className="flex items-center gap-3">
-            <button onClick={() => setSidebarOpen(true)} className="md:hidden text-slate-700 hover:text-purple-600">
-              <svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" /></svg>
-            </button>
-            <h2 className="text-lg md:text-xl font-bold text-slate-900">Clinic Management</h2>
-          </div>
-          <Button onClick={() => setCreateModal(true)} className="bg-purple-600 hover:bg-purple-700">
-            <Plus className="mr-2 h-4 w-4" /> <span className="hidden sm:inline">New Clinic</span>
-          </Button>
-        </header>
+        {/* ============ CLINIC LIST VIEW ============ */}
+        {!selectedClinic && (
+          <>
+            <header className="bg-white border-b border-slate-200 px-4 md:px-8 py-4 flex justify-between items-center sticky top-0 z-30">
+              <h2 className="text-xl font-bold text-slate-900">Clinic Management</h2>
+              <Button onClick={() => setCreateModal(true)} className="bg-purple-600 hover:bg-purple-700">
+                <Plus className="mr-2 h-4 w-4" /> New Clinic
+              </Button>
+            </header>
 
-        <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <Card><CardContent className="pt-6 text-center"><div className="text-3xl font-bold text-purple-600">{clinics.length}</div><p className="text-xs text-slate-500 mt-1">Total Clinics</p></CardContent></Card>
-            <Card><CardContent className="pt-6 text-center"><div className="text-3xl font-bold text-green-600">{activeClinics}</div><p className="text-xs text-slate-500 mt-1">Active</p></CardContent></Card>
-            <Card><CardContent className="pt-6 text-center"><div className="text-3xl font-bold text-blue-600">{totalDoctors}</div><p className="text-xs text-slate-500 mt-1">Total Doctors</p></CardContent></Card>
-          </div>
+            <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <Card><CardContent className="pt-6 text-center"><div className="text-3xl font-bold text-purple-600">{clinics.length}</div><p className="text-xs text-slate-500 mt-1">Total Clinics</p></CardContent></Card>
+                <Card><CardContent className="pt-6 text-center"><div className="text-3xl font-bold text-green-600">{activeClinics}</div><p className="text-xs text-slate-500 mt-1">Active</p></CardContent></Card>
+                <Card><CardContent className="pt-6 text-center"><div className="text-3xl font-bold text-blue-600">{totalDoctors}</div><p className="text-xs text-slate-500 mt-1">Total Doctors</p></CardContent></Card>
+              </div>
 
-          <div className="relative max-w-md">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-            <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search clinics..." className="pl-9" />
-          </div>
+              <div className="relative max-w-md">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search clinics..." className="pl-9" />
+              </div>
 
-          {filteredClinics.length === 0 ? (
-            <Card className="border-dashed"><CardContent className="flex flex-col items-center justify-center py-16 text-center">
-              <Building2 className="h-12 w-12 text-slate-300 mb-3" />
-              <h3 className="text-lg font-semibold text-slate-900">No clinics found</h3>
-              <p className="text-slate-500 mt-1">Create your first clinic to get started.</p>
-            </CardContent></Card>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {filteredClinics.map(clinic => (
-                <Card key={clinic.id} className={`hover:shadow-md transition-shadow ${clinic.is_active === false ? "opacity-60 border-red-200" : ""}`}>
-                  <CardHeader className="pb-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <CardTitle className="text-base truncate">{clinic.name}</CardTitle>
-                      <Badge className={clinic.is_active !== false ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}>
-                        {clinic.is_active !== false ? "Active" : "Suspended"}
-                      </Badge>
-                    </div>
-                  </CardHeader>
+              {filteredClinics.length === 0 ? (
+                <Card className="border-dashed"><CardContent className="flex flex-col items-center justify-center py-16 text-center">
+                  <Building2 className="h-12 w-12 text-slate-300 mb-3" />
+                  <h3 className="text-lg font-semibold text-slate-900">No clinics found</h3>
+                </CardContent></Card>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {filteredClinics.map(clinic => (
+                    <Card key={clinic.id} className={`hover:shadow-md transition-shadow ${clinic.is_active === false ? "opacity-60 border-red-200" : ""}`}>
+                      <CardHeader className="pb-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <CardTitle className="text-base truncate">{clinic.name}</CardTitle>
+                          <Badge className={clinic.is_active !== false ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}>
+                            {clinic.is_active !== false ? "Active" : "Suspended"}
+                          </Badge>
+                        </div>
+                      </CardHeader>
+                      <CardContent className="space-y-3">
+                        <div className="flex items-start gap-2 text-xs text-slate-500">
+                          <MapPin className="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />
+                          <span className="line-clamp-2">{clinic.address || "No address"}</span>
+                        </div>
+                        <div className="flex items-center gap-2 text-xs text-slate-500">
+                          <Stethoscope className="h-3.5 w-3.5" /> {clinic.doctorCount || 0} doctors
+                        </div>
+                        {clinic.emergency_mode && <Badge className="bg-red-100 text-red-700 animate-pulse">🚨 Emergency</Badge>}
+                        <div className="flex gap-2 pt-2">
+                          <Button size="sm" onClick={() => openManage(clinic)} className="flex-1 bg-purple-600 hover:bg-purple-700">
+                            <SlidersHorizontal className="mr-1 h-4 w-4" /> Manage
+                          </Button>
+                          <Button
+                            variant={clinic.is_active !== false ? "destructive" : "default"}
+                            size="sm"
+                            onClick={async () => {
+                              const supabase = createClient()
+                              const next = clinic.is_active === false
+                              const { error } = await supabase.from("clinics").update({ is_active: next }).eq("id", clinic.id)
+                              if (error) toast.error("Failed: " + (error?.message || "Unknown error"))
+                              else { toast.success(next ? "✅ Activated" : "🚫 Suspended"); loadClinics() }
+                            }}
+                            className="flex-1"
+                          >
+                            <Power className="mr-1 h-4 w-4" /> {clinic.is_active !== false ? "Suspend" : "Activate"}
+                          </Button>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
+        {/* ============ CLINIC MANAGE VIEW ============ */}
+        {selectedClinic && (
+          <>
+            <header className="bg-white border-b border-slate-200 px-4 md:px-8 py-4 flex justify-between items-center sticky top-0 z-30">
+              <div className="flex items-center gap-3">
+                <Button variant="outline" size="sm" onClick={() => setSelectedClinic(null)}>
+                  <ArrowLeft className="mr-1 h-4 w-4" /> Back
+                </Button>
+                <div>
+                  <h2 className="text-lg md:text-xl font-bold text-slate-900">{selectedClinic.name}</h2>
+                  <p className="text-xs text-slate-500">Full technical control</p>
+                </div>
+              </div>
+              <div className="flex gap-2">
+                {selectedClinic.emergency_mode && <Badge className="bg-red-100 text-red-700 animate-pulse">🚨 Emergency</Badge>}
+                <Badge className={selectedClinic.is_active !== false ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}>
+                  {selectedClinic.is_active !== false ? "Active" : "Suspended"}
+                </Badge>
+              </div>
+            </header>
+
+            <div className="p-4 md:p-8 max-w-6xl mx-auto space-y-6">
+              {/* Tabs */}
+              <div className="flex gap-2 bg-white p-1.5 rounded-xl border border-slate-200 overflow-x-auto">
+                {([
+                  { key: "controls", label: "Controls", icon: SlidersHorizontal },
+                  { key: "staff", label: `Staff (${clinicStaff.length})`, icon: Users },
+                  { key: "doctors", label: `Doctors (${clinicDoctors.length})`, icon: Stethoscope },
+                  { key: "roster", label: "Roster", icon: CalendarDays },
+                  { key: "activity", label: `Today (${clinicActivity.length})`, icon: Activity },
+                ] as const).map(tab => (
+                  <button
+                    key={tab.key}
+                    onClick={() => setManageTab(tab.key)}
+                    className={`px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 flex-shrink-0 ${manageTab === tab.key ? "bg-purple-600 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}
+                  >
+                    <tab.icon className="h-4 w-4" /> {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              {manageLoading && <p className="text-center text-slate-500 py-8">Loading clinic data...</p>}
+
+              {/* CONTROLS TAB */}
+              {!manageLoading && manageTab === "controls" && (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base flex items-center gap-2"><Building2 className="h-4 w-4 text-purple-600" /> Clinic Details</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <form onSubmit={saveControls} className="space-y-4">
+                        <div><Label className="text-xs">Clinic Name</Label><Input value={ctrl.name} onChange={e => setCtrl({ ...ctrl, name: e.target.value })} className="mt-1" /></div>
+                        <div><Label className="text-xs">Address</Label><Textarea value={ctrl.address} onChange={e => setCtrl({ ...ctrl, address: e.target.value })} rows={2} className="mt-1" /></div>
+                        <div className="grid grid-cols-2 gap-3">
+                          <div><Label className="text-xs">Phone</Label><Input value={ctrl.phone} onChange={e => setCtrl({ ...ctrl, phone: e.target.value })} className="mt-1" /></div>
+                          <div><Label className="text-xs">Token Prefix</Label><Input value={ctrl.token_prefix} onChange={e => setCtrl({ ...ctrl, token_prefix: e.target.value })} maxLength={3} className="mt-1" /></div>
+                        </div>
+                        <Button type="submit" disabled={savingCtrl} className="bg-purple-600 hover:bg-purple-700">
+                          <Save className="mr-2 h-4 w-4" /> {savingCtrl ? "Saving..." : "Save Details"}
+                        </Button>
+                      </form>
+                    </CardContent>
+                  </Card>
+
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base flex items-center gap-2"><SlidersHorizontal className="h-4 w-4 text-purple-600" /> Operational Switches</CardTitle>
+                      <CardDescription>Changes apply instantly.</CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      {([
+                        { key: "is_active", label: "Clinic Active", desc: "OFF = suspend entire clinic", color: "bg-green-600" },
+                        { key: "emergency_mode", label: "Emergency Mode", desc: "ON = pause the patient queue", color: "bg-red-600" },
+                        { key: "is_transactional", label: "Financial Transactions", desc: "OFF = privacy / queue-only mode", color: "bg-purple-600" },
+                        { key: "require_booking_fee", label: "Require Booking Fee", desc: "ON = strict booking flow", color: "bg-blue-600" },
+                      ] as const).map(sw => (
+                        <div key={sw.key} className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-200">
+                          <div>
+                            <p className="text-sm font-medium text-slate-700">{sw.label}</p>
+                            <p className="text-xs text-slate-500">{sw.desc}</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => updateClinic({ [sw.key]: !ctrl[sw.key] }, `${sw.label}: ${!ctrl[sw.key] ? "ON" : "OFF"}`)}
+                            className={`relative h-7 w-12 rounded-full transition-colors ${ctrl[sw.key] ? sw.color : "bg-slate-300"}`}
+                          >
+                            <span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${ctrl[sw.key] ? "left-6" : "left-1"}`} />
+                          </button>
+                        </div>
+                      ))}
+                    </CardContent>
+                  </Card>
+
+                  <Card className="lg:col-span-2 border-red-200">
+                    <CardHeader>
+                      <CardTitle className="text-base flex items-center gap-2 text-red-600"><AlertTriangle className="h-4 w-4" /> Danger Zone</CardTitle>
+                    </CardHeader>
+                    <CardContent className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                      <p className="text-sm text-slate-600">Permanently delete this clinic with all staff, doctors, rosters and appointments.</p>
+                      <Button variant="destructive" onClick={deleteClinic}>
+                        <Trash2 className="mr-2 h-4 w-4" /> Delete Clinic
+                      </Button>
+                    </CardContent>
+                  </Card>
+                </div>
+              )}
+
+              {/* STAFF TAB */}
+              {!manageLoading && manageTab === "staff" && (
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                  <Card className="lg:col-span-1 h-fit">
+                    <CardHeader><CardTitle className="text-base flex items-center gap-2"><Shield className="h-4 w-4 text-purple-600" /> Add Staff</CardTitle></CardHeader>
+                    <CardContent>
+                      <form onSubmit={handleAddStaff} className="space-y-3">
+                        <div><Label className="text-xs">Role</Label>
+                          <select value={staffForm.role} onChange={e => setStaffForm({ ...staffForm, role: e.target.value })} className="w-full border border-slate-200 rounded-md px-3 py-2 text-sm bg-white mt-1">
+                            <option value="doctor">Doctor</option>
+                            <option value="compounder">Compounder</option>
+                            <option value="admin">Admin</option>
+                          </select>
+                        </div>
+                        <div><Label className="text-xs">Full Name</Label><Input value={staffForm.fullName} onChange={e => setStaffForm({ ...staffForm, fullName: e.target.value })} required className="mt-1" /></div>
+                        <div><Label className="text-xs">Email</Label><Input type="email" value={staffForm.email} onChange={e => setStaffForm({ ...staffForm, email: e.target.value })} required className="mt-1" /></div>
+                        <div><Label className="text-xs">Password</Label><Input type="password" value={staffForm.password} onChange={e => setStaffForm({ ...staffForm, password: e.target.value })} minLength={6} required className="mt-1" /></div>
+                        <div><Label className="text-xs">Phone</Label><Input value={staffForm.phone} onChange={e => setStaffForm({ ...staffForm, phone: e.target.value })} className="mt-1" /></div>
+                        {staffForm.role === "doctor" && (
+                          <>
+                            <div><Label className="text-xs">Specialty</Label><Input value={staffForm.specialty} onChange={e => setStaffForm({ ...staffForm, specialty: e.target.value })} className="mt-1" /></div>
+                            <div><Label className="text-xs">Fee (₹)</Label><Input type="number" value={staffForm.fee} onChange={e => setStaffForm({ ...staffForm, fee: Number(e.target.value) })} className="mt-1" /></div>
+                          </>
+                        )}
+                        <Button type="submit" disabled={addingStaff} className="w-full bg-purple-600 hover:bg-purple-700">
+                          <Plus className="mr-2 h-4 w-4" /> {addingStaff ? "Adding..." : "Add Staff"}
+                        </Button>
+                      </form>
+                    </CardContent>
+                  </Card>
+
+                  <Card className="lg:col-span-2">
+                    <CardHeader><CardTitle className="text-base">All Staff ({clinicStaff.length})</CardTitle></CardHeader>
+                    <CardContent className="space-y-3">
+                      {clinicStaff.length === 0 ? <p className="text-sm text-slate-500 text-center py-8">No staff in this clinic.</p> :
+                        clinicStaff.map(s => (
+                          <div key={s.id} className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-100 gap-3">
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <p className="font-bold text-slate-900 text-sm truncate">{s.full_name || s.email}</p>
+                                {roleBadge(s.role)}
+                              </div>
+                              <p className="text-xs text-slate-500 truncate">{s.email}{s.phone && ` • 📞 ${s.phone}`}</p>
+                            </div>
+                            <Button variant="ghost" size="sm" onClick={() => removeStaff(s)}>
+                              <Trash2 className="h-4 w-4 text-red-500" />
+                            </Button>
+                          </div>
+                        ))}
+                    </CardContent>
+                  </Card>
+                </div>
+              )}
+
+              {/* DOCTORS TAB */}
+              {!manageLoading && manageTab === "doctors" && (
+                <Card>
+                  <CardHeader><CardTitle className="text-base">Doctors ({clinicDoctors.length})</CardTitle></CardHeader>
                   <CardContent className="space-y-3">
-                    <div className="flex items-start gap-2 text-xs text-slate-500">
-                      <MapPin className="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />
-                      <span className="line-clamp-2">{clinic.address || "No address"}</span>
-                    </div>
-                    {clinic.phone && (
-                      <div className="flex items-center gap-2 text-xs text-slate-500">
-                        <Phone className="h-3.5 w-3.5" /> {clinic.phone}
-                      </div>
-                    )}
-                    <div className="flex items-center gap-2 text-xs text-slate-500">
-                      <Stethoscope className="h-3.5 w-3.5" /> {clinic.doctors?.[0]?.count || 0} doctors
-                    </div>
-                    <div className="flex gap-2 pt-2">
-                      <Button variant="outline" size="sm" onClick={() => setViewModal({ open: true, clinic })} className="flex-1">
-                        <Eye className="mr-1 h-4 w-4" /> View
-                      </Button>
-                      <Button
-                        variant={clinic.is_active !== false ? "destructive" : "default"}
-                        size="sm"
-                        onClick={() => toggleSuspend(clinic)}
-                        className="flex-1"
-                      >
-                        <Power className="mr-1 h-4 w-4" /> {clinic.is_active !== false ? "Suspend" : "Activate"}
-                      </Button>
-                    </div>
+                    {clinicDoctors.length === 0 ? <p className="text-sm text-slate-500 text-center py-8">No doctors in this clinic.</p> :
+                      clinicDoctors.map(d => (
+                        <div key={d.id} className="flex flex-col md:flex-row md:items-center justify-between p-4 bg-slate-50 rounded-lg border border-slate-100 gap-3">
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <p className="font-bold text-slate-900">{d.name}</p>
+                              <Badge className={d.is_active ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}>
+                                {d.is_active ? "Active" : "Inactive"}
+                              </Badge>
+                            </div>
+                            <p className="text-xs text-slate-500 mt-1">{d.specialty || "General"}{d.degree && ` • ${d.degree}`}{d.designation && ` • ${d.designation}`}</p>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <div className="flex items-center gap-1">
+                              <span className="text-xs text-slate-500">Fee ₹</span>
+                              <Input
+                                type="number"
+                                defaultValue={d.consultation_fee}
+                                onBlur={e => { if (Number(e.target.value) !== d.consultation_fee) updateDoctorFee(d, Number(e.target.value)) }}
+                                className="w-24 h-8 text-xs"
+                              />
+                            </div>
+                            <Button variant={d.is_active ? "destructive" : "default"} size="sm" onClick={() => toggleDoctorActive(d)}>
+                              <Power className="mr-1 h-4 w-4" /> {d.is_active ? "Deactivate" : "Activate"}
+                            </Button>
+                          </div>
+                        </div>
+                      ))}
                   </CardContent>
                 </Card>
-              ))}
+              )}
+
+              {/* ROSTER TAB */}
+              {!manageLoading && manageTab === "roster" && (
+                <RosterManager clinicId={selectedClinic.id} />
+              )}
+
+              {/* ACTIVITY TAB */}
+              {!manageLoading && manageTab === "activity" && (
+                <Card>
+                  <CardHeader><CardTitle className="text-base flex items-center gap-2"><Activity className="h-4 w-4 text-purple-600" /> Today's Appointments ({clinicActivity.length})</CardTitle></CardHeader>
+                  <CardContent className="space-y-2 max-h-[500px] overflow-y-auto">
+                    {clinicActivity.length === 0 ? <p className="text-sm text-slate-500 text-center py-8">No appointments today.</p> :
+                      clinicActivity.map(a => (
+                        <div key={a.id} className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-100 gap-2">
+                          <div className="flex items-center gap-3 flex-1 min-w-0">
+                            <div className="h-8 w-8 rounded-full bg-purple-100 flex items-center justify-center font-bold text-purple-700 text-xs flex-shrink-0">{a.token_number || "-"}</div>
+                            <div className="flex-1 min-w-0">
+                              <p className="font-medium text-slate-900 text-sm truncate">{a.patient_name}</p>
+                              <p className="text-xs text-slate-500 truncate">{a.doctors?.name || "No doctor"}{a.patient_phone && ` • 📞 ${a.patient_phone}`}</p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 flex-shrink-0">
+                            <span className="text-xs text-slate-400 hidden sm:flex items-center gap-1"><Clock className="h-3 w-3" /> {new Date(a.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                            <Badge variant={a.status === "completed" ? "default" : "secondary"} className={a.status === "completed" ? "bg-green-100 text-green-700" : ""}>{a.status}</Badge>
+                          </div>
+                        </div>
+                      ))}
+                  </CardContent>
+                </Card>
+              )}
             </div>
-          )}
-        </div>
+          </>
+        )}
       </main>
 
       {/* Create Clinic Modal */}
@@ -288,39 +622,19 @@ export default function SuperAdminDashboard() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
           <div className="bg-white rounded-xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl">
             <div className="sticky top-0 bg-white border-b border-slate-200 p-6 flex justify-between items-center">
-              <h3 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-                <Plus className="h-5 w-5 text-purple-600" /> New Clinic
-              </h3>
+              <h3 className="text-xl font-bold text-slate-900 flex items-center gap-2"><Plus className="h-5 w-5 text-purple-600" /> New Clinic</h3>
               <button onClick={() => setCreateModal(false)} className="text-slate-400 hover:text-slate-600"><X className="h-5 w-5" /></button>
             </div>
             <form onSubmit={handleCreateClinic} className="p-6 space-y-4">
-              <div>
-                <Label className="text-sm font-medium">Clinic Name *</Label>
-                <Input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="e.g. City Care Clinic" required className="mt-1" />
-              </div>
-              <div>
-                <Label className="text-sm font-medium">Address</Label>
-                <Textarea value={form.address} onChange={e => setForm({ ...form, address: e.target.value })} placeholder="Full address" rows={2} className="mt-1" />
-              </div>
-              <div>
-                <Label className="text-sm font-medium">Clinic Phone</Label>
-                <Input value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} placeholder="+91 ..." className="mt-1" />
-              </div>
+              <div><Label className="text-sm font-medium">Clinic Name *</Label><Input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="e.g. City Care Clinic" required className="mt-1" /></div>
+              <div><Label className="text-sm font-medium">Address</Label><Textarea value={form.address} onChange={e => setForm({ ...form, address: e.target.value })} rows={2} className="mt-1" /></div>
+              <div><Label className="text-sm font-medium">Clinic Phone</Label><Input value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} placeholder="+91 ..." className="mt-1" /></div>
               <div className="pt-2 border-t border-slate-100">
                 <p className="text-xs font-bold text-purple-600 uppercase tracking-wide mb-3">Admin Account</p>
                 <div className="space-y-3">
-                  <div>
-                    <Label className="text-sm font-medium">Admin Email *</Label>
-                    <Input type="email" value={form.adminEmail} onChange={e => setForm({ ...form, adminEmail: e.target.value })} placeholder="admin@clinic.com" required className="mt-1" />
-                  </div>
-                  <div>
-                    <Label className="text-sm font-medium">Admin Name</Label>
-                    <Input value={form.adminName} onChange={e => setForm({ ...form, adminName: e.target.value })} placeholder="Full name" className="mt-1" />
-                  </div>
-                  <div>
-                    <Label className="text-sm font-medium">Admin Password *</Label>
-                    <Input type="password" value={form.adminPassword} onChange={e => setForm({ ...form, adminPassword: e.target.value })} placeholder="Min 6 chars" minLength={6} required className="mt-1" />
-                  </div>
+                  <div><Label className="text-sm font-medium">Admin Email *</Label><Input type="email" value={form.adminEmail} onChange={e => setForm({ ...form, adminEmail: e.target.value })} required className="mt-1" /></div>
+                  <div><Label className="text-sm font-medium">Admin Name</Label><Input value={form.adminName} onChange={e => setForm({ ...form, adminName: e.target.value })} className="mt-1" /></div>
+                  <div><Label className="text-sm font-medium">Admin Password *</Label><Input type="password" value={form.adminPassword} onChange={e => setForm({ ...form, adminPassword: e.target.value })} minLength={6} required className="mt-1" /></div>
                 </div>
               </div>
               <div className="flex gap-2 pt-2">
@@ -330,29 +644,6 @@ export default function SuperAdminDashboard() {
                 </Button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
-
-      {/* View Clinic Modal */}
-      {viewModal.open && viewModal.clinic && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-          <div className="bg-white rounded-xl w-full max-w-md shadow-2xl">
-            <div className="border-b border-slate-200 p-6 flex justify-between items-center">
-              <h3 className="text-xl font-bold text-slate-900">{viewModal.clinic.name}</h3>
-              <button onClick={() => setViewModal({ open: false, clinic: null })} className="text-slate-400 hover:text-slate-600"><X className="h-5 w-5" /></button>
-            </div>
-            <div className="p-6 space-y-3">
-              <div className="flex items-start gap-2 text-sm"><MapPin className="h-4 w-4 text-slate-400 mt-0.5" /><span>{viewModal.clinic.address || "No address"}</span></div>
-              {viewModal.clinic.phone && <div className="flex items-center gap-2 text-sm"><Phone className="h-4 w-4 text-slate-400" /> {viewModal.clinic.phone}</div>}
-              <div className="flex items-center gap-2 text-sm"><Users className="h-4 w-4 text-slate-400" /> {viewModal.clinic.doctors?.[0]?.count || 0} doctors</div>
-              <div className="pt-3 border-t border-slate-100">
-                <Badge className={viewModal.clinic.is_active !== false ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}>
-                  {viewModal.clinic.is_active !== false ? "Active" : "Suspended"}
-                </Badge>
-              </div>
-              <div className="text-xs text-slate-400">Created: {new Date(viewModal.clinic.created_at).toLocaleDateString()}</div>
-            </div>
           </div>
         </div>
       )}
