@@ -45,10 +45,12 @@ export default function AdminDashboard() {
   const [refundList, setRefundList] = useState<any[]>([])
   const [refundSearch, setRefundSearch] = useState("")
 
+  // 👇 ADDED: assignedDoctorIds for compounder restriction
   const [form, setForm] = useState({
     email: "", password: "", role: "doctor",
     fullName: "", phone: "",
-    specialty: "", degree: "", designation: "", fee: 300
+    specialty: "", degree: "", designation: "", fee: 300,
+    assignedDoctorIds: [] as string[]
   })
 
   const loadData = async (supabase: any, cId: string) => {
@@ -218,25 +220,44 @@ export default function AdminDashboard() {
   const toggleBookingMode = () => setClinicData({ ...clinicData, require_booking_fee: !clinicData.require_booking_fee })
   const toggleTransactional = () => setClinicData({ ...clinicData, is_transactional: !clinicData.is_transactional, require_booking_fee: !clinicData.is_transactional ? false : clinicData.require_booking_fee })
 
-  const handleEditClick = (staff: any) => {
+  // 👇 UPDATED: Load assignments when editing a compounder
+  const handleEditClick = async (staff: any) => {
     const doc = getDoc(staff)
+    let assignedIds: string[] = []
+    
+    if (staff.role === 'compounder') {
+      const supabase = createClient()
+      const { data } = await supabase.from('compounder_assignments').select('doctor_id').eq('compounder_id', staff.id)
+      assignedIds = data?.map((a: any) => a.doctor_id) || []
+    }
+
     setEditingId(staff.id)
-    setForm({ email: staff.email, password: "", role: staff.role, fullName: staff.full_name || doc?.name || "", phone: staff.phone || "", specialty: doc?.specialty || "", degree: doc?.degree || "", designation: doc?.designation || "", fee: doc?.consultation_fee || 300 })
+    setForm({ 
+      email: staff.email, password: "", role: staff.role, 
+      fullName: staff.full_name || doc?.name || "", phone: staff.phone || "", 
+      specialty: doc?.specialty || "", degree: doc?.degree || "", 
+      designation: doc?.designation || "", fee: doc?.consultation_fee || 300,
+      assignedDoctorIds: assignedIds
+    })
   }
 
   const handleCancelEdit = () => {
     setEditingId(null)
-    setForm({ email: "", password: "", role: "doctor", fullName: "", phone: "", specialty: "", degree: "", designation: "", fee: 300 })
+    setForm({ email: "", password: "", role: "doctor", fullName: "", phone: "", specialty: "", degree: "", designation: "", fee: 300, assignedDoctorIds: [] })
   }
 
+  // 👇 UPDATED: Save assignments for compounders
   const handleSaveStaff = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!clinicId || !form.email || !form.fullName) return
     const supabase = createClient()
 
+    let targetUserId = editingId;
+
     if (editingId) {
       const { error: profileError } = await supabase.from("profiles").update({ full_name: form.fullName, phone: form.phone }).eq("id", editingId)
       if (profileError) { toast.error("Profile Update Error"); return }
+      
       if (form.role === "doctor") {
         const rawDoc = staffList.find((s: any) => s.id === editingId)?.doctors
         const doctorRecord = Array.isArray(rawDoc) ? rawDoc[0] : rawDoc
@@ -248,6 +269,17 @@ export default function AdminDashboard() {
           if (docError) { toast.error("Doctor Record Error"); return }
         }
       }
+      
+      // Handle Compounder Assignments Update
+      if (form.role === "compounder") {
+        await supabase.from('compounder_assignments').delete().eq('compounder_id', editingId)
+        if (form.assignedDoctorIds.length > 0) {
+          const inserts = form.assignedDoctorIds.map(docId => ({ clinic_id: clinicId, compounder_id: editingId, doctor_id: docId }))
+          const { error: assignError } = await supabase.from('compounder_assignments').insert(inserts)
+          if (assignError) toast.error("Assignment Error: " + assignError.message)
+        }
+      }
+
       toast.success("Staff updated successfully")
       handleCancelEdit()
       loadData(supabase, clinicId)
@@ -259,13 +291,20 @@ export default function AdminDashboard() {
     if (authError) { toast.error("Auth Error: " + authError.message); return }
     if (!authData.user) { toast.error("Failed to create user"); return }
 
-    const userId = authData.user.id
-    const { error: profileError } = await supabase.from("profiles").upsert({ id: userId, email: form.email, role: form.role, clinic_id: clinicId, full_name: form.fullName, phone: form.phone }, { onConflict: 'id' })
+    targetUserId = authData.user.id
+    const { error: profileError } = await supabase.from("profiles").upsert({ id: targetUserId, email: form.email, role: form.role, clinic_id: clinicId, full_name: form.fullName, phone: form.phone }, { onConflict: 'id' })
     if (profileError) { toast.error("Profile Error: " + profileError.message); return }
 
     if (form.role === "doctor") {
-      const { error: docError } = await supabase.from("doctors").insert({ clinic_id: clinicId, user_id: userId, name: form.fullName, specialty: form.specialty, degree: form.degree, designation: form.designation, consultation_fee: form.fee, is_active: true })
+      const { error: docError } = await supabase.from("doctors").insert({ clinic_id: clinicId, user_id: targetUserId, name: form.fullName, specialty: form.specialty, degree: form.degree, designation: form.designation, consultation_fee: form.fee, is_active: true })
       if (docError) { toast.error("Doctor Record Error"); return }
+    }
+
+    // Handle Compounder Assignments Create
+    if (form.role === "compounder" && form.assignedDoctorIds.length > 0) {
+      const inserts = form.assignedDoctorIds.map(docId => ({ clinic_id: clinicId, compounder_id: targetUserId, doctor_id: docId }))
+      const { error: assignError } = await supabase.from('compounder_assignments').insert(inserts)
+      if (assignError) toast.error("Assignment Error: " + assignError.message)
     }
 
     toast.success(`${form.fullName} created successfully!`)
@@ -382,7 +421,7 @@ export default function AdminDashboard() {
                         return (
                           <div key={doc.id} className={`p-4 rounded-lg border ${st.status === 'in-chamber' ? 'bg-green-50 border-green-200' : st.status === 'upcoming' ? 'bg-amber-50 border-amber-200' : st.status === 'ended' ? 'bg-red-50 border-red-200' : 'bg-slate-50 border-slate-200'}`}>
                             <div className="flex items-start justify-between mb-2">
-                              <div><p className="font-bold text-slate-900">{doc.name}</p><p className="text-xs text-slate-500">{doc.specialty || 'General'}</p></div>
+                              <div><p className="font-bold text-slate-900">{doc.name || "Doctor"}</p><p className="text-xs text-slate-500">{doc.specialty || 'General'}</p></div>
                               <span className="text-xl">{st.icon}</span>
                             </div>
                             <div className="flex items-center justify-between">
@@ -436,7 +475,6 @@ export default function AdminDashboard() {
                 <Card><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-green-600">{refundedCount}</div><p className="text-xs text-slate-500 mt-1">Refunded</p></CardContent></Card>
               </div>
 
-              {/* 👇 NEW: Doctor-fee-only mode banner */}
               {!clinicData.require_booking_fee && (
                 <div className="flex items-center gap-2 p-3 bg-blue-50 border border-blue-200 rounded-lg text-xs text-blue-700 max-w-md">
                   <Info className="h-4 w-4 flex-shrink-0" />
@@ -546,7 +584,7 @@ export default function AdminDashboard() {
                     <form onSubmit={handleSaveStaff} className="space-y-4">
                       <div>
                         <label className="text-xs font-medium text-slate-600">Role {editingId && "(Locked)"}</label>
-                        <select value={form.role} onChange={e => setForm({ ...form, role: e.target.value })} disabled={!!editingId} className="w-full border border-slate-200 rounded-md px-3 py-2 text-sm bg-white disabled:bg-slate-100">
+                        <select value={form.role} onChange={e => setForm({ ...form, role: e.target.value, assignedDoctorIds: [] })} disabled={!!editingId} className="w-full border border-slate-200 rounded-md px-3 py-2 text-sm bg-white disabled:bg-slate-100">
                           <option value="doctor">Doctor</option>
                           <option value="compounder">Compounder</option>
                           <option value="admin">Admin</option>
@@ -570,6 +608,7 @@ export default function AdminDashboard() {
                           <Input type="password" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} placeholder="Min 6 chars" minLength={6} required />
                         </div>
                       )}
+                      
                       {form.role === "doctor" && (
                         <div className="space-y-4 pt-4 border-t border-slate-100">
                           <p className="text-xs font-bold text-purple-600 uppercase tracking-wide">Medical Profile</p>
@@ -589,6 +628,35 @@ export default function AdminDashboard() {
                           )}
                         </div>
                       )}
+
+                      {/* 👇 NEW: Compounder Doctor Assignment */}
+                      {form.role === "compounder" && (
+                        <div className="space-y-2 pt-4 border-t border-slate-100">
+                          <p className="text-xs font-bold text-purple-600 uppercase tracking-wide">Assign to Doctors</p>
+                          <p className="text-xs text-slate-500">Leave empty to allow access to ALL doctors.</p>
+                          <div className="max-h-40 overflow-y-auto border border-slate-200 rounded-md p-2 space-y-1 bg-white">
+                            {doctors.map((doc: any) => (
+                              <label key={doc.id} className="flex items-center gap-2 text-xs cursor-pointer hover:bg-slate-50 p-1 rounded">
+                                <input 
+                                  type="checkbox" 
+                                  checked={form.assignedDoctorIds.includes(doc.id)} 
+                                  onChange={(e) => {
+                                    if (e.target.checked) {
+                                      setForm({ ...form, assignedDoctorIds: [...form.assignedDoctorIds, doc.id] });
+                                    } else {
+                                      setForm({ ...form, assignedDoctorIds: form.assignedDoctorIds.filter(id => id !== doc.id) });
+                                    }
+                                  }}
+                                  className="h-3 w-3 accent-purple-600"
+                                />
+                                {doc.name || "Doctor"} {doc.specialty ? `(${doc.specialty})` : ""}
+                              </label>
+                            ))}
+                            {doctors.length === 0 && <p className="text-xs text-slate-400 p-1">No active doctors found.</p>}
+                          </div>
+                        </div>
+                      )}
+
                       <div className="flex gap-2">
                         {editingId && <Button type="button" variant="outline" onClick={handleCancelEdit} className="flex-1"><XCircle className="mr-2 h-4 w-4" /> Cancel</Button>}
                         <Button type="submit" className={`flex-1 ${editingId ? "bg-blue-600 hover:bg-blue-700" : "bg-purple-600 hover:bg-purple-700"}`}>
@@ -686,7 +754,6 @@ export default function AdminDashboard() {
                       </button>
                     </div>
 
-                    {/* 👇 UPDATED: Doctor-fee-only mode description */}
                     {clinicData.is_transactional && (
                       <div className="flex items-center justify-between p-4 bg-slate-50 rounded-lg border border-slate-200">
                         <div>

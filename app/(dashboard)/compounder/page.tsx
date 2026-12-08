@@ -15,6 +15,7 @@ export default function CompounderDashboard() {
   const router = useRouter()
   const [loading, setLoading] = useState(true)
   const [clinicId, setClinicId] = useState<string | null>(null)
+  const [compounderUserId, setCompounderUserId] = useState<string | null>(null)
   const [doctors, setDoctors] = useState<any[]>([])
   const [rosters, setRosters] = useState<any[]>([])
   const [queue, setQueue] = useState<any[]>([])
@@ -40,12 +41,24 @@ export default function CompounderDashboard() {
     return { status: 'ended', label: 'Shift Ended', color: 'red', icon: '🔴' }
   }
 
-  const loadAll = async (supabase: any, cId: string) => {
-    const [docsRes, rosRes, apptsRes] = await Promise.all([
-      supabase.from("doctors").select("id, name, specialty, consultation_fee").eq("clinic_id", cId).eq("is_active", true).order("name"),
+  // 👇 UPDATED: Filters doctors based on assignments
+  const loadAll = async (supabase: any, cId: string, userId: string) => {
+    // 1. Fetch assignments for this compounder
+    const { data: assignments } = await supabase.from("compounder_assignments").select("doctor_id").eq("compounder_id", userId);
+    const assignedIds = assignments?.map((a: any) => a.doctor_id) || [];
+
+    // 2. Build doctor query
+    let docsQuery = supabase.from("doctors").select("id, name, specialty, consultation_fee").eq("clinic_id", cId).eq("is_active", true);
+    if (assignedIds.length > 0) {
+      docsQuery = docsQuery.in("id", assignedIds);
+    }
+    const docsRes = await docsQuery.order("name");
+
+    const [rosRes, apptsRes] = await Promise.all([
       supabase.from("roster").select("doctor_id, date, start_time, end_time").eq("clinic_id", cId),
       supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).in("status", ["waiting", "booked", "in_consultation"]).order("created_at", { ascending: true })
     ])
+
     if (docsRes.data) setDoctors(docsRes.data)
     if (rosRes.data) setRosters(rosRes.data)
     const all = apptsRes.data || []
@@ -63,20 +76,22 @@ export default function CompounderDashboard() {
       if (!user || cancelled) return
       const { data: profile } = await supabase.from("profiles").select("clinic_id, role").eq("id", user.id).single()
       if (!profile || profile.role !== "compounder") { router.replace("/login"); return }
+      
       setClinicId(profile.clinic_id)
+      setCompounderUserId(user.id) // 👇 Store user ID
       setNowTime(new Date())
 
       const { data: clinic } = await supabase.from("clinics").select("is_transactional, require_booking_fee").eq("id", profile.clinic_id).single()
       if (clinic) setClinicSettings({ is_transactional: clinic.is_transactional !== false, require_booking_fee: clinic.require_booking_fee !== false })
 
-      await loadAll(supabase, profile.clinic_id)
+      await loadAll(supabase, profile.clinic_id, user.id) // 👇 Pass user ID
       if (cancelled) return setLoading(false)
 
       chAppts = supabase.channel(`appts-live-comp-${user.id}`)
-        .on("postgres_changes", { event: "*", schema: "public", table: "appointments", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadAll(supabase, profile.clinic_id))
+        .on("postgres_changes", { event: "*", schema: "public", table: "appointments", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadAll(supabase, profile.clinic_id, user.id))
         .subscribe()
       chRoster = supabase.channel(`roster-live-comp-${user.id}`)
-        .on("postgres_changes", { event: "*", schema: "public", table: "roster", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadAll(supabase, profile.clinic_id))
+        .on("postgres_changes", { event: "*", schema: "public", table: "roster", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadAll(supabase, profile.clinic_id, user.id))
         .subscribe()
       chClinic = supabase.channel(`clinic-live-comp-${user.id}`)
         .on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
@@ -98,13 +113,12 @@ export default function CompounderDashboard() {
 
   const handleAddPatient = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!clinicId) return
+    if (!clinicId || !compounderUserId) return
     if (!/^[0-9]{10}$/.test(form.phone)) { toast.error("Please enter a valid 10-digit mobile number"); return }
     if (!form.patientName || !form.doctorId) { toast.error("Patient name and Doctor are required"); return }
 
     const supabase = createClient()
     const doc = doctors.find((d: any) => d.id === form.doctorId)
-    // 👇 Booking fee obligation only exists when require_booking_fee is ON
     const bookingApplicable = clinicSettings.is_transactional && clinicSettings.require_booking_fee
 
     const { error } = await supabase.from("appointments").insert({
@@ -127,7 +141,7 @@ export default function CompounderDashboard() {
       const collected = (bookingApplicable && form.payBooking ? 100 : 0) + (form.payConsult ? (doc?.consultation_fee || 0) : 0)
       toast.success(`✅ ${form.patientName} added (Token #${queue.length + 1})${collected > 0 ? ` • ₹${collected} collected` : ""}`)
       setForm({ patientName: "", phone: "", altPhone: "", doctorId: "", payBooking: false, payConsult: false })
-      loadAll(supabase, clinicId)
+      loadAll(supabase, clinicId, compounderUserId) // 👇 Pass user ID
     }
   }
 
@@ -151,7 +165,7 @@ export default function CompounderDashboard() {
       .select("id").eq("doctor_id", appt.doctor_id).eq("status", "in_consultation").limit(1)
     if (busy && busy.length > 0) {
       toast.error("🔒 This doctor is still in consultation. Please wait.")
-      loadAll(supabase, clinicId!)
+      if (clinicId && compounderUserId) loadAll(supabase, clinicId, compounderUserId)
       return
     }
     const { error } = await supabase.from("appointments").update({ status: "in_consultation" }).eq("id", appt.id)
@@ -176,7 +190,6 @@ export default function CompounderDashboard() {
   const bookingApplicable = clinicSettings.is_transactional && clinicSettings.require_booking_fee
   const collectedNow = (bookingApplicable && form.payBooking ? 100 : 0) + (form.payConsult ? (selectedDoctor?.consultation_fee || 0) : 0)
 
-  // 👇 STEP LOGIC: booking step skipped entirely when require_booking_fee is OFF
   const getPaymentStep = (appt: any) => {
     if (!clinicSettings.is_transactional) return "call"
     if (clinicSettings.require_booking_fee && !appt.booking_fee_paid) return "booking"
@@ -226,7 +239,6 @@ export default function CompounderDashboard() {
         </header>
 
         <div className="p-4 md:p-8 max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-6 md:gap-8">
-          {/* Add Patient Form */}
           <Card className="lg:col-span-1 h-fit">
             <CardHeader>
               <CardTitle className="flex items-center gap-2"><UserPlus className="h-5 w-5 text-purple-600" /> Add Patient</CardTitle>
@@ -239,17 +251,16 @@ export default function CompounderDashboard() {
                 <div>
                   <Label className="text-xs">Select Doctor *</Label>
                   <select value={form.doctorId} onChange={e => setForm({ ...form, doctorId: e.target.value })} required className="w-full border border-slate-200 rounded-md px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-purple-500">
-                  <option value="" disabled>Choose a doctor</option>
-                  {doctors.map((doc: any) => {
-                    const st = getDoctorStatus(doc.id)
-                    const busy = busyDoctorIds.has(doc.id)
-                    const docName = doc.name || "Doctor"
-                    return <option key={doc.id} value={doc.id}>{docName} — {busy ? "🔴 In Consultation" : st.label} {busy ? "" : st.icon}{clinicSettings.is_transactional && doc.consultation_fee ? ` (₹${doc.consultation_fee})` : ""}</option>
-                  })}
-                </select>
+                    <option value="" disabled>Choose a doctor</option>
+                    {doctors.map((doc: any) => {
+                      const st = getDoctorStatus(doc.id)
+                      const busy = busyDoctorIds.has(doc.id)
+                      const docName = doc.name || "Doctor"
+                      return <option key={doc.id} value={doc.id}>{docName} — {busy ? "🔴 In Consultation" : st.label} {busy ? "" : st.icon}{clinicSettings.is_transactional && doc.consultation_fee ? ` (₹${doc.consultation_fee})` : ""}</option>
+                    })}
+                  </select>
                 </div>
 
-                {/* 👇 COUNTER PAYMENT BOX — adapts to mode */}
                 {clinicSettings.is_transactional && selectedDoctor && (
                   <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
                     <p className="text-xs font-semibold text-slate-700 flex items-center gap-1">
@@ -289,14 +300,13 @@ export default function CompounderDashboard() {
           </Card>
 
           <div className="lg:col-span-2 space-y-6 md:space-y-8">
-            {/* Live Chamber Status */}
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2"><Stethoscope className="h-5 w-5 text-purple-600" /> Live Chamber Status</CardTitle>
                 <p className="text-xs text-slate-500">Doctor availability based on today's roster. Updates every 30s.</p>
               </CardHeader>
               <CardContent>
-                {doctors.length === 0 ? <p className="text-center text-slate-500 py-6">No doctors in the clinic.</p> : (
+                {doctors.length === 0 ? <p className="text-center text-slate-500 py-6">No doctors assigned or available.</p> : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {doctors.map((doc: any) => {
                       const st = getDoctorStatus(doc.id)
@@ -305,7 +315,7 @@ export default function CompounderDashboard() {
                         <div key={doc.id} className={`p-4 rounded-lg border ${busy ? 'bg-amber-50 border-amber-300' : st.status === 'in-chamber' ? 'bg-green-50 border-green-200' : st.status === 'upcoming' ? 'bg-amber-50 border-amber-200' : st.status === 'ended' ? 'bg-red-50 border-red-200' : 'bg-slate-50 border-slate-200'}`}>
                           <div className="flex items-start justify-between mb-2">
                             <div className="min-w-0">
-                              <p className="font-bold text-slate-900 truncate">{doc.name}</p>
+                              <p className="font-bold text-slate-900 truncate">{doc.name || "Doctor"}</p>
                               <p className="text-xs text-slate-500 truncate">{doc.specialty || 'General'}</p>
                             </div>
                             <span className="text-xl">{busy ? '🔒' : st.icon}</span>
@@ -324,7 +334,6 @@ export default function CompounderDashboard() {
               </CardContent>
             </Card>
 
-            {/* In Chamber Now */}
             {inConsult.length > 0 && (
               <Card className="border-amber-200">
                 <CardHeader className="py-3">
@@ -346,7 +355,6 @@ export default function CompounderDashboard() {
               </Card>
             )}
 
-            {/* Waiting Queue */}
             <Card>
               <CardHeader className="flex flex-row items-center justify-between">
                 <CardTitle className="flex items-center gap-2"><Clock className="h-5 w-5 text-blue-600" /> Waiting Queue</CardTitle>
@@ -376,15 +384,10 @@ export default function CompounderDashboard() {
                               <div className="flex items-center gap-3 text-xs text-slate-500 mt-1 flex-wrap">
                                 <span className="flex items-center gap-1"><Phone className="h-3 w-3" /> {appt.patient_phone}</span>
                                 {appt.patient_alt_phone && <span className="text-slate-400">(Alt: {appt.patient_alt_phone})</span>}
-                                {appt.doctors?.name && (
-                                  <span className="flex items-center gap-1 text-purple-600 font-medium">
-                                    🩺 {appt.doctors.name}
-                                  </span>
-                                )}
+                                {appt.doctors?.name && <span className="flex items-center gap-1 text-purple-600 font-medium">🩺 {appt.doctors.name}</span>}
                               </div>
                               {clinicSettings.is_transactional && (
                                 <div className="flex gap-1.5 mt-2 flex-wrap">
-                                  {/* 👇 Booking badge only when applicable */}
                                   {bookingApplicable && (
                                     <Badge className={appt.booking_fee_paid ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}>
                                       Booking ₹{appt.booking_fee_amount || 100}: {appt.booking_fee_paid ? "Paid" : "Due"}
