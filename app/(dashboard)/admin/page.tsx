@@ -245,49 +245,42 @@ export default function AdminDashboard() {
   }
 
   const handleSaveStaff = async (e: React.FormEvent) => {
-  e.preventDefault()
-  if (!clinicId || !form.email || !form.fullName) return
-  const supabase = createClient()
+    e.preventDefault()
+    if (!clinicId || !form.email || !form.fullName) return
+    const supabase = createClient()
 
-  if (editingId) {
-    // UPDATE EXISTING STAFF
-    const { error: profileError } = await supabase.from("profiles").update({ 
-      full_name: form.fullName, 
-      phone: form.phone 
-    }).eq("id", editingId)
-    
-    if (profileError) { 
-      toast.error("Profile Update Error: " + profileError.message)
-      return 
-    }
-    
-    if (form.role === "doctor") {
-      // Find the doctor record for this user
-      const staffMember = staffList.find((s: any) => s.id === editingId)
-      const doctorRecord = getDoc(staffMember)
+    if (editingId) {
+      const { error: profileError } = await supabase.from("profiles").update({ 
+        full_name: form.fullName, 
+        phone: form.phone 
+      }).eq("id", editingId)
       
-      if (doctorRecord?.id) {
-        // Update existing doctor record
-        const { error: docError, data: docData } = await supabase.from("doctors")
-          .update({ 
-            name: form.fullName, 
-            specialty: form.specialty, 
-            degree: form.degree, 
-            designation: form.designation, 
-            consultation_fee: form.fee 
-          })
-          .eq("id", doctorRecord.id)
-          .select()
+      if (profileError) { 
+        toast.error("Profile Update Error: " + profileError.message)
+        return 
+      }
+      
+      if (form.role === "doctor") {
+        const staffMember = staffList.find((s: any) => s.id === editingId)
+        const doctorRecord = getDoc(staffMember)
         
-        if (docError) { 
-          toast.error("Doctor Update Error: " + docError.message)
-          return 
-        }
-        console.log("Doctor updated:", docData)
-      } else {
-        // Create new doctor record if it doesn't exist
-        const { error: docError, data: docData } = await supabase.from("doctors")
-          .insert({ 
+        if (doctorRecord?.id) {
+          const { error: docError } = await supabase.from("doctors")
+            .update({ 
+              name: form.fullName, 
+              specialty: form.specialty, 
+              degree: form.degree, 
+              designation: form.designation, 
+              consultation_fee: form.fee 
+            })
+            .eq("id", doctorRecord.id)
+          
+          if (docError) { 
+            toast.error("Doctor Update Error: " + docError.message)
+            return 
+          }
+        } else {
+          const { error: docError } = await supabase.from("doctors").insert({ 
             clinic_id: clinicId, 
             user_id: editingId, 
             name: form.fullName, 
@@ -297,114 +290,101 @@ export default function AdminDashboard() {
             consultation_fee: form.fee, 
             is_active: true 
           })
-          .select()
-        
-        if (docError) { 
-          toast.error("Doctor Create Error: " + docError.message)
-          return 
+          
+          if (docError) { 
+            toast.error("Doctor Create Error: " + docError.message)
+            return 
+          }
         }
-        console.log("Doctor created:", docData)
-      }
-    }
-    
-    // Handle Compounder Assignments Update
-    if (form.role === "compounder") {
-      const { error: deleteError } = await supabase.from('compounder_assignments').delete().eq('compounder_id', editingId)
-      if (deleteError) {
-        toast.error("Assignment Delete Error: " + deleteError.message)
-        return
       }
       
-      if (form.assignedDoctorIds.length > 0) {
-        const inserts = form.assignedDoctorIds.map(docId => ({ 
-          clinic_id: clinicId, 
-          compounder_id: editingId, 
-          doctor_id: docId 
-        }))
-        const { error: assignError } = await supabase.from('compounder_assignments').insert(inserts)
+      // 👇 USE SECURE FUNCTION for compounder assignments
+      if (form.role === "compounder") {
+        const { error: assignError } = await supabase.rpc('update_compounder_assignments', {
+          p_compounder_id: editingId,
+          p_clinic_id: clinicId,
+          p_doctor_ids: form.assignedDoctorIds
+        })
         if (assignError) {
           toast.error("Assignment Error: " + assignError.message)
           return
         }
       }
-    }
 
-    toast.success("Staff updated successfully")
-    handleCancelEdit()
-    await loadData(supabase, clinicId)
-    return
-  }
-
-  // CREATE NEW STAFF
-  if (!form.password) { toast.error("Password is required"); return }
-  
-  const { data: authData, error: authError } = await supabase.auth.signUp({ 
-    email: form.email, 
-    password: form.password 
-  })
-  
-  if (authError) { 
-    toast.error("Auth Error: " + authError.message)
-    return 
-  }
-  if (!authData.user) { 
-    toast.error("Failed to create user")
-    return 
-  }
-
-  const userId = authData.user.id
-  
-  // Use secure function to create profile
-  const { error: profileError } = await supabase.rpc('create_staff_profile', {
-    p_id: userId,
-    p_email: form.email,
-    p_role: form.role,
-    p_clinic_id: clinicId,
-    p_full_name: form.fullName,
-    p_phone: form.phone
-  })
-  
-  if (profileError) { 
-    toast.error("Profile Error: " + profileError.message)
-    return 
-  }
-
-  if (form.role === "doctor") {
-    const { error: docError, data: docData } = await supabase.from("doctors").insert({ 
-      clinic_id: clinicId, 
-      user_id: userId, 
-      name: form.fullName, 
-      specialty: form.specialty, 
-      degree: form.degree, 
-      designation: form.designation, 
-      consultation_fee: form.fee, 
-      is_active: true 
-    }).select()
-    
-    if (docError) { 
-      toast.error("Doctor Record Error: " + docError.message)
-      return 
-    }
-    console.log("New doctor created:", docData)
-  }
-
-  if (form.role === "compounder" && form.assignedDoctorIds.length > 0) {
-    const inserts = form.assignedDoctorIds.map(docId => ({ 
-      clinic_id: clinicId, 
-      compounder_id: userId, 
-      doctor_id: docId 
-    }))
-    const { error: assignError } = await supabase.from('compounder_assignments').insert(inserts)
-    if (assignError) {
-      toast.error("Assignment Error: " + assignError.message)
+      toast.success("Staff updated successfully")
+      handleCancelEdit()
+      await loadData(supabase, clinicId)
       return
     }
-  }
 
-  toast.success(`${form.fullName} created successfully!`)
-  handleCancelEdit()
-  await loadData(supabase, clinicId)
-}
+    // CREATE NEW STAFF
+    if (!form.password) { toast.error("Password is required"); return }
+    
+    const { data: authData, error: authError } = await supabase.auth.signUp({ 
+      email: form.email, 
+      password: form.password 
+    })
+    
+    if (authError) { 
+      toast.error("Auth Error: " + authError.message)
+      return 
+    }
+    if (!authData.user) { 
+      toast.error("Failed to create user")
+      return 
+    }
+
+    const userId = authData.user.id
+    
+    const { error: profileError } = await supabase.rpc('create_staff_profile', {
+      p_id: userId,
+      p_email: form.email,
+      p_role: form.role,
+      p_clinic_id: clinicId,
+      p_full_name: form.fullName,
+      p_phone: form.phone
+    })
+    
+    if (profileError) { 
+      toast.error("Profile Error: " + profileError.message)
+      return 
+    }
+
+    if (form.role === "doctor") {
+      const { error: docError } = await supabase.from("doctors").insert({ 
+        clinic_id: clinicId, 
+        user_id: userId, 
+        name: form.fullName, 
+        specialty: form.specialty, 
+        degree: form.degree, 
+        designation: form.designation, 
+        consultation_fee: form.fee, 
+        is_active: true 
+      })
+      
+      if (docError) { 
+        toast.error("Doctor Record Error: " + docError.message)
+        return 
+      }
+    }
+
+    // 👇 USE SECURE FUNCTION for compounder assignments
+    if (form.role === "compounder" && form.assignedDoctorIds.length > 0) {
+      const { error: assignError } = await supabase.rpc('update_compounder_assignments', {
+        p_compounder_id: userId,
+        p_clinic_id: clinicId,
+        p_doctor_ids: form.assignedDoctorIds
+      })
+      if (assignError) {
+        toast.error("Assignment Error: " + assignError.message)
+        return
+      }
+    }
+
+    toast.success(`${form.fullName} created successfully!`)
+    handleCancelEdit()
+    await loadData(supabase, clinicId)
+  }
 
   const handleLogout = async () => {
     const supabase = createClient()
