@@ -45,7 +45,6 @@ export default function AdminDashboard() {
   const [refundList, setRefundList] = useState<any[]>([])
   const [refundSearch, setRefundSearch] = useState("")
 
-  // 👇 ADDED: assignedDoctorIds for compounder restriction
   const [form, setForm] = useState({
     email: "", password: "", role: "doctor",
     fullName: "", phone: "",
@@ -220,7 +219,6 @@ export default function AdminDashboard() {
   const toggleBookingMode = () => setClinicData({ ...clinicData, require_booking_fee: !clinicData.require_booking_fee })
   const toggleTransactional = () => setClinicData({ ...clinicData, is_transactional: !clinicData.is_transactional, require_booking_fee: !clinicData.is_transactional ? false : clinicData.require_booking_fee })
 
-  // 👇 UPDATED: Load assignments when editing a compounder
   const handleEditClick = async (staff: any) => {
     const doc = getDoc(staff)
     let assignedIds: string[] = []
@@ -246,13 +244,10 @@ export default function AdminDashboard() {
     setForm({ email: "", password: "", role: "doctor", fullName: "", phone: "", specialty: "", degree: "", designation: "", fee: 300, assignedDoctorIds: [] })
   }
 
-  // 👇 UPDATED: Save assignments for compounders
   const handleSaveStaff = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!clinicId || !form.email || !form.fullName) return
     const supabase = createClient()
-
-    let targetUserId = editingId;
 
     if (editingId) {
       const { error: profileError } = await supabase.from("profiles").update({ full_name: form.fullName, phone: form.phone }).eq("id", editingId)
@@ -270,7 +265,6 @@ export default function AdminDashboard() {
         }
       }
       
-      // Handle Compounder Assignments Update
       if (form.role === "compounder") {
         await supabase.from('compounder_assignments').delete().eq('compounder_id', editingId)
         if (form.assignedDoctorIds.length > 0) {
@@ -291,18 +285,27 @@ export default function AdminDashboard() {
     if (authError) { toast.error("Auth Error: " + authError.message); return }
     if (!authData.user) { toast.error("Failed to create user"); return }
 
-    targetUserId = authData.user.id
-    const { error: profileError } = await supabase.from("profiles").upsert({ id: targetUserId, email: form.email, role: form.role, clinic_id: clinicId, full_name: form.fullName, phone: form.phone }, { onConflict: 'id' })
+    const userId = authData.user.id
+    
+    // 👇 USE SECURE FUNCTION to bypass RLS issues
+    const { error: profileError } = await supabase.rpc('create_staff_profile', {
+      p_id: userId,
+      p_email: form.email,
+      p_role: form.role,
+      p_clinic_id: clinicId,
+      p_full_name: form.fullName,
+      p_phone: form.phone
+    })
+    
     if (profileError) { toast.error("Profile Error: " + profileError.message); return }
 
     if (form.role === "doctor") {
-      const { error: docError } = await supabase.from("doctors").insert({ clinic_id: clinicId, user_id: targetUserId, name: form.fullName, specialty: form.specialty, degree: form.degree, designation: form.designation, consultation_fee: form.fee, is_active: true })
+      const { error: docError } = await supabase.from("doctors").insert({ clinic_id: clinicId, user_id: userId, name: form.fullName, specialty: form.specialty, degree: form.degree, designation: form.designation, consultation_fee: form.fee, is_active: true })
       if (docError) { toast.error("Doctor Record Error"); return }
     }
 
-    // Handle Compounder Assignments Create
     if (form.role === "compounder" && form.assignedDoctorIds.length > 0) {
-      const inserts = form.assignedDoctorIds.map(docId => ({ clinic_id: clinicId, compounder_id: targetUserId, doctor_id: docId }))
+      const inserts = form.assignedDoctorIds.map(docId => ({ clinic_id: clinicId, compounder_id: userId, doctor_id: docId }))
       const { error: assignError } = await supabase.from('compounder_assignments').insert(inserts)
       if (assignError) toast.error("Assignment Error: " + assignError.message)
     }
@@ -629,7 +632,6 @@ export default function AdminDashboard() {
                         </div>
                       )}
 
-                      {/* 👇 NEW: Compounder Doctor Assignment */}
                       {form.role === "compounder" && (
                         <div className="space-y-2 pt-4 border-t border-slate-100">
                           <p className="text-xs font-bold text-purple-600 uppercase tracking-wide">Assign to Doctors</p>
