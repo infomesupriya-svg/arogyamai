@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
-import { LogOut, Plus, Building2, Users, Search, Power, X, Save, Stethoscope, Phone, MapPin, ArrowLeft, AlertTriangle, Activity, Trash2, CalendarDays, SlidersHorizontal, Shield, Clock } from "lucide-react"
+import { LogOut, Plus, Building2, Users, Search, Power, X, Save, Stethoscope, Phone, MapPin, ArrowLeft, AlertTriangle, Activity, Trash2, CalendarDays, SlidersHorizontal, Shield, Clock, MessageCircle, User } from "lucide-react"
 import RosterManager from "@/components/roster-manager"
 import { toast } from "sonner"
 
@@ -20,22 +20,26 @@ export default function SuperAdminDashboard() {
   const [clinics, setClinics] = useState<any[]>([])
   const [search, setSearch] = useState("")
 
-  // Manage view state
   const [selectedClinic, setSelectedClinic] = useState<any>(null)
   const [manageTab, setManageTab] = useState<"controls" | "staff" | "doctors" | "roster" | "activity">("controls")
   const [clinicStaff, setClinicStaff] = useState<any[]>([])
   const [clinicDoctors, setClinicDoctors] = useState<any[]>([])
   const [clinicActivity, setClinicActivity] = useState<any[]>([])
-  const [ctrl, setCtrl] = useState({ name: "", address: "", phone: "", token_prefix: "A", is_active: true, emergency_mode: false, is_transactional: true, require_booking_fee: true })
+  const [ctrl, setCtrl] = useState({ 
+    name: "", address: "", phone: "", whatsapp_number: "", owner_phone: "", 
+    token_prefix: "A", is_active: true, emergency_mode: false, 
+    is_transactional: true, require_booking_fee: true 
+  })
   const [savingCtrl, setSavingCtrl] = useState(false)
   const [manageLoading, setManageLoading] = useState(false)
 
-  // Create clinic modal
   const [createModal, setCreateModal] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [form, setForm] = useState({ name: "", address: "", phone: "", adminEmail: "", adminName: "", adminPassword: "" })
+  const [form, setForm] = useState({ 
+    name: "", address: "", phone: "", whatsapp_number: "", owner_phone: "", 
+    adminEmail: "", adminName: "", adminPassword: "" 
+  })
 
-  // Add staff form (inside manage view)
   const [staffForm, setStaffForm] = useState({ email: "", password: "", role: "doctor", fullName: "", phone: "", specialty: "", degree: "", designation: "", fee: 300 })
   const [addingStaff, setAddingStaff] = useState(false)
 
@@ -71,7 +75,7 @@ export default function SuperAdminDashboard() {
     const { data: doctorsData } = await supabase.from("doctors").select("clinic_id")
     const clinicsWithCounts = (clinicsData || []).map(clinic => ({
       ...clinic,
-      doctorCount: doctorsData?.filter(d => d.clinic_id === clinic.id).length || 0
+      doctorCount: doctorsData?.filter((d: any) => d.clinic_id === clinic.id).length || 0
     }))
     setClinics(clinicsWithCounts)
   }
@@ -101,6 +105,8 @@ export default function SuperAdminDashboard() {
       name: clinic.name || "",
       address: clinic.address || "",
       phone: clinic.phone || "",
+      whatsapp_number: clinic.whatsapp_number || "",
+      owner_phone: clinic.owner_phone || "",
       token_prefix: clinic.token_prefix || "A",
       is_active: clinic.is_active !== false,
       emergency_mode: !!clinic.emergency_mode,
@@ -126,7 +132,12 @@ export default function SuperAdminDashboard() {
     e.preventDefault()
     setSavingCtrl(true)
     const ok = await updateClinic({
-      name: ctrl.name, address: ctrl.address, phone: ctrl.phone, token_prefix: ctrl.token_prefix
+      name: ctrl.name, 
+      address: ctrl.address, 
+      phone: ctrl.phone, 
+      whatsapp_number: ctrl.whatsapp_number, 
+      owner_phone: ctrl.owner_phone, 
+      token_prefix: ctrl.token_prefix
     }, "Clinic details saved")
     setSavingCtrl(false)
     if (ok) loadClinics()
@@ -140,7 +151,6 @@ export default function SuperAdminDashboard() {
     }
     setAddingStaff(true)
 
-    // Ephemeral client so signing up the new user does NOT kill the super admin session
     const authClient = createRawClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
@@ -228,7 +238,12 @@ export default function SuperAdminDashboard() {
     const supabase = createClient()
 
     const { data: clinic, error: cErr } = await supabase.from("clinics")
-      .insert({ name: form.name, address: form.address, phone: form.phone, token_prefix: "A", require_booking_fee: true, emergency_mode: false, is_active: true, is_transactional: true })
+      .insert({ 
+        name: form.name, address: form.address, 
+        phone: form.phone, whatsapp_number: form.whatsapp_number, owner_phone: form.owner_phone,
+        token_prefix: "A", require_booking_fee: true, 
+        emergency_mode: false, is_active: true, is_transactional: true 
+      })
       .select().single()
 
     if (cErr || !clinic) { toast.error("Clinic error: " + (cErr?.message || "Unknown error")); setSaving(false); return }
@@ -255,7 +270,7 @@ export default function SuperAdminDashboard() {
 
     toast.success(`✅ Clinic "${form.name}" created`)
     setCreateModal(false)
-    setForm({ name: "", address: "", phone: "", adminEmail: "", adminName: "", adminPassword: "" })
+    setForm({ name: "", address: "", phone: "", whatsapp_number: "", owner_phone: "", adminEmail: "", adminName: "", adminPassword: "" })
     loadClinics()
     setSaving(false)
   }
@@ -308,7 +323,6 @@ export default function SuperAdminDashboard() {
       </aside>
 
       <main className="flex-1 overflow-y-auto">
-        {/* ============ CLINIC LIST VIEW ============ */}
         {!selectedClinic && (
           <>
             <header className="bg-white border-b border-slate-200 px-4 md:px-8 py-4 flex justify-between items-center sticky top-0 z-30">
@@ -384,7 +398,6 @@ export default function SuperAdminDashboard() {
           </>
         )}
 
-        {/* ============ CLINIC MANAGE VIEW ============ */}
         {selectedClinic && (
           <>
             <header className="bg-white border-b border-slate-200 px-4 md:px-8 py-4 flex justify-between items-center sticky top-0 z-30">
@@ -406,7 +419,6 @@ export default function SuperAdminDashboard() {
             </header>
 
             <div className="p-4 md:p-8 max-w-6xl mx-auto space-y-6">
-              {/* Tabs */}
               <div className="flex gap-2 bg-white p-1.5 rounded-xl border border-slate-200 overflow-x-auto">
                 {([
                   { key: "controls", label: "Controls", icon: SlidersHorizontal },
@@ -427,7 +439,6 @@ export default function SuperAdminDashboard() {
 
               {manageLoading && <p className="text-center text-slate-500 py-8">Loading clinic data...</p>}
 
-              {/* CONTROLS TAB */}
               {!manageLoading && manageTab === "controls" && (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                   <Card>
@@ -438,9 +449,29 @@ export default function SuperAdminDashboard() {
                       <form onSubmit={saveControls} className="space-y-4">
                         <div><Label className="text-xs">Clinic Name</Label><Input value={ctrl.name} onChange={e => setCtrl({ ...ctrl, name: e.target.value })} className="mt-1" /></div>
                         <div><Label className="text-xs">Address</Label><Textarea value={ctrl.address} onChange={e => setCtrl({ ...ctrl, address: e.target.value })} rows={2} className="mt-1" /></div>
-                        <div className="grid grid-cols-2 gap-3">
-                          <div><Label className="text-xs">Phone</Label><Input value={ctrl.phone} onChange={e => setCtrl({ ...ctrl, phone: e.target.value })} className="mt-1" /></div>
-                          <div><Label className="text-xs">Token Prefix</Label><Input value={ctrl.token_prefix} onChange={e => setCtrl({ ...ctrl, token_prefix: e.target.value })} maxLength={3} className="mt-1" /></div>
+                        
+                        {/* 👇 THREE PHONE FIELDS */}
+                        <div className="space-y-3 p-3 bg-slate-50 rounded-lg border border-slate-200">
+                          <p className="text-xs font-semibold text-slate-700">Contact Numbers</p>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div>
+                              <Label className="text-xs flex items-center gap-1"><Phone className="h-3 w-3" /> Clinic Phone</Label>
+                              <Input value={ctrl.phone} onChange={e => setCtrl({ ...ctrl, phone: e.target.value })} placeholder="+91..." className="mt-1" />
+                            </div>
+                            <div>
+                              <Label className="text-xs flex items-center gap-1"><MessageCircle className="h-3 w-3" /> WhatsApp</Label>
+                              <Input value={ctrl.whatsapp_number} onChange={e => setCtrl({ ...ctrl, whatsapp_number: e.target.value })} placeholder="+91..." className="mt-1" />
+                            </div>
+                            <div>
+                              <Label className="text-xs flex items-center gap-1"><User className="h-3 w-3" /> Owner Phone</Label>
+                              <Input value={ctrl.owner_phone} onChange={e => setCtrl({ ...ctrl, owner_phone: e.target.value })} placeholder="+91..." className="mt-1" />
+                            </div>
+                          </div>
+                        </div>
+
+                        <div>
+                          <Label className="text-xs">Token Prefix</Label>
+                          <Input value={ctrl.token_prefix} onChange={e => setCtrl({ ...ctrl, token_prefix: e.target.value })} maxLength={3} className="mt-1" />
                         </div>
                         <Button type="submit" disabled={savingCtrl} className="bg-purple-600 hover:bg-purple-700">
                           <Save className="mr-2 h-4 w-4" /> {savingCtrl ? "Saving..." : "Save Details"}
@@ -492,7 +523,6 @@ export default function SuperAdminDashboard() {
                 </div>
               )}
 
-              {/* STAFF TAB */}
               {!manageLoading && manageTab === "staff" && (
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                   <Card className="lg:col-span-1 h-fit">
@@ -546,7 +576,6 @@ export default function SuperAdminDashboard() {
                 </div>
               )}
 
-              {/* DOCTORS TAB */}
               {!manageLoading && manageTab === "doctors" && (
                 <Card>
                   <CardHeader><CardTitle className="text-base">Doctors ({clinicDoctors.length})</CardTitle></CardHeader>
@@ -583,12 +612,10 @@ export default function SuperAdminDashboard() {
                 </Card>
               )}
 
-              {/* ROSTER TAB */}
               {!manageLoading && manageTab === "roster" && (
                 <RosterManager clinicId={selectedClinic.id} />
               )}
 
-              {/* ACTIVITY TAB */}
               {!manageLoading && manageTab === "activity" && (
                 <Card>
                   <CardHeader><CardTitle className="text-base flex items-center gap-2"><Activity className="h-4 w-4 text-purple-600" /> Today's Appointments ({clinicActivity.length})</CardTitle></CardHeader>
@@ -617,7 +644,6 @@ export default function SuperAdminDashboard() {
         )}
       </main>
 
-      {/* Create Clinic Modal */}
       {createModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
           <div className="bg-white rounded-xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl">
@@ -628,7 +654,26 @@ export default function SuperAdminDashboard() {
             <form onSubmit={handleCreateClinic} className="p-6 space-y-4">
               <div><Label className="text-sm font-medium">Clinic Name *</Label><Input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="e.g. City Care Clinic" required className="mt-1" /></div>
               <div><Label className="text-sm font-medium">Address</Label><Textarea value={form.address} onChange={e => setForm({ ...form, address: e.target.value })} rows={2} className="mt-1" /></div>
-              <div><Label className="text-sm font-medium">Clinic Phone</Label><Input value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} placeholder="+91 ..." className="mt-1" /></div>
+              
+              {/* 👇 THREE PHONE FIELDS IN MODAL */}
+              <div className="space-y-3 p-3 bg-slate-50 rounded-lg border border-slate-200">
+                <p className="text-xs font-semibold text-slate-700">Contact Numbers</p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <Label className="text-xs flex items-center gap-1"><Phone className="h-3 w-3" /> Clinic Phone</Label>
+                    <Input value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} placeholder="+91..." className="mt-1" />
+                  </div>
+                  <div>
+                    <Label className="text-xs flex items-center gap-1"><MessageCircle className="h-3 w-3" /> WhatsApp</Label>
+                    <Input value={form.whatsapp_number} onChange={e => setForm({ ...form, whatsapp_number: e.target.value })} placeholder="+91..." className="mt-1" />
+                  </div>
+                  <div>
+                    <Label className="text-xs flex items-center gap-1"><User className="h-3 w-3" /> Owner Phone</Label>
+                    <Input value={form.owner_phone} onChange={e => setForm({ ...form, owner_phone: e.target.value })} placeholder="+91..." className="mt-1" />
+                  </div>
+                </div>
+              </div>
+
               <div className="pt-2 border-t border-slate-100">
                 <p className="text-xs font-bold text-purple-600 uppercase tracking-wide mb-3">Admin Account</p>
                 <div className="space-y-3">
