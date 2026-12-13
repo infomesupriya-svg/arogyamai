@@ -16,6 +16,7 @@ export default function CompounderDashboard() {
   const [loading, setLoading] = useState(true)
   const [clinicId, setClinicId] = useState<string | null>(null)
   const [compounderUserId, setCompounderUserId] = useState<string | null>(null)
+  const [myProfile, setMyProfile] = useState({ full_name: "", avatar_url: "" }) // 👇 own photo
   const [doctors, setDoctors] = useState<any[]>([])
   const [rosters, setRosters] = useState<any[]>([])
   const [dailyStatus, setDailyStatus] = useState<Record<string, string>>({})
@@ -35,19 +36,15 @@ export default function CompounderDashboard() {
 
   const getDoctorStatus = (doctorId: string) => {
     if (!nowTime) return { status: 'loading', label: 'Loading...', color: 'slate', dot: 'bg-slate-300' }
-
     const manual = dailyStatus[doctorId]
     if (manual === 'arrived') return { status: 'present', label: 'In Chamber (Present)', color: 'green', dot: 'bg-green-500' }
     if (manual === 'left') return { status: 'left', label: 'Left for Day', color: 'red', dot: 'bg-red-500' }
-
     const todayStr = `${nowTime.getFullYear()}-${String(nowTime.getMonth() + 1).padStart(2, "0")}-${String(nowTime.getDate()).padStart(2, "0")}`
     const todayRoster = rosters.find((r: any) => r.doctor_id === doctorId && r.date === todayStr)
     if (!todayRoster) return { status: 'off-duty', label: 'Off Duty Today', color: 'slate', dot: 'bg-slate-300' }
-
     const nowMins = nowTime.getHours() * 60 + nowTime.getMinutes()
     const [sh, sm] = todayRoster.start_time.split(':').map(Number)
     const startMins = sh * 60 + sm
-
     if (nowMins < startMins) return { status: 'expected', label: `Expected ${todayRoster.start_time.slice(0, 5)}`, color: 'amber', dot: 'bg-amber-400' }
     return { status: 'late', label: 'Late — Not Arrived', color: 'red', dot: 'bg-red-500' }
   }
@@ -58,7 +55,8 @@ export default function CompounderDashboard() {
     const allowed = assignedIds.length > 0 ? assignedIds : null;
     setAllowedDoctorIds(allowed);
 
-    let docsQuery = supabase.from("doctors").select("id, name, specialty, consultation_fee").eq("clinic_id", cId).eq("is_active", true);
+    // 👇 doctors now include profile_picture + user_id
+    let docsQuery = supabase.from("doctors").select("id, name, specialty, consultation_fee, profile_picture, user_id").eq("clinic_id", cId).eq("is_active", true);
     if (allowed) docsQuery = docsQuery.in("id", allowed);
     const docsRes = await docsQuery.order("name");
 
@@ -80,13 +78,18 @@ export default function CompounderDashboard() {
       supabase.from("doctor_daily_status").select("doctor_id, status").eq("clinic_id", cId).eq("date", todayStr)
     ])
 
+    // 👇 Merge doctor photo: doctors.profile_picture -> profiles.avatar_url -> null
     if (docsRes.data) {
-      setDoctors(docsRes.data)
-      // keep selection valid
-      setSelectedDoctorId(prev => {
-        if (prev && docsRes.data.some((d: any) => d.id === prev)) return prev
-        return docsRes.data[0]?.id || null
-      })
+      const raw = docsRes.data
+      const userIds = raw.map((d: any) => d.user_id).filter(Boolean)
+      let profileMap: Record<string, string> = {}
+      if (userIds.length > 0) {
+        const { data: profs } = await supabase.from("profiles").select("id, avatar_url").in("id", userIds)
+        ;(profs || []).forEach((p: any) => { profileMap[p.id] = p.avatar_url })
+      }
+      const merged = raw.map((d: any) => ({ ...d, avatar: d.profile_picture || profileMap[d.user_id] || null }))
+      setDoctors(merged)
+      setSelectedDoctorId(prev => (prev && merged.some((d: any) => d.id === prev)) ? prev : (merged[0]?.id || null))
     }
     if (rosRes.data) setRosters(rosRes.data)
 
@@ -110,11 +113,12 @@ export default function CompounderDashboard() {
     const setup = async () => {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user || cancelled) return
-      const { data: profile } = await supabase.from("profiles").select("clinic_id, role").eq("id", user.id).single()
+      const { data: profile } = await supabase.from("profiles").select("clinic_id, role, full_name, avatar_url").eq("id", user.id).single()
       if (!profile || profile.role !== "compounder") { router.replace("/login"); return }
 
       setClinicId(profile.clinic_id)
       setCompounderUserId(user.id)
+      setMyProfile({ full_name: profile.full_name || "", avatar_url: profile.avatar_url || "" }) // 👇 own photo
       setNowTime(new Date())
 
       const { data: clinic } = await supabase.from("clinics").select("is_transactional, require_booking_fee").eq("id", profile.clinic_id).single()
@@ -163,11 +167,9 @@ export default function CompounderDashboard() {
     const currentStatus = dailyStatus[doctorId]
     const todayStr = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-${String(new Date().getDate()).padStart(2, "0")}`
     const newStatus = currentStatus === 'arrived' ? 'left' : 'arrived'
-
     const { error } = await supabase.from("doctor_daily_status").upsert({
       clinic_id: clinicId, doctor_id: doctorId, date: todayStr, status: newStatus, updated_by: compounderUserId
     }, { onConflict: 'clinic_id,doctor_id,date' })
-
     if (error) toast.error("Failed to update status: " + error.message)
     else {
       const doctor = doctors.find((d: any) => d.id === doctorId)
@@ -281,7 +283,6 @@ export default function CompounderDashboard() {
     if (!nextCallIdByDoctor[a.doctor_id]) nextCallIdByDoctor[a.doctor_id] = a.id
   })
 
-  // per-doctor scoped lists
   const doctorWaiting = queue.filter((a: any) => a.doctor_id === selectedDoctorId)
   const doctorInChamber = inConsult.filter((a: any) => a.doctor_id === selectedDoctorId)
   const doctorCompleted = completedList.filter((a: any) => a.doctor_id === selectedDoctorId)
@@ -299,9 +300,19 @@ export default function CompounderDashboard() {
 
       <aside className={`fixed md:static inset-y-0 left-0 z-50 w-64 bg-slate-900 text-slate-100 flex flex-col transform transition-transform duration-200 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0`}>
         <div className="p-6 border-b border-slate-800 flex items-center justify-between">
-          <div>
-            <h1 className="font-bold text-lg">DrClinic</h1>
-            <p className="text-xs text-slate-400">Compounder Portal</p>
+          {/* 👇 Compounder's own profile image in sidebar */}
+          <div className="flex items-center gap-3 min-w-0">
+            {myProfile.avatar_url ? (
+              <img src={myProfile.avatar_url} alt="Compounder" className="h-10 w-10 rounded-lg object-cover border-2 border-purple-500 flex-shrink-0" />
+            ) : (
+              <div className="h-10 w-10 rounded-lg bg-purple-600 flex items-center justify-center text-white font-bold text-xl flex-shrink-0">
+                {(myProfile.full_name || "C").charAt(0).toUpperCase()}
+              </div>
+            )}
+            <div className="min-w-0">
+              <h1 className="font-bold text-lg truncate">{myProfile.full_name || "DrClinic"}</h1>
+              <p className="text-xs text-slate-400 truncate">Compounder Portal</p>
+            </div>
           </div>
           <button onClick={() => setSidebarOpen(false)} className="md:hidden text-slate-400 hover:text-white"><X className="h-5 w-5" /></button>
         </div>
@@ -340,27 +351,22 @@ export default function CompounderDashboard() {
                 <div><Label className="text-xs">Mobile Number * (10-digit)</Label><Input type="tel" inputMode="numeric" maxLength={10} value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value.replace(/\D/g, "") })} required placeholder="9876543210" /></div>
                 <div><Label className="text-xs">Alternative Number (Optional)</Label><Input type="tel" inputMode="numeric" maxLength={10} value={form.altPhone} onChange={e => setForm({ ...form, altPhone: e.target.value.replace(/\D/g, "") })} placeholder="9876543210" /></div>
                 <div>
-  <Label className="text-xs">Select Doctor *</Label>
-  <select value={form.doctorId} onChange={e => setForm({ ...form, doctorId: e.target.value })} required className="w-full border border-slate-200 rounded-md px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-purple-500">
-    <option value="" disabled>Choose a doctor</option>
-    {doctors.map((doc: any) => {
-      const st = getDoctorStatus(doc.id)
-      const busy = busyDoctorIds.has(doc.id)
-      // 👇 Map status to colored dot emoji
-      const dot = st.color === 'green' ? '🟢' : st.color === 'amber' ? '🟡' : st.color === 'red' ? '🔴' : '⚪'
-      const statusLabel = busy ? '🔒 In Consultation' : st.label
-      const feeLabel = clinicSettings.is_transactional && doc.consultation_fee ? ` • ₹${doc.consultation_fee}` : ''
-      return <option key={doc.id} value={doc.id}>{dot} {doc.name || "Doctor"} — {statusLabel}{feeLabel}</option>
-    })}
-  </select>
-  {/* 👇 Live legend below dropdown for quick reference */}
-  <div className="flex flex-wrap gap-2 mt-2 text-[10px] text-slate-500">
-    <span>🟢 Present</span>
-    <span>🟡 Expected</span>
-    <span>🔴 Late / Left</span>
-    <span>⚪ Off Duty</span>
-  </div>
-</div>
+                  <Label className="text-xs">Select Doctor *</Label>
+                  <select value={form.doctorId} onChange={e => setForm({ ...form, doctorId: e.target.value })} required className="w-full border border-slate-200 rounded-md px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-purple-500">
+                    <option value="" disabled>Choose a doctor</option>
+                    {doctors.map((doc: any) => {
+                      const st = getDoctorStatus(doc.id)
+                      const busy = busyDoctorIds.has(doc.id)
+                      const dot = st.color === 'green' ? '🟢' : st.color === 'amber' ? '🟡' : st.color === 'red' ? '🔴' : '⚪'
+                      const statusLabel = busy ? '🔒 In Consultation' : st.label
+                      const feeLabel = clinicSettings.is_transactional && doc.consultation_fee ? ` • ₹${doc.consultation_fee}` : ''
+                      return <option key={doc.id} value={doc.id}>{dot} {doc.name || "Doctor"} — {statusLabel}{feeLabel}</option>
+                    })}
+                  </select>
+                  <div className="flex flex-wrap gap-2 mt-2 text-[10px] text-slate-500">
+                    <span>🟢 Present</span><span>🟡 Expected</span><span>🔴 Late / Left</span><span>⚪ Off Duty</span>
+                  </div>
+                </div>
 
                 {clinicSettings.is_transactional && selectedFormDoctor && (
                   <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
@@ -389,24 +395,32 @@ export default function CompounderDashboard() {
 
           {/* Doctor board */}
           <div className="lg:col-span-2 space-y-5">
-            {/* Doctor tabs */}
             {doctors.length === 0 ? (
               <Card><CardContent className="py-10 text-center text-slate-500">No doctors assigned to you.</CardContent></Card>
             ) : (
               <>
+                {/* 👇 Doctor tabs with profile pictures */}
                 <div className="flex gap-2 overflow-x-auto pb-1">
                   {doctors.map((doc: any) => {
                     const st = getDoctorStatus(doc.id)
                     const active = selectedDoctorId === doc.id
                     const wCount = waitingCountFor(doc.id)
                     const cCount = chamberCountFor(doc.id)
+                    const initial = (doc.name || "D").charAt(0).toUpperCase()
                     return (
                       <button
                         key={doc.id}
                         onClick={() => setSelectedDoctorId(doc.id)}
-                        className={`flex-shrink-0 flex items-center gap-2 px-3.5 py-2 rounded-full border text-sm font-medium transition-all ${active ? "bg-purple-600 text-white border-purple-600 shadow-sm" : "bg-white text-slate-700 border-slate-200 hover:border-purple-300"}`}
+                        className={`flex-shrink-0 flex items-center gap-2 px-3 py-1.5 rounded-full border text-sm font-medium transition-all ${active ? "bg-purple-600 text-white border-purple-600 shadow-sm" : "bg-white text-slate-700 border-slate-200 hover:border-purple-300"}`}
                       >
-                        <span className={`h-2.5 w-2.5 rounded-full ${st.dot}`} />
+                        <span className="relative h-6 w-6 rounded-full overflow-hidden bg-slate-200 flex-shrink-0">
+                          {doc.avatar ? (
+                            <img src={doc.avatar} alt={doc.name} className="h-full w-full object-cover" />
+                          ) : (
+                            <span className="h-full w-full flex items-center justify-center text-[10px] font-bold text-white bg-slate-400">{initial}</span>
+                          )}
+                          <span className={`absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full ring-2 ${active ? "ring-purple-600" : "ring-white"} ${st.dot}`} />
+                        </span>
                         {doc.name || "Doctor"}
                         {wCount > 0 && <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${active ? "bg-white/25" : "bg-blue-100 text-blue-700"}`}>{wCount}</span>}
                         {cCount > 0 && <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${active ? "bg-white/25" : "bg-amber-100 text-amber-700"}`}>🩺{cCount}</span>}
@@ -415,12 +429,16 @@ export default function CompounderDashboard() {
                   })}
                 </div>
 
-                {/* Selected doctor header */}
+                {/* 👇 Selected doctor header with profile picture */}
                 {selectedDoctor && (
                   <Card className="border-slate-200">
                     <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="h-11 w-11 rounded-full bg-purple-100 flex items-center justify-center text-purple-700 flex-shrink-0"><Stethoscope className="h-5 w-5" /></div>
+                        {selectedDoctor.avatar ? (
+                          <img src={selectedDoctor.avatar} alt={selectedDoctor.name} className="h-12 w-12 rounded-full object-cover border-2 border-purple-100 flex-shrink-0" />
+                        ) : (
+                          <div className="h-12 w-12 rounded-full bg-purple-100 flex items-center justify-center text-purple-700 flex-shrink-0"><Stethoscope className="h-5 w-5" /></div>
+                        )}
                         <div className="min-w-0">
                           <p className="font-bold text-slate-900 truncate">{selectedDoctor.name || "Doctor"}</p>
                           <p className="text-xs text-slate-500 truncate">{selectedDoctor.specialty || "General"}{clinicSettings.is_transactional && selectedDoctor.consultation_fee ? ` • ₹${selectedDoctor.consultation_fee}` : ""}</p>
