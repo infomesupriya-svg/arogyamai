@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Calendar, Clock, ChevronLeft, ChevronRight, Stethoscope, Save, Loader2, X, Check } from "lucide-react"
+import { Calendar, Clock, ChevronLeft, ChevronRight, Stethoscope, Save, Loader2, X, Check, Copy } from "lucide-react"
 import { toast } from "sonner"
 
 interface RosterManagerProps {
@@ -24,12 +24,14 @@ export default function RosterManager({ clinicId }: RosterManagerProps) {
   const [saving, setSaving] = useState<string | null>(null)
   const [weekStart, setWeekStart] = useState<Date>(() => {
     const d = new Date()
-    d.setDate(d.getDate() - d.getDay()) // Go to Sunday
+    d.setDate(d.getDate() - d.getDay())
     d.setHours(0, 0, 0, 0)
     return d
   })
-  const [editingCell, setEditingCell] = useState<{ doctorId: string; date: string } | null>(null)
+  const [editingCell, setEditingCell] = useState<{ doctorId: string; date: string; dayIndex: number } | null>(null)
   const [editTime, setEditTime] = useState("")
+  const [copyToDays, setCopyToDays] = useState<Set<number>>(new Set())
+  const [showCopyOptions, setShowCopyOptions] = useState(false)
 
   useEffect(() => {
     loadData()
@@ -56,10 +58,21 @@ export default function RosterManager({ clinicId }: RosterManagerProps) {
     return rosters.find((r: any) => r.doctor_id === doctorId && r.date === date)
   }
 
-  const handleCellClick = (doctorId: string, date: string) => {
+  const handleCellClick = (doctorId: string, date: string, dayIndex: number) => {
     const existing = getRosterForCell(doctorId, date)
-    setEditingCell({ doctorId, date })
+    setEditingCell({ doctorId, date, dayIndex })
     setEditTime(existing?.start_time || "")
+    setCopyToDays(new Set())
+    setShowCopyOptions(false)
+  }
+
+  const toggleCopyDay = (dayIndex: number) => {
+    setCopyToDays(prev => {
+      const next = new Set(prev)
+      if (next.has(dayIndex)) next.delete(dayIndex)
+      else next.add(dayIndex)
+      return next
+    })
   }
 
   const handleSaveCell = async () => {
@@ -68,10 +81,10 @@ export default function RosterManager({ clinicId }: RosterManagerProps) {
       return
     }
 
-    const cellKey = `${editingCell.doctorId}-${editingCell.date}`
-    setSaving(cellKey)
+    setSaving(`${editingCell.doctorId}-${editingCell.date}`)
     const supabase = createClient()
 
+    // Save the main cell
     const { error } = await supabase.from("roster").upsert({
       clinic_id: clinicId,
       doctor_id: editingCell.doctorId,
@@ -79,11 +92,38 @@ export default function RosterManager({ clinicId }: RosterManagerProps) {
       start_time: editTime
     }, { onConflict: 'clinic_id,doctor_id,date' })
 
-    if (error) toast.error("Failed to save: " + error.message)
-    else toast.success("Shift saved")
+    if (error) {
+      toast.error("Failed to save: " + error.message)
+      setSaving(null)
+      return
+    }
 
+    // Copy to selected days if any
+    if (copyToDays.size > 0) {
+      const copies = []
+      for (const dayIdx of copyToDays) {
+        const targetDate = new Date(weekStart)
+        targetDate.setDate(targetDate.getDate() + dayIdx)
+        const dateStr = targetDate.toISOString().split("T")[0]
+        
+        copies.push(supabase.from("roster").upsert({
+          clinic_id: clinicId,
+          doctor_id: editingCell.doctorId,
+          date: dateStr,
+          start_time: editTime
+        }, { onConflict: 'clinic_id,doctor_id,date' }))
+      }
+      
+      const results = await Promise.all(copies)
+      const hasError = results.some(r => r.error)
+      if (hasError) toast.warning("Some copies failed to save")
+    }
+
+    toast.success("Shift saved" + (copyToDays.size > 0 ? ` + copied to ${copyToDays.size} day(s)` : ""))
     setSaving(null)
     setEditingCell(null)
+    setCopyToDays(new Set())
+    setShowCopyOptions(false)
     loadData()
   }
 
@@ -218,7 +258,7 @@ export default function RosterManager({ clinicId }: RosterManagerProps) {
                       return (
                         <td key={dateStr} className={`p-1 text-center ${today ? 'bg-purple-50/30' : ''}`}>
                           {isEditing ? (
-                            <div className="flex flex-col gap-1 p-1">
+                            <div className="flex flex-col gap-1 p-1 bg-white rounded-lg shadow-lg border border-slate-200">
                               <Input
                                 type="time"
                                 value={editTime}
@@ -226,33 +266,76 @@ export default function RosterManager({ clinicId }: RosterManagerProps) {
                                 className="h-7 text-xs"
                                 autoFocus
                               />
-                              <div className="flex gap-1 justify-center">
+                              
+                              {/* Copy to other days toggle */}
+                              <button
+                                type="button"
+                                onClick={() => setShowCopyOptions(!showCopyOptions)}
+                                className="flex items-center justify-center gap-1 text-[10px] text-blue-600 hover:text-blue-800 py-1"
+                              >
+                                <Copy className="h-3 w-3" />
+                                {showCopyOptions ? "Hide copy options" : "Copy to other days"}
+                              </button>
+
+                              {showCopyOptions && (
+                                <div className="border-t border-slate-100 pt-1">
+                                  <p className="text-[10px] text-slate-500 mb-1">Select days to copy:</p>
+                                  <div className="grid grid-cols-7 gap-0.5">
+                                    {DAYS.map((day, dayIdx) => (
+                                      <button
+                                        key={day}
+                                        type="button"
+                                        onClick={() => toggleCopyDay(dayIdx)}
+                                        disabled={dayIdx === editingCell.dayIndex}
+                                        className={`text-[9px] py-1 rounded ${
+                                          dayIdx === editingCell.dayIndex
+                                            ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                                            : copyToDays.has(dayIdx)
+                                            ? 'bg-blue-600 text-white'
+                                            : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
+                                        }`}
+                                      >
+                                        {DAY_SHORT[dayIdx]}
+                                      </button>
+                                    ))}
+                                  </div>
+                                  {copyToDays.size > 0 && (
+                                    <p className="text-[10px] text-blue-600 mt-1">
+                                      Will copy to {copyToDays.size} day(s)
+                                    </p>
+                                  )}
+                                </div>
+                              )}
+
+                              <div className="flex gap-1 justify-center pt-1">
                                 <button
                                   onClick={handleSaveCell}
                                   disabled={saving === cellKey}
-                                  className="h-6 w-6 rounded bg-green-600 text-white flex items-center justify-center hover:bg-green-700 disabled:opacity-50"
+                                  className="h-7 px-3 rounded bg-green-600 text-white flex items-center justify-center hover:bg-green-700 disabled:opacity-50 text-xs gap-1"
                                 >
                                   {saving === cellKey ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />}
+                                  Save
                                 </button>
                                 <button
-                                  onClick={() => setEditingCell(null)}
-                                  className="h-6 w-6 rounded bg-slate-300 text-white flex items-center justify-center hover:bg-slate-400"
+                                  onClick={() => { setEditingCell(null); setShowCopyOptions(false); setCopyToDays(new Set()) }}
+                                  className="h-7 px-3 rounded bg-slate-300 text-white flex items-center justify-center hover:bg-slate-400 text-xs gap-1"
                                 >
                                   <X className="h-3 w-3" />
+                                  Cancel
                                 </button>
                               </div>
                               {roster && (
                                 <button
                                   onClick={() => handleDeleteCell(roster.id)}
-                                  className="text-[10px] text-red-600 hover:underline"
+                                  className="text-[10px] text-red-600 hover:underline mt-1"
                                 >
-                                  Remove
+                                  Remove existing shift
                                 </button>
                               )}
                             </div>
                           ) : roster ? (
                             <button
-                              onClick={() => handleCellClick(doctor.id, dateStr)}
+                              onClick={() => handleCellClick(doctor.id, dateStr, idx)}
                               className={`w-full h-full min-h-[48px] rounded-md border-2 flex flex-col items-center justify-center transition-all hover:shadow-sm ${today ? 'border-purple-300 bg-purple-100' : 'border-green-200 bg-green-50 hover:bg-green-100'}`}
                             >
                               <Clock className={`h-3 w-3 ${today ? 'text-purple-600' : 'text-green-600'}`} />
@@ -262,7 +345,7 @@ export default function RosterManager({ clinicId }: RosterManagerProps) {
                             </button>
                           ) : (
                             <button
-                              onClick={() => handleCellClick(doctor.id, dateStr)}
+                              onClick={() => handleCellClick(doctor.id, dateStr, idx)}
                               className={`w-full h-full min-h-[48px] rounded-md border-2 border-dashed flex items-center justify-center transition-all ${today ? 'border-purple-300 hover:bg-purple-50' : 'border-slate-200 hover:bg-slate-100 hover:border-slate-300'}`}
                             >
                               <span className="text-slate-300 text-lg">+</span>
