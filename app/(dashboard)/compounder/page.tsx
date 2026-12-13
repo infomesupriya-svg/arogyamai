@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { LogOut, UserPlus, Users, Phone, XCircle, Clock, Stethoscope, Menu, X, IndianRupee, Globe, Lock, Hourglass, CheckCircle2, DoorOpen, Loader2, AlertTriangle } from "lucide-react"
+import { LogOut, UserPlus, Users, Phone, XCircle, Clock, Stethoscope, Menu, X, IndianRupee, Globe, Lock, Hourglass, CheckCircle2, DoorOpen, Loader2, AlertTriangle, Ban } from "lucide-react"
 import { toast } from "sonner"
 
 export default function CompounderDashboard() {
@@ -25,12 +25,13 @@ export default function CompounderDashboard() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [clinicSettings, setClinicSettings] = useState({ is_transactional: true, require_booking_fee: true })
   const [togglingDoctorId, setTogglingDoctorId] = useState<string | null>(null)
+  // 👇 null = access to ALL doctors; array = only these doctors (used to filter queue too)
+  const [allowedDoctorIds, setAllowedDoctorIds] = useState<string[] | null>(null)
 
   const [form, setForm] = useState({
     patientName: "", phone: "", altPhone: "", doctorId: "", payBooking: false, payConsult: false
   })
 
-  // 👇 PRESENCE is manual-only. Schedule only tells us the EXPECTED time.
   const getDoctorStatus = (doctorId: string) => {
     if (!nowTime) return { status: 'loading', label: 'Loading...', color: 'slate', icon: '⚪' }
 
@@ -51,18 +52,27 @@ export default function CompounderDashboard() {
   }
 
   const loadAll = async (supabase: any, cId: string, userId: string) => {
+    // 1. Resolve which doctors this compounder is allowed to see
     const { data: assignments } = await supabase.from("compounder_assignments").select("doctor_id").eq("compounder_id", userId);
     const assignedIds = assignments?.map((a: any) => a.doctor_id) || [];
+    const allowed = assignedIds.length > 0 ? assignedIds : null;
+    setAllowedDoctorIds(allowed);
 
+    // 2. Doctors query (filtered by assignment)
     let docsQuery = supabase.from("doctors").select("id, name, specialty, consultation_fee").eq("clinic_id", cId).eq("is_active", true);
-    if (assignedIds.length > 0) docsQuery = docsQuery.in("id", assignedIds);
+    if (allowed) docsQuery = docsQuery.in("id", allowed);
     const docsRes = await docsQuery.order("name");
 
     const todayStr = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-${String(new Date().getDate()).padStart(2, "0")}`
 
+    // 👇 3. Appointments query — ALSO filtered by assignment so compounder only sees their doctors' patients
+    let apptsQuery = supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).in("status", ["waiting", "booked", "in_consultation"]);
+    if (allowed) apptsQuery = apptsQuery.in("doctor_id", allowed);
+    apptsQuery = apptsQuery.order("created_at", { ascending: true });
+
     const [rosRes, apptsRes, statusRes] = await Promise.all([
       supabase.from("roster").select("doctor_id, date, start_time").eq("clinic_id", cId),
-      supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).in("status", ["waiting", "booked", "in_consultation"]).order("created_at", { ascending: true }),
+      apptsQuery,
       supabase.from("doctor_daily_status").select("doctor_id, status").eq("clinic_id", cId).eq("date", todayStr)
     ])
 
@@ -85,7 +95,7 @@ export default function CompounderDashboard() {
   useEffect(() => {
     const supabase = createClient()
     let cancelled = false
-    let chAppts: any = null, chRoster: any = null, chClinic: any = null, chStatus: any = null, clockInterval: any = null
+    let chAppts: any = null, chRoster: any = null, chClinic: any = null, chStatus: any = null, chAssignments: any = null, clockInterval: any = null
 
     const setup = async () => {
       const { data: { user } } = await supabase.auth.getUser()
@@ -117,6 +127,11 @@ export default function CompounderDashboard() {
           setClinicSettings({ is_transactional: payload.new.is_transactional !== false, require_booking_fee: payload.new.require_booking_fee !== false })
         })
         .subscribe()
+      // 👇 Re-filter queue instantly when admin changes this compounder's assignments
+      chAssignments = supabase.channel(`assignments-live-comp-${user.id}`)
+        .on("postgres_changes", { event: "*", schema: "public", table: "compounder_assignments", filter: `compounder_id=eq.${user.id}` }, () => loadAll(supabase, profile.clinic_id, user.id))
+        .subscribe()
+
       clockInterval = setInterval(() => setNowTime(new Date()), 30000)
       setLoading(false)
     }
@@ -127,6 +142,7 @@ export default function CompounderDashboard() {
       if (chRoster) supabase.removeChannel(chRoster)
       if (chClinic) supabase.removeChannel(chClinic)
       if (chStatus) supabase.removeChannel(chStatus)
+      if (chAssignments) supabase.removeChannel(chAssignments)
       if (clockInterval) clearInterval(clockInterval)
     }
   }, [])
@@ -204,12 +220,25 @@ export default function CompounderDashboard() {
 
   const callPatient = async (appt: any) => {
     const supabase = createClient()
+    const todayStr = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-${String(new Date().getDate()).padStart(2, "0")}`
+
+    // 👇 Server-side guard 1: doctor must be physically present
+    const { data: statusRow } = await supabase.from("doctor_daily_status")
+      .select("status").eq("doctor_id", appt.doctor_id).eq("date", todayStr).single()
+    if (statusRow?.status !== 'arrived') {
+      toast.error("🚫 Doctor is not in chamber. Mark them 'Arrived' first.")
+      loadAll(supabase, clinicId!, compounderUserId!)
+      return
+    }
+
+    // 👇 Server-side guard 2: doctor must not already be consulting
     const { data: busy } = await supabase.from("appointments").select("id").eq("doctor_id", appt.doctor_id).eq("status", "in_consultation").limit(1)
     if (busy && busy.length > 0) {
       toast.error("🔒 This doctor is still in consultation. Please wait.")
-      if (clinicId && compounderUserId) loadAll(supabase, clinicId, compounderUserId)
+      loadAll(supabase, clinicId!, compounderUserId!)
       return
     }
+
     const { error } = await supabase.from("appointments").update({ status: "in_consultation" }).eq("id", appt.id)
     if (error) toast.error("Update failed")
     else toast.success(`📢 ${appt.patient_name} called to chamber`)
@@ -344,7 +373,7 @@ export default function CompounderDashboard() {
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2"><Stethoscope className="h-5 w-5 text-purple-600" /> Doctor Attendance & Chamber</CardTitle>
-                <p className="text-xs text-slate-500">Green = doctor physically present. Until you click "Mark Arrived", a doctor past their scheduled time shows as <strong className="text-red-600">Late — Not Arrived</strong>.</p>
+                <p className="text-xs text-slate-500">Green = doctor physically present. Until you click "Mark Arrived", a doctor past their scheduled time shows as <strong className="text-red-600">Late — Not Arrived</strong>, and their patients cannot be called.</p>
               </CardHeader>
               <CardContent>
                 {doctors.length === 0 ? <p className="text-center text-slate-500 py-6">No doctors assigned or available.</p> : (
@@ -464,6 +493,8 @@ export default function CompounderDashboard() {
                       const step = getPaymentStep(appt)
                       const doctorBusy = busyDoctorIds.has(appt.doctor_id)
                       const isNext = nextCallIdByDoctor[appt.doctor_id] === appt.id
+                      // 👇 PRESENCE gate: doctor must be marked arrived
+                      const doctorPresent = dailyStatus[appt.doctor_id] === 'arrived'
                       return (
                         <div key={appt.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-white border border-slate-200 rounded-lg hover:shadow-sm transition-shadow">
                           <div className="flex items-center gap-4 min-w-0">
@@ -507,7 +538,11 @@ export default function CompounderDashboard() {
                               </Button>
                             )}
                             {step === "call" && (
-                              doctorBusy ? (
+                              !doctorPresent ? (
+                                <Badge className="bg-red-50 text-red-600 border border-red-200 flex items-center gap-1">
+                                  <Ban className="h-3 w-3" /> Doctor not in chamber
+                                </Badge>
+                              ) : doctorBusy ? (
                                 <Badge className="bg-slate-100 text-slate-600 border border-slate-300 flex items-center gap-1">
                                   <Lock className="h-3 w-3" /> Doctor Busy — Waiting
                                 </Badge>
