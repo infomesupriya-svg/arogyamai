@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { LogOut, UserPlus, Users, Phone, XCircle, Clock, Stethoscope, Menu, X, IndianRupee, Globe, Lock, Hourglass, CheckCircle2, DoorOpen, Loader2, AlertTriangle, Ban } from "lucide-react"
+import { LogOut, UserPlus, Users, Phone, XCircle, Clock, Stethoscope, Menu, X, IndianRupee, Globe, Lock, Hourglass, CheckCircle2, DoorOpen, Loader2, AlertTriangle, Ban, CalendarCheck } from "lucide-react"
 import { toast } from "sonner"
 
 export default function CompounderDashboard() {
@@ -21,75 +21,85 @@ export default function CompounderDashboard() {
   const [dailyStatus, setDailyStatus] = useState<Record<string, string>>({})
   const [queue, setQueue] = useState<any[]>([])
   const [inConsult, setInConsult] = useState<any[]>([])
+  const [completedList, setCompletedList] = useState<any[]>([])
   const [nowTime, setNowTime] = useState<Date | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [clinicSettings, setClinicSettings] = useState({ is_transactional: true, require_booking_fee: true })
   const [togglingDoctorId, setTogglingDoctorId] = useState<string | null>(null)
-  // 👇 null = access to ALL doctors; array = only these doctors (used to filter queue too)
   const [allowedDoctorIds, setAllowedDoctorIds] = useState<string[] | null>(null)
+  const [selectedDoctorId, setSelectedDoctorId] = useState<string | null>(null)
 
   const [form, setForm] = useState({
     patientName: "", phone: "", altPhone: "", doctorId: "", payBooking: false, payConsult: false
   })
 
   const getDoctorStatus = (doctorId: string) => {
-    if (!nowTime) return { status: 'loading', label: 'Loading...', color: 'slate', icon: '⚪' }
+    if (!nowTime) return { status: 'loading', label: 'Loading...', color: 'slate', dot: 'bg-slate-300' }
 
     const manual = dailyStatus[doctorId]
-    if (manual === 'arrived') return { status: 'present', label: 'In Chamber (Present)', color: 'green', icon: '🟢' }
-    if (manual === 'left') return { status: 'left', label: 'Left for Day', color: 'red', icon: '🔴' }
+    if (manual === 'arrived') return { status: 'present', label: 'In Chamber (Present)', color: 'green', dot: 'bg-green-500' }
+    if (manual === 'left') return { status: 'left', label: 'Left for Day', color: 'red', dot: 'bg-red-500' }
 
     const todayStr = `${nowTime.getFullYear()}-${String(nowTime.getMonth() + 1).padStart(2, "0")}-${String(nowTime.getDate()).padStart(2, "0")}`
     const todayRoster = rosters.find((r: any) => r.doctor_id === doctorId && r.date === todayStr)
-    if (!todayRoster) return { status: 'off-duty', label: 'Off Duty Today', color: 'slate', icon: '⚪' }
+    if (!todayRoster) return { status: 'off-duty', label: 'Off Duty Today', color: 'slate', dot: 'bg-slate-300' }
 
     const nowMins = nowTime.getHours() * 60 + nowTime.getMinutes()
     const [sh, sm] = todayRoster.start_time.split(':').map(Number)
     const startMins = sh * 60 + sm
 
-    if (nowMins < startMins) return { status: 'expected', label: `Expected ${todayRoster.start_time.slice(0, 5)}`, color: 'amber', icon: '🟡' }
-    return { status: 'late', label: 'Late — Not Arrived', color: 'red', icon: '🔴' }
+    if (nowMins < startMins) return { status: 'expected', label: `Expected ${todayRoster.start_time.slice(0, 5)}`, color: 'amber', dot: 'bg-amber-400' }
+    return { status: 'late', label: 'Late — Not Arrived', color: 'red', dot: 'bg-red-500' }
   }
 
   const loadAll = async (supabase: any, cId: string, userId: string) => {
-    // 1. Resolve which doctors this compounder is allowed to see
     const { data: assignments } = await supabase.from("compounder_assignments").select("doctor_id").eq("compounder_id", userId);
     const assignedIds = assignments?.map((a: any) => a.doctor_id) || [];
     const allowed = assignedIds.length > 0 ? assignedIds : null;
     setAllowedDoctorIds(allowed);
 
-    // 2. Doctors query (filtered by assignment)
     let docsQuery = supabase.from("doctors").select("id, name, specialty, consultation_fee").eq("clinic_id", cId).eq("is_active", true);
     if (allowed) docsQuery = docsQuery.in("id", allowed);
     const docsRes = await docsQuery.order("name");
 
-    const todayStr = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-${String(new Date().getDate()).padStart(2, "0")}`
+    const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0)
+    const todayStr = `${todayStart.getFullYear()}-${String(todayStart.getMonth() + 1).padStart(2, "0")}-${String(todayStart.getDate()).padStart(2, "0")}`
 
-    // 👇 3. Appointments query — ALSO filtered by assignment so compounder only sees their doctors' patients
     let apptsQuery = supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).in("status", ["waiting", "booked", "in_consultation"]);
     if (allowed) apptsQuery = apptsQuery.in("doctor_id", allowed);
     apptsQuery = apptsQuery.order("created_at", { ascending: true });
 
-    const [rosRes, apptsRes, statusRes] = await Promise.all([
+    let doneQuery = supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).eq("status", "completed").gte("created_at", todayStart.toISOString());
+    if (allowed) doneQuery = doneQuery.in("doctor_id", allowed);
+    doneQuery = doneQuery.order("created_at", { ascending: false }).limit(60);
+
+    const [rosRes, apptsRes, doneRes, statusRes] = await Promise.all([
       supabase.from("roster").select("doctor_id, date, start_time").eq("clinic_id", cId),
       apptsQuery,
+      doneQuery,
       supabase.from("doctor_daily_status").select("doctor_id, status").eq("clinic_id", cId).eq("date", todayStr)
     ])
 
-    if (docsRes.data) setDoctors(docsRes.data)
+    if (docsRes.data) {
+      setDoctors(docsRes.data)
+      // keep selection valid
+      setSelectedDoctorId(prev => {
+        if (prev && docsRes.data.some((d: any) => d.id === prev)) return prev
+        return docsRes.data[0]?.id || null
+      })
+    }
     if (rosRes.data) setRosters(rosRes.data)
 
     if (statusRes.data) {
       const map: Record<string, string> = {}
       statusRes.data.forEach((s: any) => { map[s.doctor_id] = s.status })
       setDailyStatus(map)
-    } else {
-      setDailyStatus({})
-    }
+    } else setDailyStatus({})
 
     const all = apptsRes.data || []
     setQueue(all.filter((a: any) => a.status === "waiting" || a.status === "booked"))
     setInConsult(all.filter((a: any) => a.status === "in_consultation"))
+    setCompletedList(doneRes.data || [])
   }
 
   useEffect(() => {
@@ -127,7 +137,6 @@ export default function CompounderDashboard() {
           setClinicSettings({ is_transactional: payload.new.is_transactional !== false, require_booking_fee: payload.new.require_booking_fee !== false })
         })
         .subscribe()
-      // 👇 Re-filter queue instantly when admin changes this compounder's assignments
       chAssignments = supabase.channel(`assignments-live-comp-${user.id}`)
         .on("postgres_changes", { event: "*", schema: "public", table: "compounder_assignments", filter: `compounder_id=eq.${user.id}` }, () => loadAll(supabase, profile.clinic_id, user.id))
         .subscribe()
@@ -153,17 +162,10 @@ export default function CompounderDashboard() {
     const supabase = createClient()
     const currentStatus = dailyStatus[doctorId]
     const todayStr = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-${String(new Date().getDate()).padStart(2, "0")}`
-
-    let newStatus: string
-    if (currentStatus === 'arrived') newStatus = 'left'
-    else newStatus = 'arrived'
+    const newStatus = currentStatus === 'arrived' ? 'left' : 'arrived'
 
     const { error } = await supabase.from("doctor_daily_status").upsert({
-      clinic_id: clinicId,
-      doctor_id: doctorId,
-      date: todayStr,
-      status: newStatus,
-      updated_by: compounderUserId
+      clinic_id: clinicId, doctor_id: doctorId, date: todayStr, status: newStatus, updated_by: compounderUserId
     }, { onConflict: 'clinic_id,doctor_id,date' })
 
     if (error) toast.error("Failed to update status: " + error.message)
@@ -188,7 +190,8 @@ export default function CompounderDashboard() {
     const { error } = await supabase.from("appointments").insert({
       clinic_id: clinicId, doctor_id: form.doctorId, patient_name: form.patientName,
       patient_phone: form.phone, patient_alt_phone: form.altPhone || null,
-      token_number: queue.length + 1, status: "waiting", appointment_time: new Date().toISOString(),
+      token_number: queue.filter((q: any) => q.doctor_id === form.doctorId).length + 1,
+      status: "waiting", appointment_time: new Date().toISOString(),
       booking_fee_paid: bookingApplicable ? form.payBooking : true,
       consultation_fee_paid: form.payConsult,
       booking_fee_amount: bookingApplicable ? 100 : 0,
@@ -198,7 +201,8 @@ export default function CompounderDashboard() {
     if (error) toast.error("Failed to add patient: " + error.message)
     else {
       const collected = (bookingApplicable && form.payBooking ? 100 : 0) + (form.payConsult ? (doc?.consultation_fee || 0) : 0)
-      toast.success(`✅ ${form.patientName} added (Token #${queue.length + 1})${collected > 0 ? ` • ₹${collected} collected` : ""}`)
+      toast.success(`✅ ${form.patientName} added to ${doc?.name || 'queue'}${collected > 0 ? ` • ₹${collected} collected` : ""}`)
+      setSelectedDoctorId(form.doctorId)
       setForm({ patientName: "", phone: "", altPhone: "", doctorId: "", payBooking: false, payConsult: false })
       loadAll(supabase, clinicId, compounderUserId)
     }
@@ -221,34 +225,35 @@ export default function CompounderDashboard() {
   const callPatient = async (appt: any) => {
     const supabase = createClient()
     const todayStr = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-${String(new Date().getDate()).padStart(2, "0")}`
-
-    // 👇 Server-side guard 1: doctor must be physically present
-    const { data: statusRow } = await supabase.from("doctor_daily_status")
-      .select("status").eq("doctor_id", appt.doctor_id).eq("date", todayStr).single()
+    const { data: statusRow } = await supabase.from("doctor_daily_status").select("status").eq("doctor_id", appt.doctor_id).eq("date", todayStr).single()
     if (statusRow?.status !== 'arrived') {
       toast.error("🚫 Doctor is not in chamber. Mark them 'Arrived' first.")
       loadAll(supabase, clinicId!, compounderUserId!)
       return
     }
-
-    // 👇 Server-side guard 2: doctor must not already be consulting
     const { data: busy } = await supabase.from("appointments").select("id").eq("doctor_id", appt.doctor_id).eq("status", "in_consultation").limit(1)
     if (busy && busy.length > 0) {
       toast.error("🔒 This doctor is still in consultation. Please wait.")
       loadAll(supabase, clinicId!, compounderUserId!)
       return
     }
-
     const { error } = await supabase.from("appointments").update({ status: "in_consultation" }).eq("id", appt.id)
     if (error) toast.error("Update failed")
     else toast.success(`📢 ${appt.patient_name} called to chamber`)
   }
 
-  const updateStatus = async (apptId: string, newStatus: string) => {
+  const markDone = async (appt: any) => {
     const supabase = createClient()
-    const { error } = await supabase.from("appointments").update({ status: newStatus }).eq("id", apptId)
+    const { error } = await supabase.from("appointments").update({ status: "completed" }).eq("id", appt.id)
     if (error) toast.error("Update failed")
-    else { setQueue(prev => prev.filter(a => a.id !== apptId)); toast.success(`Patient marked as ${newStatus}`) }
+    else toast.success(`✅ ${appt.patient_name} marked completed`)
+  }
+
+  const cancelPatient = async (apptId: string) => {
+    const supabase = createClient()
+    const { error } = await supabase.from("appointments").update({ status: "cancelled" }).eq("id", apptId)
+    if (error) toast.error("Update failed")
+    else toast.success("Patient cancelled")
   }
 
   const handleLogout = async () => {
@@ -257,9 +262,10 @@ export default function CompounderDashboard() {
     router.push("/login")
   }
 
-  const selectedDoctor = doctors.find((d: any) => d.id === form.doctorId)
   const bookingApplicable = clinicSettings.is_transactional && clinicSettings.require_booking_fee
-  const collectedNow = (bookingApplicable && form.payBooking ? 100 : 0) + (form.payConsult ? (selectedDoctor?.consultation_fee || 0) : 0)
+  const selectedDoctor = doctors.find((d: any) => d.id === selectedDoctorId)
+  const selectedFormDoctor = doctors.find((d: any) => d.id === form.doctorId)
+  const collectedNow = (bookingApplicable && form.payBooking ? 100 : 0) + (form.payConsult ? (selectedFormDoctor?.consultation_fee || 0) : 0)
 
   const getPaymentStep = (appt: any) => {
     if (!clinicSettings.is_transactional) return "call"
@@ -274,6 +280,16 @@ export default function CompounderDashboard() {
     if (getPaymentStep(a) !== "call") return
     if (!nextCallIdByDoctor[a.doctor_id]) nextCallIdByDoctor[a.doctor_id] = a.id
   })
+
+  // per-doctor scoped lists
+  const doctorWaiting = queue.filter((a: any) => a.doctor_id === selectedDoctorId)
+  const doctorInChamber = inConsult.filter((a: any) => a.doctor_id === selectedDoctorId)
+  const doctorCompleted = completedList.filter((a: any) => a.doctor_id === selectedDoctorId)
+  const selectedPresent = selectedDoctorId ? dailyStatus[selectedDoctorId] === 'arrived' : false
+  const selectedBusy = selectedDoctorId ? busyDoctorIds.has(selectedDoctorId) : false
+
+  const waitingCountFor = (doctorId: string) => queue.filter((a: any) => a.doctor_id === doctorId).length
+  const chamberCountFor = (doctorId: string) => inConsult.filter((a: any) => a.doctor_id === doctorId).length
 
   if (loading) return <div className="flex h-screen items-center justify-center">Loading...</div>
 
@@ -305,10 +321,15 @@ export default function CompounderDashboard() {
             <button onClick={() => setSidebarOpen(true)} className="md:hidden text-slate-700 hover:text-purple-600"><Menu className="h-6 w-6" /></button>
             <h2 className="text-lg md:text-xl font-bold text-slate-900">Patient Queue</h2>
           </div>
-          <Badge variant="secondary" className="text-sm px-3 py-1">{queue.length} Waiting</Badge>
+          <div className="flex items-center gap-2">
+            <Badge className="bg-blue-100 text-blue-700">{queue.length} Waiting</Badge>
+            <Badge className="bg-amber-100 text-amber-700">{inConsult.length} In Chamber</Badge>
+            <Badge className="bg-green-100 text-green-700">{completedList.length} Done</Badge>
+          </div>
         </header>
 
         <div className="p-4 md:p-8 max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-6 md:gap-8">
+          {/* Add Patient */}
           <Card className="lg:col-span-1 h-fit">
             <CardHeader>
               <CardTitle className="flex items-center gap-2"><UserPlus className="h-5 w-5 text-purple-600" /> Add Patient</CardTitle>
@@ -325,42 +346,28 @@ export default function CompounderDashboard() {
                     {doctors.map((doc: any) => {
                       const st = getDoctorStatus(doc.id)
                       const busy = busyDoctorIds.has(doc.id)
-                      const docName = doc.name || "Doctor"
-                      return <option key={doc.id} value={doc.id}>{docName} — {busy ? "🔴 In Consultation" : st.label} {busy ? "" : st.icon}{clinicSettings.is_transactional && doc.consultation_fee ? ` (₹${doc.consultation_fee})` : ""}</option>
+                      return <option key={doc.id} value={doc.id}>{doc.name || "Doctor"} — {busy ? "🔴 In Consultation" : st.label}{clinicSettings.is_transactional && doc.consultation_fee ? ` (₹${doc.consultation_fee})` : ""}</option>
                     })}
                   </select>
                 </div>
 
-                {clinicSettings.is_transactional && selectedDoctor && (
+                {clinicSettings.is_transactional && selectedFormDoctor && (
                   <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
-                    <p className="text-xs font-semibold text-slate-700 flex items-center gap-1">
-                      <IndianRupee className="h-3 w-3 text-purple-600" /> Counter Payment (collected now)
-                    </p>
+                    <p className="text-xs font-semibold text-slate-700 flex items-center gap-1"><IndianRupee className="h-3 w-3 text-purple-600" /> Counter Payment (collected now)</p>
                     {bookingApplicable && (
                       <label className="flex items-center justify-between p-2.5 bg-white rounded-md border border-slate-200 cursor-pointer">
                         <span className="text-xs font-medium text-slate-700">Booking Fee</span>
-                        <span className="flex items-center gap-2">
-                          <span className="text-xs font-bold text-slate-900">₹100</span>
-                          <input type="checkbox" checked={form.payBooking} onChange={e => setForm({ ...form, payBooking: e.target.checked })} className="h-4 w-4 accent-purple-600" />
-                        </span>
+                        <span className="flex items-center gap-2"><span className="text-xs font-bold text-slate-900">₹100</span><input type="checkbox" checked={form.payBooking} onChange={e => setForm({ ...form, payBooking: e.target.checked })} className="h-4 w-4 accent-purple-600" /></span>
                       </label>
                     )}
                     <label className="flex items-center justify-between p-2.5 bg-white rounded-md border border-slate-200 cursor-pointer">
                       <span className="text-xs font-medium text-slate-700">Consultation Fee</span>
-                      <span className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-slate-900">₹{selectedDoctor.consultation_fee || 0}</span>
-                        <input type="checkbox" checked={form.payConsult} onChange={e => setForm({ ...form, payConsult: e.target.checked })} className="h-4 w-4 accent-purple-600" />
-                      </span>
+                      <span className="flex items-center gap-2"><span className="text-xs font-bold text-slate-900">₹{selectedFormDoctor.consultation_fee || 0}</span><input type="checkbox" checked={form.payConsult} onChange={e => setForm({ ...form, payConsult: e.target.checked })} className="h-4 w-4 accent-purple-600" /></span>
                     </label>
                     <div className="flex items-center justify-between pt-1 border-t border-slate-200">
                       <span className="text-xs font-semibold text-slate-600">Collected now</span>
                       <span className="text-sm font-bold text-purple-700">₹{collectedNow}</span>
                     </div>
-                    {collectedNow === 0 && (
-                      <p className="text-[10px] text-amber-600">
-                        {bookingApplicable ? "Uncollected fees will appear as payment steps in the queue." : "Consultation fee will appear as a payment step in the queue."}
-                      </p>
-                    )}
                   </div>
                 )}
 
@@ -369,204 +376,159 @@ export default function CompounderDashboard() {
             </CardContent>
           </Card>
 
-          <div className="lg:col-span-2 space-y-6 md:space-y-8">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2"><Stethoscope className="h-5 w-5 text-purple-600" /> Doctor Attendance & Chamber</CardTitle>
-                <p className="text-xs text-slate-500">Green = doctor physically present. Until you click "Mark Arrived", a doctor past their scheduled time shows as <strong className="text-red-600">Late — Not Arrived</strong>, and their patients cannot be called.</p>
-              </CardHeader>
-              <CardContent>
-                {doctors.length === 0 ? <p className="text-center text-slate-500 py-6">No doctors assigned or available.</p> : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {doctors.map((doc: any) => {
-                      const st = getDoctorStatus(doc.id)
-                      const busy = busyDoctorIds.has(doc.id)
-                      const manualStatus = dailyStatus[doc.id]
-                      const isToggling = togglingDoctorId === doc.id
-                      const isPresent = manualStatus === 'arrived'
+          {/* Doctor board */}
+          <div className="lg:col-span-2 space-y-5">
+            {/* Doctor tabs */}
+            {doctors.length === 0 ? (
+              <Card><CardContent className="py-10 text-center text-slate-500">No doctors assigned to you.</CardContent></Card>
+            ) : (
+              <>
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {doctors.map((doc: any) => {
+                    const st = getDoctorStatus(doc.id)
+                    const active = selectedDoctorId === doc.id
+                    const wCount = waitingCountFor(doc.id)
+                    const cCount = chamberCountFor(doc.id)
+                    return (
+                      <button
+                        key={doc.id}
+                        onClick={() => setSelectedDoctorId(doc.id)}
+                        className={`flex-shrink-0 flex items-center gap-2 px-3.5 py-2 rounded-full border text-sm font-medium transition-all ${active ? "bg-purple-600 text-white border-purple-600 shadow-sm" : "bg-white text-slate-700 border-slate-200 hover:border-purple-300"}`}
+                      >
+                        <span className={`h-2.5 w-2.5 rounded-full ${st.dot}`} />
+                        {doc.name || "Doctor"}
+                        {wCount > 0 && <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${active ? "bg-white/25" : "bg-blue-100 text-blue-700"}`}>{wCount}</span>}
+                        {cCount > 0 && <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${active ? "bg-white/25" : "bg-amber-100 text-amber-700"}`}>🩺{cCount}</span>}
+                      </button>
+                    )
+                  })}
+                </div>
 
-                      const cardBg = busy ? 'bg-amber-50 border-amber-300'
-                        : st.status === 'present' ? 'bg-green-50 border-green-200'
-                        : st.status === 'late' ? 'bg-red-50 border-red-200'
-                        : st.status === 'left' ? 'bg-slate-100 border-slate-300'
-                        : st.status === 'expected' ? 'bg-amber-50 border-amber-200'
-                        : 'bg-slate-50 border-slate-200'
-
-                      const labelColor = busy ? 'text-amber-700'
-                        : st.color === 'green' ? 'text-green-700'
-                        : st.color === 'amber' ? 'text-amber-700'
-                        : st.color === 'red' ? 'text-red-700'
-                        : 'text-slate-500'
-
-                      return (
-                        <div key={doc.id} className={`p-4 rounded-lg border ${cardBg}`}>
-                          <div className="flex items-start justify-between mb-2">
-                            <div className="min-w-0 flex-1">
-                              <p className="font-bold text-slate-900 truncate">{doc.name || "Doctor"}</p>
-                              <p className="text-xs text-slate-500 truncate">{doc.specialty || 'General'}</p>
-                            </div>
-                            <span className="text-xl ml-2">{busy ? '🔒' : st.icon}</span>
-                          </div>
-
-                          <div className="flex items-center justify-between gap-2 mb-2">
-                            <span className={`text-xs font-semibold ${labelColor}`}>
-                              {busy ? 'In Consultation' : st.label}
-                            </span>
-                            {clinicSettings.is_transactional && <span className="text-xs font-semibold text-slate-500">₹{doc.consultation_fee || 0}</span>}
-                          </div>
-
-                          {st.status === 'late' && !busy && (
-                            <div className="flex items-center gap-1 text-[10px] text-red-600 mb-2">
-                              <AlertTriangle className="h-3 w-3" /> Doctor hasn't arrived yet
-                            </div>
-                          )}
-
-                          <div className="pt-2 border-t border-slate-200/60 flex gap-1.5 items-center">
-                            {!isPresent ? (
-                              <Button
-                                size="sm"
-                                onClick={() => toggleDoctorAttendance(doc.id)}
-                                disabled={isToggling}
-                                className="flex-1 h-7 text-xs bg-green-600 hover:bg-green-700 text-white"
-                              >
-                                {isToggling ? <Loader2 className="h-3 w-3 animate-spin" /> : <><CheckCircle2 className="h-3 w-3 mr-1" /> Mark Arrived</>}
-                              </Button>
-                            ) : (
-                              <Button
-                                size="sm"
-                                onClick={() => toggleDoctorAttendance(doc.id)}
-                                disabled={isToggling}
-                                className="flex-1 h-7 text-xs bg-red-600 hover:bg-red-700 text-white"
-                              >
-                                {isToggling ? <Loader2 className="h-3 w-3 animate-spin" /> : <><DoorOpen className="h-3 w-3 mr-1" /> Mark Left</>}
-                              </Button>
-                            )}
-                            {manualStatus && (
-                              <Badge className={`${manualStatus === 'arrived' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'} text-[10px]`}>
-                                {manualStatus === 'arrived' ? '✅ Present' : '🚪 Left'}
-                              </Badge>
-                            )}
-                          </div>
+                {/* Selected doctor header */}
+                {selectedDoctor && (
+                  <Card className="border-slate-200">
+                    <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="h-11 w-11 rounded-full bg-purple-100 flex items-center justify-center text-purple-700 flex-shrink-0"><Stethoscope className="h-5 w-5" /></div>
+                        <div className="min-w-0">
+                          <p className="font-bold text-slate-900 truncate">{selectedDoctor.name || "Doctor"}</p>
+                          <p className="text-xs text-slate-500 truncate">{selectedDoctor.specialty || "General"}{clinicSettings.is_transactional && selectedDoctor.consultation_fee ? ` • ₹${selectedDoctor.consultation_fee}` : ""}</p>
                         </div>
-                      )
-                    })}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-
-            {inConsult.length > 0 && (
-              <Card className="border-amber-200">
-                <CardHeader className="py-3">
-                  <CardTitle className="text-sm flex items-center gap-2 text-amber-700">
-                    <Lock className="h-4 w-4" /> In Chamber Now ({inConsult.length})
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="px-6 pb-4 space-y-2">
-                  {inConsult.map((a: any) => (
-                    <div key={a.id} className="flex items-center justify-between gap-2 text-sm bg-amber-50 rounded-lg border border-amber-200 p-3">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="font-semibold text-slate-900 truncate">{a.patient_name}</span>
-                        <span className="text-xs text-slate-500 truncate">with {a.doctors?.name || "Doctor"}</span>
                       </div>
-                      <Badge className="bg-amber-100 text-amber-700 flex-shrink-0">🩺 With Doctor</Badge>
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
-            )}
+                      <div className="flex items-center gap-2">
+                        <Badge className={`${getDoctorStatus(selectedDoctor.id).color === 'green' ? 'bg-green-100 text-green-700' : getDoctorStatus(selectedDoctor.id).color === 'red' ? 'bg-red-100 text-red-700' : getDoctorStatus(selectedDoctor.id).color === 'amber' ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'}`}>
+                          {getDoctorStatus(selectedDoctor.id).label}
+                        </Badge>
+                        <Button
+                          size="sm"
+                          onClick={() => toggleDoctorAttendance(selectedDoctor.id)}
+                          disabled={togglingDoctorId === selectedDoctor.id}
+                          className={selectedPresent ? "bg-red-600 hover:bg-red-700 text-white" : "bg-green-600 hover:bg-green-700 text-white"}
+                        >
+                          {togglingDoctorId === selectedDoctor.id ? <Loader2 className="h-4 w-4 animate-spin" /> : selectedPresent ? <><DoorOpen className="h-4 w-4 mr-1" /> Mark Left</> : <><CheckCircle2 className="h-4 w-4 mr-1" /> Mark Arrived</>}
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
 
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between">
-                <CardTitle className="flex items-center gap-2"><Clock className="h-5 w-5 text-blue-600" /> Waiting Queue</CardTitle>
-                <Badge variant="secondary" className="text-base px-3 py-1">{queue.length} Patients</Badge>
-              </CardHeader>
-              <CardContent>
-                {queue.length === 0 ? (
-                  <div className="text-center py-10 text-slate-500">
-                    <Users className="h-10 w-10 mx-auto mb-3 opacity-20" />
-                    <p>No patients waiting right now.</p>
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {queue.map((appt: any, index: number) => {
-                      const step = getPaymentStep(appt)
-                      const doctorBusy = busyDoctorIds.has(appt.doctor_id)
-                      const isNext = nextCallIdByDoctor[appt.doctor_id] === appt.id
-                      // 👇 PRESENCE gate: doctor must be marked arrived
-                      const doctorPresent = dailyStatus[appt.doctor_id] === 'arrived'
-                      return (
-                        <div key={appt.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-white border border-slate-200 rounded-lg hover:shadow-sm transition-shadow">
-                          <div className="flex items-center gap-4 min-w-0">
-                            <div className="h-12 w-12 rounded-full bg-purple-100 flex items-center justify-center font-bold text-purple-700 text-lg flex-shrink-0">{index + 1}</div>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <p className="font-bold text-slate-900 truncate">{appt.patient_name}</p>
-                                {appt.status === "booked" && <Badge className="bg-blue-100 text-blue-700 text-[10px] flex items-center gap-1"><Globe className="h-3 w-3" /> Online</Badge>}
-                              </div>
-                              <div className="flex items-center gap-3 text-xs text-slate-500 mt-1 flex-wrap">
-                                <span className="flex items-center gap-1"><Phone className="h-3 w-3" /> {appt.patient_phone}</span>
-                                {appt.patient_alt_phone && <span className="text-slate-400">(Alt: {appt.patient_alt_phone})</span>}
-                                {appt.doctors?.name && <span className="flex items-center gap-1 text-purple-600 font-medium">🩺 {appt.doctors.name}</span>}
-                              </div>
-                              {clinicSettings.is_transactional && (
-                                <div className="flex gap-1.5 mt-2 flex-wrap">
-                                  {bookingApplicable && (
-                                    <Badge className={appt.booking_fee_paid ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}>
-                                      Booking ₹{appt.booking_fee_amount || 100}: {appt.booking_fee_paid ? "Paid" : "Due"}
-                                    </Badge>
-                                  )}
-                                  {(appt.consultation_fee_amount || 0) > 0 && (
-                                    <Badge className={appt.consultation_fee_paid ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}>
-                                      Consult ₹{appt.consultation_fee_amount}: {appt.consultation_fee_paid ? "Paid" : "Due"}
-                                    </Badge>
-                                  )}
+                {/* 3-column board */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {/* WAITING */}
+                  <div className="bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col">
+                    <div className="px-4 py-2.5 bg-blue-50 border-b border-blue-100 flex items-center justify-between">
+                      <span className="text-sm font-bold text-blue-700 flex items-center gap-1.5"><Clock className="h-4 w-4" /> Waiting</span>
+                      <span className="text-xs font-bold text-blue-700 bg-blue-100 px-2 py-0.5 rounded-full">{doctorWaiting.length}</span>
+                    </div>
+                    <div className="p-3 space-y-2 overflow-y-auto max-h-[420px]">
+                      {doctorWaiting.length === 0 ? (
+                        <p className="text-center text-xs text-slate-400 py-8">No patients waiting.</p>
+                      ) : doctorWaiting.map((appt: any, i: number) => {
+                        const step = getPaymentStep(appt)
+                        const isNext = nextCallIdByDoctor[appt.doctor_id] === appt.id
+                        return (
+                          <div key={appt.id} className="p-3 rounded-lg border border-slate-100 bg-slate-50/50">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="h-6 w-6 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center text-xs font-bold flex-shrink-0">{i + 1}</span>
+                                <div className="min-w-0">
+                                  <p className="font-semibold text-slate-900 text-sm truncate flex items-center gap-1">{appt.patient_name}{appt.status === "booked" && <Globe className="h-3 w-3 text-blue-500" />}</p>
+                                  <p className="text-[11px] text-slate-500 flex items-center gap-1"><Phone className="h-2.5 w-2.5" /> {appt.patient_phone}</p>
                                 </div>
+                              </div>
+                              <button onClick={() => cancelPatient(appt.id)} className="text-red-400 hover:text-red-600 flex-shrink-0"><XCircle className="h-4 w-4" /></button>
+                            </div>
+                            {clinicSettings.is_transactional && (
+                              <div className="flex gap-1 mt-2 flex-wrap">
+                                {bookingApplicable && <Badge className={appt.booking_fee_paid ? "bg-green-100 text-green-700 text-[10px]" : "bg-amber-100 text-amber-700 text-[10px]"}>{appt.booking_fee_paid ? "Booking ✓" : "Booking due"}</Badge>}
+                                {(appt.consultation_fee_amount || 0) > 0 && <Badge className={appt.consultation_fee_paid ? "bg-green-100 text-green-700 text-[10px]" : "bg-amber-100 text-amber-700 text-[10px]"}>{appt.consultation_fee_paid ? "Consult ✓" : "Consult due"}</Badge>}
+                              </div>
+                            )}
+                            <div className="mt-2">
+                              {step === "booking" && <Button size="sm" onClick={() => collectBookingFee(appt)} className="w-full h-7 text-xs bg-amber-600 hover:bg-amber-700"><IndianRupee className="h-3 w-3 mr-1" />Collect Booking</Button>}
+                              {step === "consult" && <Button size="sm" onClick={() => collectConsultFee(appt)} className="w-full h-7 text-xs bg-amber-600 hover:bg-amber-700"><IndianRupee className="h-3 w-3 mr-1" />Collect Consult</Button>}
+                              {step === "call" && (
+                                !selectedPresent ? <div className="flex items-center justify-center gap-1 h-7 text-[11px] font-medium text-red-600 bg-red-50 rounded border border-red-100"><Ban className="h-3 w-3" /> Doctor not in chamber</div>
+                                : selectedBusy ? <div className="flex items-center justify-center gap-1 h-7 text-[11px] font-medium text-slate-500 bg-slate-100 rounded border border-slate-200"><Lock className="h-3 w-3" /> Doctor busy</div>
+                                : isNext ? <Button size="sm" onClick={() => callPatient(appt)} className="w-full h-7 text-xs bg-blue-600 hover:bg-blue-700">Call to Chamber</Button>
+                                : <div className="flex items-center justify-center gap-1 h-7 text-[11px] font-medium text-blue-700 bg-blue-50 rounded border border-blue-100"><Hourglass className="h-3 w-3" /> In queue</div>
                               )}
                             </div>
                           </div>
+                        )
+                      })}
+                    </div>
+                  </div>
 
-                          <div className="flex gap-2 flex-shrink-0 flex-wrap items-center">
-                            {step === "booking" && (
-                              <Button size="sm" onClick={() => collectBookingFee(appt)} className="bg-amber-600 hover:bg-amber-700">
-                                <IndianRupee className="mr-1 h-4 w-4" /> Collect Booking ₹{appt.booking_fee_amount || 100}
-                              </Button>
-                            )}
-                            {step === "consult" && (
-                              <Button size="sm" onClick={() => collectConsultFee(appt)} className="bg-amber-600 hover:bg-amber-700">
-                                <IndianRupee className="mr-1 h-4 w-4" /> Collect Consult ₹{appt.consultation_fee_amount}
-                              </Button>
-                            )}
-                            {step === "call" && (
-                              !doctorPresent ? (
-                                <Badge className="bg-red-50 text-red-600 border border-red-200 flex items-center gap-1">
-                                  <Ban className="h-3 w-3" /> Doctor not in chamber
-                                </Badge>
-                              ) : doctorBusy ? (
-                                <Badge className="bg-slate-100 text-slate-600 border border-slate-300 flex items-center gap-1">
-                                  <Lock className="h-3 w-3" /> Doctor Busy — Waiting
-                                </Badge>
-                              ) : isNext ? (
-                                <Button size="sm" variant="outline" onClick={() => callPatient(appt)} className="text-blue-600 border-blue-200 hover:bg-blue-50">
-                                  Call
-                                </Button>
-                              ) : (
-                                <Badge className="bg-blue-50 text-blue-700 border border-blue-200 flex items-center gap-1">
-                                  <Hourglass className="h-3 w-3" /> In Queue — Waiting
-                                </Badge>
-                              )
-                            )}
-                            <Button size="sm" variant="destructive" onClick={() => updateStatus(appt.id, "cancelled")}>
-                              <XCircle className="h-4 w-4" />
-                            </Button>
+                  {/* IN CHAMBER */}
+                  <div className="bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col">
+                    <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-100 flex items-center justify-between">
+                      <span className="text-sm font-bold text-amber-700 flex items-center gap-1.5"><DoorOpen className="h-4 w-4" /> In Chamber</span>
+                      <span className="text-xs font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">{doctorInChamber.length}</span>
+                    </div>
+                    <div className="p-3 space-y-2 overflow-y-auto max-h-[420px]">
+                      {doctorInChamber.length === 0 ? (
+                        <p className="text-center text-xs text-slate-400 py-8">Chamber is empty.</p>
+                      ) : doctorInChamber.map((appt: any) => (
+                        <div key={appt.id} className="p-3 rounded-lg border border-amber-200 bg-amber-50/60">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="font-semibold text-slate-900 text-sm truncate">{appt.patient_name}</p>
+                              <p className="text-[11px] text-slate-500 flex items-center gap-1"><Phone className="h-2.5 w-2.5" /> {appt.patient_phone}</p>
+                            </div>
+                            <span className="text-[10px] font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full flex-shrink-0">🩺 Consulting</span>
+                          </div>
+                          <Button size="sm" onClick={() => markDone(appt)} className="w-full h-7 text-xs mt-2 bg-green-600 hover:bg-green-700 text-white"><CheckCircle2 className="h-3 w-3 mr-1" /> Mark Done</Button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* COMPLETED */}
+                  <div className="bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col">
+                    <div className="px-4 py-2.5 bg-green-50 border-b border-green-100 flex items-center justify-between">
+                      <span className="text-sm font-bold text-green-700 flex items-center gap-1.5"><CalendarCheck className="h-4 w-4" /> Completed</span>
+                      <span className="text-xs font-bold text-green-700 bg-green-100 px-2 py-0.5 rounded-full">{doctorCompleted.length}</span>
+                    </div>
+                    <div className="p-3 space-y-2 overflow-y-auto max-h-[420px]">
+                      {doctorCompleted.length === 0 ? (
+                        <p className="text-center text-xs text-slate-400 py-8">No patients completed yet.</p>
+                      ) : doctorCompleted.map((appt: any) => (
+                        <div key={appt.id} className="p-3 rounded-lg border border-slate-100 bg-slate-50/40 opacity-90">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="font-semibold text-slate-700 text-sm truncate">{appt.patient_name}</p>
+                              <p className="text-[11px] text-slate-400 flex items-center gap-1"><Phone className="h-2.5 w-2.5" /> {appt.patient_phone}</p>
+                            </div>
+                            <span className="text-[10px] text-slate-400 flex-shrink-0">{new Date(appt.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                           </div>
                         </div>
-                      )
-                    })}
+                      ))}
+                    </div>
                   </div>
-                )}
-              </CardContent>
-            </Card>
+                </div>
+              </>
+            )}
           </div>
         </div>
       </main>
