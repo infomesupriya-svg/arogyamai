@@ -65,19 +65,40 @@ export default function AdminDashboard() {
   })
 
   const getDoctorStatus = (doctorId: string) => {
-    if (!nowTime) return { status: 'loading', label: 'Loading...', color: 'slate', icon: '⚪' }
-    const manual = dailyStatus[doctorId]
-    if (manual === 'arrived') return { status: 'present', label: 'In Chamber (Present)', color: 'green', icon: '🟢' }
-    if (manual === 'left') return { status: 'left', label: 'Left for Day', color: 'red', icon: '🔴' }
-    const todayStr = `${nowTime.getFullYear()}-${String(nowTime.getMonth() + 1).padStart(2, "0")}-${String(nowTime.getDate()).padStart(2, "0")}`
-    const todayRoster = rosters.find((r: any) => r.doctor_id === doctorId && r.date === todayStr)
-    if (!todayRoster) return { status: 'off-duty', label: 'Off Duty Today', color: 'slate', icon: '⚪' }
-    const nowMins = nowTime.getHours() * 60 + nowTime.getMinutes()
-    const [sh, sm] = todayRoster.start_time.split(':').map(Number)
-    const startMins = sh * 60 + sm
-    if (nowMins < startMins) return { status: 'expected', label: `Expected ${todayRoster.start_time.slice(0, 5)}`, color: 'amber', icon: '🟡' }
-    return { status: 'late', label: 'Late — Not Arrived', color: 'red', icon: '🔴' }
-  }
+  if (!nowTime) return { status: 'loading', label: 'Loading...', color: 'slate', icon: '⚪' }
+  
+  const manual = dailyStatus[doctorId]
+  if (manual === 'arrived') return { status: 'present', label: 'In Chamber (Present)', color: 'green', icon: '🟢' }
+  if (manual === 'left') return { status: 'left', label: 'Left for Day', color: 'red', icon: '🔴' }
+
+  // 👇 FIX: Use consistent date format (YYYY-MM-DD) in local timezone
+  const year = nowTime.getFullYear()
+  const month = String(nowTime.getMonth() + 1).padStart(2, '0')
+  const day = String(nowTime.getDate()).padStart(2, '0')
+  const todayStr = `${year}-${month}-${day}`
+
+  // Find today's roster entry
+  const todayRoster = rosters.find((r: any) => {
+    const rosterDate = r.date ? new Date(r.date) : null
+    if (!rosterDate) return false
+    
+    const rosterYear = rosterDate.getFullYear()
+    const rosterMonth = String(rosterDate.getMonth() + 1).padStart(2, '0')
+    const rosterDay = String(rosterDate.getDate()).padStart(2, '0')
+    const rosterDateStr = `${rosterYear}-${rosterMonth}-${rosterDay}`
+    
+    return r.doctor_id === doctorId && rosterDateStr === todayStr
+  })
+
+  if (!todayRoster) return { status: 'off-duty', label: 'Off Duty Today', color: 'slate', icon: '⚪' }
+  
+  const nowMins = nowTime.getHours() * 60 + nowTime.getMinutes()
+  const [sh, sm] = todayRoster.start_time.split(':').map(Number)
+  const startMins = sh * 60 + sm
+  
+  if (nowMins < startMins) return { status: 'expected', label: `Expected ${todayRoster.start_time.slice(0, 5)}`, color: 'amber', icon: '🟡' }
+  return { status: 'late', label: 'Late — Not Arrived', color: 'red', icon: '🔴' }
+}
 
   const loadData = async (supabase: any, cId: string) => {
     try {
