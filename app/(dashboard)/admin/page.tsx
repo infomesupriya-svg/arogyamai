@@ -88,7 +88,7 @@ export default function AdminDashboard() {
       const results = await Promise.allSettled([
         supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).gte("created_at", today.toISOString()).order("created_at", { ascending: false }),
         supabase.from("clinics").select("*").eq("id", cId).single(),
-        supabase.from("profiles").select("id, email, role, full_name, phone, avatar_url, doctors(id, name, specialty, degree, designation, consultation_fee)").eq("clinic_id", cId).order("role"),
+        supabase.from("profiles").select("id, email, role, full_name, phone, avatar_url, doctors(id, name, specialty, degree, designation, consultation_fee, profile_picture)").eq("clinic_id", cId).order("role"),
         supabase.from("doctors").select("id, name, specialty, consultation_fee").eq("clinic_id", cId).eq("is_active", true).order("name"),
         supabase.from("roster").select("doctor_id, date, start_time").eq("clinic_id", cId),
         supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).eq("booking_fee_paid", true).order("created_at", { ascending: false }).limit(300),
@@ -229,7 +229,7 @@ export default function AdminDashboard() {
     else { setMyProfile(prev => ({ ...prev, avatar_url: "" })); toast.success("Picture removed") }
   }
 
-  // 👇 Staff avatar upload
+  // 👇 Staff avatar: doctors -> doctors.profile_picture, others -> profiles.avatar_url
   const handleStaffAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file || !staffUploadTarget) return
@@ -243,9 +243,18 @@ export default function AdminDashboard() {
       const { error: upErr } = await supabase.storage.from('doctor-profiles').upload(path, file, { upsert: true })
       if (upErr) throw upErr
       const { data: { publicUrl } } = supabase.storage.from('doctor-profiles').getPublicUrl(path)
-      const { error: dbErr } = await supabase.from("profiles").update({ avatar_url: publicUrl }).eq("id", staffUploadTarget)
-      if (dbErr) throw dbErr
-      setStaffList(prev => prev.map(s => s.id === staffUploadTarget ? { ...s, avatar_url: publicUrl } : s))
+
+      const staff = staffList.find((s: any) => s.id === staffUploadTarget)
+      const doc = getDoc(staff)
+      if (staff?.role === 'doctor' && doc?.id) {
+        const { error: dbErr } = await supabase.from("doctors").update({ profile_picture: publicUrl }).eq("id", doc.id)
+        if (dbErr) throw dbErr
+        setStaffList(prev => prev.map(s => s.id === staffUploadTarget ? { ...s, doctors: { ...(s.doctors || {}), profile_picture: publicUrl } } : s))
+      } else {
+        const { error: dbErr } = await supabase.from("profiles").update({ avatar_url: publicUrl }).eq("id", staffUploadTarget)
+        if (dbErr) throw dbErr
+        setStaffList(prev => prev.map(s => s.id === staffUploadTarget ? { ...s, avatar_url: publicUrl } : s))
+      }
       toast.success("Staff picture updated")
     } catch (err: any) {
       toast.error("Upload failed: " + (err?.message || "Unknown error"))
@@ -258,12 +267,18 @@ export default function AdminDashboard() {
 
   const removeStaffAvatar = async (staffId: string) => {
     const supabase = createClient()
-    const { error } = await supabase.from("profiles").update({ avatar_url: null }).eq("id", staffId)
-    if (error) toast.error("Failed to remove")
-    else {
-      setStaffList(prev => prev.map(s => s.id === staffId ? { ...s, avatar_url: "" } : s))
-      toast.success("Picture removed")
+    const staff = staffList.find((s: any) => s.id === staffId)
+    const doc = getDoc(staff)
+    if (staff?.role === 'doctor' && doc?.id) {
+      const { error } = await supabase.from("doctors").update({ profile_picture: null }).eq("id", doc.id)
+      if (error) { toast.error("Failed to remove"); return }
+      setStaffList(prev => prev.map(s => s.id === staffId ? { ...s, doctors: { ...(s.doctors || {}), profile_picture: null } } : s))
+    } else {
+      const { error } = await supabase.from("profiles").update({ avatar_url: null }).eq("id", staffId)
+      if (error) { toast.error("Failed to remove"); return }
+      setStaffList(prev => prev.map(s => s.id === staffId ? { ...s, avatar_url: null } : s))
     }
+    toast.success("Picture removed")
   }
 
   const saveMyProfile = async () => {
@@ -507,7 +522,6 @@ export default function AdminDashboard() {
               <h2 className="text-lg md:text-xl font-bold text-slate-900">
                 {activeTab === "overview" ? "Clinic Overview" : activeTab === "roster" ? "Roster Management" : activeTab === "staff" ? "Staff Management" : activeTab === "refund" ? "Refund Booking" : "Clinic Settings"}
               </h2>
-              {/* 👇 Clinic name highlighted in header */}
               {clinicData.name && (
                 <p className="text-xs md:text-sm text-purple-600 font-semibold flex items-center gap-1 mt-0.5">
                   <Building2 className="h-3 w-3" /> {clinicData.name}
@@ -520,7 +534,6 @@ export default function AdminDashboard() {
           </div>
         </header>
 
-        {/* 👇 Highlighted clinic banner */}
         {clinicData.name && (
           <div className="mx-4 md:mx-8 mt-4 md:mt-6">
             <div className="bg-gradient-to-r from-purple-600 to-purple-700 rounded-xl p-4 md:p-5 text-white shadow-lg">
@@ -866,13 +879,14 @@ export default function AdminDashboard() {
                           {filtered.map((s: any) => {
                             const doc = getDoc(s)
                             const isUploading = uploadingStaffId === s.id
+                            // 👇 unified photo source: doctors -> profile_picture, others -> avatar_url
+                            const staffPic = doc?.profile_picture || s.avatar_url
                             return (
                               <div key={s.id} className="flex items-center justify-between p-4 bg-slate-50 rounded-lg border border-slate-100 hover:shadow-sm transition-shadow gap-3">
                                 <div className="flex items-center gap-3 flex-1 min-w-0">
-                                  {/* 👇 Avatar with upload button */}
                                   <div className="relative flex-shrink-0">
-                                    {s.avatar_url ? (
-                                      <img src={s.avatar_url} alt={s.full_name} className="h-11 w-11 rounded-full object-cover border-2 border-white shadow-sm" />
+                                    {staffPic ? (
+                                      <img src={staffPic} alt={s.full_name} className="h-11 w-11 rounded-full object-cover border-2 border-white shadow-sm" />
                                     ) : (
                                       <div className={`h-11 w-11 rounded-full flex items-center justify-center font-bold text-white ${s.role === 'doctor' ? 'bg-blue-600' : s.role === 'compounder' ? 'bg-emerald-600' : 'bg-purple-600'}`}>
                                         {(s.full_name || doc?.name || s.email).charAt(0).toUpperCase()}
@@ -909,7 +923,7 @@ export default function AdminDashboard() {
                                   </div>
                                 </div>
                                 <div className="flex items-center gap-1 flex-shrink-0">
-                                  {s.avatar_url && (
+                                  {staffPic && (
                                     <Button variant="ghost" size="sm" onClick={() => removeStaffAvatar(s.id)} className="text-red-500 hover:text-red-700 hover:bg-red-50" title="Remove photo">
                                       <Trash2 className="h-4 w-4" />
                                     </Button>
