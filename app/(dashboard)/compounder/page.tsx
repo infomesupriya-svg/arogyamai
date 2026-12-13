@@ -35,19 +35,38 @@ export default function CompounderDashboard() {
   })
 
   const getDoctorStatus = (doctorId: string) => {
-    if (!nowTime) return { status: 'loading', label: 'Loading...', color: 'slate', dot: 'bg-slate-300' }
-    const manual = dailyStatus[doctorId]
-    if (manual === 'arrived') return { status: 'present', label: 'In Chamber (Present)', color: 'green', dot: 'bg-green-500' }
-    if (manual === 'left') return { status: 'left', label: 'Left for Day', color: 'red', dot: 'bg-red-500' }
-    const todayStr = `${nowTime.getFullYear()}-${String(nowTime.getMonth() + 1).padStart(2, "0")}-${String(nowTime.getDate()).padStart(2, "0")}`
-    const todayRoster = rosters.find((r: any) => r.doctor_id === doctorId && r.date === todayStr)
-    if (!todayRoster) return { status: 'off-duty', label: 'Off Duty Today', color: 'slate', dot: 'bg-slate-300' }
-    const nowMins = nowTime.getHours() * 60 + nowTime.getMinutes()
-    const [sh, sm] = todayRoster.start_time.split(':').map(Number)
-    const startMins = sh * 60 + sm
-    if (nowMins < startMins) return { status: 'expected', label: `Expected ${todayRoster.start_time.slice(0, 5)}`, color: 'amber', dot: 'bg-amber-400' }
-    return { status: 'late', label: 'Late — Not Arrived', color: 'red', dot: 'bg-red-500' }
+  if (!nowTime) return { status: 'loading', label: 'Loading...', color: 'slate', icon: '⚪', dot: 'bg-slate-300' }
+
+  const manual = dailyStatus[doctorId]
+  if (manual === 'arrived') return { status: 'present', label: 'In Chamber (Present)', color: 'green', icon: '🟢', dot: 'bg-green-500' }
+  if (manual === 'left') return { status: 'left', label: 'Left for Day', color: 'red', icon: '🔴', dot: 'bg-red-500' }
+
+  // local "today" key
+  const year = nowTime.getFullYear()
+  const month = String(nowTime.getMonth() + 1).padStart(2, "0")
+  const day = String(nowTime.getDate()).padStart(2, "0")
+  const todayStr = `${year}-${month}-${day}`
+
+  // normalize a stored roster date to local YYYY-MM-DD
+  const norm = (val: any) => {
+    if (!val) return ""
+    const s = String(val)
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s
+    const d = new Date(s)
+    if (isNaN(d.getTime())) return s
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
   }
+
+  const todayRoster = rosters.find((r: any) => r.doctor_id === doctorId && norm(r.date) === todayStr)
+  if (!todayRoster) return { status: 'off-duty', label: 'Off Duty Today', color: 'slate', icon: '⚪', dot: 'bg-slate-300' }
+
+  const nowMins = nowTime.getHours() * 60 + nowTime.getMinutes()
+  const [sh, sm] = todayRoster.start_time.split(':').map(Number)
+  const startMins = sh * 60 + sm
+
+  if (nowMins < startMins) return { status: 'expected', label: `Expected ${todayRoster.start_time.slice(0, 5)}`, color: 'amber', icon: '🟡', dot: 'bg-amber-400' }
+  return { status: 'late', label: 'Late — Not Arrived', color: 'red', icon: '🔴', dot: 'bg-red-500' }
+}
 
   const loadAll = async (supabase: any, cId: string, userId: string) => {
     const { data: assignments } = await supabase.from("compounder_assignments").select("doctor_id").eq("compounder_id", userId);
