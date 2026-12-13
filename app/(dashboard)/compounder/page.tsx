@@ -16,7 +16,7 @@ export default function CompounderDashboard() {
   const [loading, setLoading] = useState(true)
   const [clinicId, setClinicId] = useState<string | null>(null)
   const [compounderUserId, setCompounderUserId] = useState<string | null>(null)
-  const [myProfile, setMyProfile] = useState({ full_name: "", avatar_url: "" }) // 👇 own photo
+  const [myProfile, setMyProfile] = useState({ full_name: "", avatar_url: "" })
   const [doctors, setDoctors] = useState<any[]>([])
   const [rosters, setRosters] = useState<any[]>([])
   const [dailyStatus, setDailyStatus] = useState<Record<string, string>>({})
@@ -35,38 +35,36 @@ export default function CompounderDashboard() {
   })
 
   const getDoctorStatus = (doctorId: string) => {
-  if (!nowTime) return { status: 'loading', label: 'Loading...', color: 'slate', icon: '⚪', dot: 'bg-slate-300' }
+    if (!nowTime) return { status: 'loading', label: 'Loading...', color: 'slate', icon: '⚪', dot: 'bg-slate-300' }
 
-  const manual = dailyStatus[doctorId]
-  if (manual === 'arrived') return { status: 'present', label: 'In Chamber (Present)', color: 'green', icon: '🟢', dot: 'bg-green-500' }
-  if (manual === 'left') return { status: 'left', label: 'Left for Day', color: 'red', icon: '🔴', dot: 'bg-red-500' }
+    const manual = dailyStatus[doctorId]
+    if (manual === 'arrived') return { status: 'present', label: 'In Chamber (Present)', color: 'green', icon: '🟢', dot: 'bg-green-500' }
+    if (manual === 'left') return { status: 'left', label: 'Left for Day', color: 'red', icon: '🔴', dot: 'bg-red-500' }
 
-  // local "today" key
-  const year = nowTime.getFullYear()
-  const month = String(nowTime.getMonth() + 1).padStart(2, "0")
-  const day = String(nowTime.getDate()).padStart(2, "0")
-  const todayStr = `${year}-${month}-${day}`
+    const year = nowTime.getFullYear()
+    const month = String(nowTime.getMonth() + 1).padStart(2, "0")
+    const day = String(nowTime.getDate()).padStart(2, "0")
+    const todayStr = `${year}-${month}-${day}`
 
-  // normalize a stored roster date to local YYYY-MM-DD
-  const norm = (val: any) => {
-    if (!val) return ""
-    const s = String(val)
-    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s
-    const d = new Date(s)
-    if (isNaN(d.getTime())) return s
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+    const norm = (val: any) => {
+      if (!val) return ""
+      const s = String(val)
+      if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s
+      const d = new Date(s)
+      if (isNaN(d.getTime())) return s
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+    }
+
+    const todayRoster = rosters.find((r: any) => r.doctor_id === doctorId && norm(r.date) === todayStr)
+    if (!todayRoster) return { status: 'off-duty', label: 'Off Duty Today', color: 'slate', icon: '⚪', dot: 'bg-slate-300' }
+
+    const nowMins = nowTime.getHours() * 60 + nowTime.getMinutes()
+    const [sh, sm] = todayRoster.start_time.split(':').map(Number)
+    const startMins = sh * 60 + sm
+
+    if (nowMins < startMins) return { status: 'expected', label: `Expected ${todayRoster.start_time.slice(0, 5)}`, color: 'amber', icon: '🟡', dot: 'bg-amber-400' }
+    return { status: 'late', label: 'Late — Not Arrived', color: 'red', icon: '🔴', dot: 'bg-red-500' }
   }
-
-  const todayRoster = rosters.find((r: any) => r.doctor_id === doctorId && norm(r.date) === todayStr)
-  if (!todayRoster) return { status: 'off-duty', label: 'Off Duty Today', color: 'slate', icon: '⚪', dot: 'bg-slate-300' }
-
-  const nowMins = nowTime.getHours() * 60 + nowTime.getMinutes()
-  const [sh, sm] = todayRoster.start_time.split(':').map(Number)
-  const startMins = sh * 60 + sm
-
-  if (nowMins < startMins) return { status: 'expected', label: `Expected ${todayRoster.start_time.slice(0, 5)}`, color: 'amber', icon: '🟡', dot: 'bg-amber-400' }
-  return { status: 'late', label: 'Late — Not Arrived', color: 'red', icon: '🔴', dot: 'bg-red-500' }
-}
 
   const loadAll = async (supabase: any, cId: string, userId: string) => {
     const { data: assignments } = await supabase.from("compounder_assignments").select("doctor_id").eq("compounder_id", userId);
@@ -74,7 +72,6 @@ export default function CompounderDashboard() {
     const allowed = assignedIds.length > 0 ? assignedIds : null;
     setAllowedDoctorIds(allowed);
 
-    // 👇 doctors now include profile_picture + user_id
     let docsQuery = supabase.from("doctors").select("id, name, specialty, consultation_fee, profile_picture, user_id").eq("clinic_id", cId).eq("is_active", true);
     if (allowed) docsQuery = docsQuery.in("id", allowed);
     const docsRes = await docsQuery.order("name");
@@ -97,7 +94,6 @@ export default function CompounderDashboard() {
       supabase.from("doctor_daily_status").select("doctor_id, status").eq("clinic_id", cId).eq("date", todayStr)
     ])
 
-    // 👇 Merge doctor photo: doctors.profile_picture -> profiles.avatar_url -> null
     if (docsRes.data) {
       const raw = docsRes.data
       const userIds = raw.map((d: any) => d.user_id).filter(Boolean)
@@ -137,7 +133,7 @@ export default function CompounderDashboard() {
 
       setClinicId(profile.clinic_id)
       setCompounderUserId(user.id)
-      setMyProfile({ full_name: profile.full_name || "", avatar_url: profile.avatar_url || "" }) // 👇 own photo
+      setMyProfile({ full_name: profile.full_name || "", avatar_url: profile.avatar_url || "" })
       setNowTime(new Date())
 
       const { data: clinic } = await supabase.from("clinics").select("is_transactional, require_booking_fee").eq("id", profile.clinic_id).single()
@@ -319,7 +315,6 @@ export default function CompounderDashboard() {
 
       <aside className={`fixed md:static inset-y-0 left-0 z-50 w-64 bg-slate-900 text-slate-100 flex flex-col transform transition-transform duration-200 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0`}>
         <div className="p-6 border-b border-slate-800 flex items-center justify-between">
-          {/* 👇 Compounder's own profile image in sidebar */}
           <div className="flex items-center gap-3 min-w-0">
             {myProfile.avatar_url ? (
               <img src={myProfile.avatar_url} alt="Compounder" className="h-10 w-10 rounded-lg object-cover border-2 border-purple-500 flex-shrink-0" />
@@ -418,37 +413,60 @@ export default function CompounderDashboard() {
               <Card><CardContent className="py-10 text-center text-slate-500">No doctors assigned to you.</CardContent></Card>
             ) : (
               <>
-                {/* 👇 Doctor tabs with profile pictures */}
-                <div className="flex gap-2 overflow-x-auto pb-1">
+                {/* 👇 Doctor cards: 3 per row, all visible, colored by status */}
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
                   {doctors.map((doc: any) => {
                     const st = getDoctorStatus(doc.id)
                     const active = selectedDoctorId === doc.id
                     const wCount = waitingCountFor(doc.id)
                     const cCount = chamberCountFor(doc.id)
                     const initial = (doc.name || "D").charAt(0).toUpperCase()
+
+                    const cardBg =
+                      st.color === 'green' ? 'bg-green-50 border-green-300' :
+                      st.color === 'amber' ? 'bg-amber-50 border-amber-300' :
+                      st.color === 'red'   ? 'bg-red-50 border-red-300' :
+                      'bg-slate-50 border-slate-200'
+                    const labelColor =
+                      st.color === 'green' ? 'text-green-700' :
+                      st.color === 'amber' ? 'text-amber-700' :
+                      st.color === 'red'   ? 'text-red-700' :
+                      'text-slate-500'
+
                     return (
                       <button
                         key={doc.id}
                         onClick={() => setSelectedDoctorId(doc.id)}
-                        className={`flex-shrink-0 flex items-center gap-2 px-3 py-1.5 rounded-full border text-sm font-medium transition-all ${active ? "bg-purple-600 text-white border-purple-600 shadow-sm" : "bg-white text-slate-700 border-slate-200 hover:border-purple-300"}`}
+                        className={`text-left p-3 rounded-xl border-2 transition-all hover:shadow-sm ${cardBg} ${active ? 'ring-2 ring-purple-500 ring-offset-1' : ''}`}
                       >
-                        <span className="relative h-6 w-6 rounded-full overflow-hidden bg-slate-200 flex-shrink-0">
-                          {doc.avatar ? (
-                            <img src={doc.avatar} alt={doc.name} className="h-full w-full object-cover" />
-                          ) : (
-                            <span className="h-full w-full flex items-center justify-center text-[10px] font-bold text-white bg-slate-400">{initial}</span>
-                          )}
-                          <span className={`absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full ring-2 ${active ? "ring-purple-600" : "ring-white"} ${st.dot}`} />
-                        </span>
-                        {doc.name || "Doctor"}
-                        {wCount > 0 && <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${active ? "bg-white/25" : "bg-blue-100 text-blue-700"}`}>{wCount}</span>}
-                        {cCount > 0 && <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${active ? "bg-white/25" : "bg-amber-100 text-amber-700"}`}>🩺{cCount}</span>}
+                        <div className="flex items-center gap-2 mb-1.5">
+                          <span className="relative h-9 w-9 rounded-full overflow-hidden bg-white ring-1 ring-black/5 flex-shrink-0">
+                            {doc.avatar ? (
+                              <img src={doc.avatar} alt={doc.name} className="h-full w-full object-cover" />
+                            ) : (
+                              <span className="h-full w-full flex items-center justify-center text-xs font-bold text-white bg-slate-400">{initial}</span>
+                            )}
+                            <span className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-white ${st.dot}`} />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="font-bold text-slate-900 text-sm truncate leading-tight">{doc.name || "Doctor"}</p>
+                            <p className="text-[10px] text-slate-500 truncate leading-tight">{doc.specialty || "General"}</p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-1">
+                          <span className={`text-[11px] font-semibold ${labelColor}`}>{st.label}</span>
+                          <div className="flex items-center gap-1 flex-shrink-0">
+                            {wCount > 0 && <span className="text-[10px] font-bold text-blue-700 bg-blue-100 px-1.5 py-0.5 rounded-full">⏳{wCount}</span>}
+                            {cCount > 0 && <span className="text-[10px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded-full">🩺{cCount}</span>}
+                          </div>
+                        </div>
                       </button>
                     )
                   })}
                 </div>
 
-                {/* 👇 Selected doctor header with profile picture */}
+                {/* Selected doctor header */}
                 {selectedDoctor && (
                   <Card className="border-slate-200">
                     <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
