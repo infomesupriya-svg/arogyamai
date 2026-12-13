@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { LogOut, UserPlus, Users, Phone, XCircle, Clock, Stethoscope, Menu, X, IndianRupee, Globe, Lock, Hourglass, CheckCircle2, DoorOpen, Loader2 } from "lucide-react"
+import { LogOut, UserPlus, Users, Phone, XCircle, Clock, Stethoscope, Menu, X, IndianRupee, Globe, Lock, Hourglass, CheckCircle2, DoorOpen, Loader2, AlertTriangle } from "lucide-react"
 import { toast } from "sonner"
 
 export default function CompounderDashboard() {
@@ -18,7 +18,7 @@ export default function CompounderDashboard() {
   const [compounderUserId, setCompounderUserId] = useState<string | null>(null)
   const [doctors, setDoctors] = useState<any[]>([])
   const [rosters, setRosters] = useState<any[]>([])
-  const [dailyStatus, setDailyStatus] = useState<Record<string, string>>({}) // doctor_id -> status
+  const [dailyStatus, setDailyStatus] = useState<Record<string, string>>({})
   const [queue, setQueue] = useState<any[]>([])
   const [inConsult, setInConsult] = useState<any[]>([])
   const [nowTime, setNowTime] = useState<Date | null>(null)
@@ -30,25 +30,24 @@ export default function CompounderDashboard() {
     patientName: "", phone: "", altPhone: "", doctorId: "", payBooking: false, payConsult: false
   })
 
+  // 👇 PRESENCE is manual-only. Schedule only tells us the EXPECTED time.
   const getDoctorStatus = (doctorId: string) => {
-    if (!nowTime) return { status: 'off-duty', label: 'Loading...', color: 'slate', icon: '⚪' }
-    
-    // 👇 MANUAL OVERRIDE: check daily status first
-    const manualStatus = dailyStatus[doctorId]
-    if (manualStatus === 'arrived') return { status: 'arrived', label: 'Arrived (Manual)', color: 'green', icon: '🟢' }
-    if (manualStatus === 'left') return { status: 'left', label: 'Left (Manual)', color: 'red', icon: '🔴' }
-    
-    // Fallback to time-based status
+    if (!nowTime) return { status: 'loading', label: 'Loading...', color: 'slate', icon: '⚪' }
+
+    const manual = dailyStatus[doctorId]
+    if (manual === 'arrived') return { status: 'present', label: 'In Chamber (Present)', color: 'green', icon: '🟢' }
+    if (manual === 'left') return { status: 'left', label: 'Left for Day', color: 'red', icon: '🔴' }
+
     const todayStr = `${nowTime.getFullYear()}-${String(nowTime.getMonth() + 1).padStart(2, "0")}-${String(nowTime.getDate()).padStart(2, "0")}`
     const todayRoster = rosters.find((r: any) => r.doctor_id === doctorId && r.date === todayStr)
     if (!todayRoster) return { status: 'off-duty', label: 'Off Duty Today', color: 'slate', icon: '⚪' }
-    
+
     const nowMins = nowTime.getHours() * 60 + nowTime.getMinutes()
     const [sh, sm] = todayRoster.start_time.split(':').map(Number)
     const startMins = sh * 60 + sm
 
-    if (nowMins < startMins) return { status: 'upcoming', label: `Arrives ${todayRoster.start_time.slice(0, 5)}`, color: 'amber', icon: '🟡' }
-    return { status: 'in-chamber', label: 'In Chamber Now', color: 'green', icon: '🟢' }
+    if (nowMins < startMins) return { status: 'expected', label: `Expected ${todayRoster.start_time.slice(0, 5)}`, color: 'amber', icon: '🟡' }
+    return { status: 'late', label: 'Late — Not Arrived', color: 'red', icon: '🔴' }
   }
 
   const loadAll = async (supabase: any, cId: string, userId: string) => {
@@ -60,7 +59,7 @@ export default function CompounderDashboard() {
     const docsRes = await docsQuery.order("name");
 
     const todayStr = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-${String(new Date().getDate()).padStart(2, "0")}`
-    
+
     const [rosRes, apptsRes, statusRes] = await Promise.all([
       supabase.from("roster").select("doctor_id, date, start_time").eq("clinic_id", cId),
       supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).in("status", ["waiting", "booked", "in_consultation"]).order("created_at", { ascending: true }),
@@ -69,8 +68,7 @@ export default function CompounderDashboard() {
 
     if (docsRes.data) setDoctors(docsRes.data)
     if (rosRes.data) setRosters(rosRes.data)
-    
-    // 👇 Build manual status map
+
     if (statusRes.data) {
       const map: Record<string, string> = {}
       statusRes.data.forEach((s: any) => { map[s.doctor_id] = s.status })
@@ -94,7 +92,7 @@ export default function CompounderDashboard() {
       if (!user || cancelled) return
       const { data: profile } = await supabase.from("profiles").select("clinic_id, role").eq("id", user.id).single()
       if (!profile || profile.role !== "compounder") { router.replace("/login"); return }
-      
+
       setClinicId(profile.clinic_id)
       setCompounderUserId(user.id)
       setNowTime(new Date())
@@ -111,7 +109,6 @@ export default function CompounderDashboard() {
       chRoster = supabase.channel(`roster-live-comp-${user.id}`)
         .on("postgres_changes", { event: "*", schema: "public", table: "roster", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadAll(supabase, profile.clinic_id, user.id))
         .subscribe()
-      // 👇 Listen for manual status changes
       chStatus = supabase.channel(`status-live-comp-${user.id}`)
         .on("postgres_changes", { event: "*", schema: "public", table: "doctor_daily_status", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadAll(supabase, profile.clinic_id, user.id))
         .subscribe()
@@ -134,17 +131,15 @@ export default function CompounderDashboard() {
     }
   }, [])
 
-  // 👇 Toggle doctor arrived/left
   const toggleDoctorAttendance = async (doctorId: string) => {
     if (!clinicId) return
     setTogglingDoctorId(doctorId)
     const supabase = createClient()
     const currentStatus = dailyStatus[doctorId]
     const todayStr = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-${String(new Date().getDate()).padStart(2, "0")}`
-    
+
     let newStatus: string
     if (currentStatus === 'arrived') newStatus = 'left'
-    else if (currentStatus === 'left') newStatus = 'arrived'
     else newStatus = 'arrived'
 
     const { error } = await supabase.from("doctor_daily_status").upsert({
@@ -158,7 +153,7 @@ export default function CompounderDashboard() {
     if (error) toast.error("Failed to update status: " + error.message)
     else {
       const doctor = doctors.find((d: any) => d.id === doctorId)
-      toast.success(`${doctor?.name || 'Doctor'} marked as ${newStatus === 'arrived' ? '✅ Arrived' : '🚪 Left'}`)
+      toast.success(`${doctor?.name || 'Doctor'} marked ${newStatus === 'arrived' ? '✅ Arrived' : '🚪 Left'}`)
       loadAll(supabase, clinicId, compounderUserId!)
     }
     setTogglingDoctorId(null)
@@ -346,11 +341,10 @@ export default function CompounderDashboard() {
           </Card>
 
           <div className="lg:col-span-2 space-y-6 md:space-y-8">
-            {/* 👇 UPDATED: Live Chamber Status with Arrived/Left buttons */}
             <Card>
               <CardHeader>
-                <CardTitle className="flex items-center gap-2"><Stethoscope className="h-5 w-5 text-purple-600" /> Live Chamber Status</CardTitle>
-                <p className="text-xs text-slate-500">Click "Mark Arrived" or "Mark Left" to manually override the schedule.</p>
+                <CardTitle className="flex items-center gap-2"><Stethoscope className="h-5 w-5 text-purple-600" /> Doctor Attendance & Chamber</CardTitle>
+                <p className="text-xs text-slate-500">Green = doctor physically present. Until you click "Mark Arrived", a doctor past their scheduled time shows as <strong className="text-red-600">Late — Not Arrived</strong>.</p>
               </CardHeader>
               <CardContent>
                 {doctors.length === 0 ? <p className="text-center text-slate-500 py-6">No doctors assigned or available.</p> : (
@@ -360,9 +354,23 @@ export default function CompounderDashboard() {
                       const busy = busyDoctorIds.has(doc.id)
                       const manualStatus = dailyStatus[doc.id]
                       const isToggling = togglingDoctorId === doc.id
-                      
+                      const isPresent = manualStatus === 'arrived'
+
+                      const cardBg = busy ? 'bg-amber-50 border-amber-300'
+                        : st.status === 'present' ? 'bg-green-50 border-green-200'
+                        : st.status === 'late' ? 'bg-red-50 border-red-200'
+                        : st.status === 'left' ? 'bg-slate-100 border-slate-300'
+                        : st.status === 'expected' ? 'bg-amber-50 border-amber-200'
+                        : 'bg-slate-50 border-slate-200'
+
+                      const labelColor = busy ? 'text-amber-700'
+                        : st.color === 'green' ? 'text-green-700'
+                        : st.color === 'amber' ? 'text-amber-700'
+                        : st.color === 'red' ? 'text-red-700'
+                        : 'text-slate-500'
+
                       return (
-                        <div key={doc.id} className={`p-4 rounded-lg border ${busy ? 'bg-amber-50 border-amber-300' : st.status === 'arrived' || st.status === 'in-chamber' ? 'bg-green-50 border-green-200' : st.status === 'left' ? 'bg-red-50 border-red-200' : st.status === 'upcoming' ? 'bg-amber-50 border-amber-200' : 'bg-slate-50 border-slate-200'}`}>
+                        <div key={doc.id} className={`p-4 rounded-lg border ${cardBg}`}>
                           <div className="flex items-start justify-between mb-2">
                             <div className="min-w-0 flex-1">
                               <p className="font-bold text-slate-900 truncate">{doc.name || "Doctor"}</p>
@@ -370,16 +378,22 @@ export default function CompounderDashboard() {
                             </div>
                             <span className="text-xl ml-2">{busy ? '🔒' : st.icon}</span>
                           </div>
+
                           <div className="flex items-center justify-between gap-2 mb-2">
-                            <span className={`text-xs font-semibold ${busy ? 'text-amber-700' : st.color === 'green' ? 'text-green-700' : st.color === 'amber' ? 'text-amber-700' : st.color === 'red' ? 'text-red-700' : 'text-slate-500'}`}>
+                            <span className={`text-xs font-semibold ${labelColor}`}>
                               {busy ? 'In Consultation' : st.label}
                             </span>
                             {clinicSettings.is_transactional && <span className="text-xs font-semibold text-slate-500">₹{doc.consultation_fee || 0}</span>}
                           </div>
-                          
-                          {/* 👇 Manual attendance toggle buttons */}
-                          <div className="pt-2 border-t border-slate-200/60 flex gap-1.5">
-                            {manualStatus !== 'arrived' ? (
+
+                          {st.status === 'late' && !busy && (
+                            <div className="flex items-center gap-1 text-[10px] text-red-600 mb-2">
+                              <AlertTriangle className="h-3 w-3" /> Doctor hasn't arrived yet
+                            </div>
+                          )}
+
+                          <div className="pt-2 border-t border-slate-200/60 flex gap-1.5 items-center">
+                            {!isPresent ? (
                               <Button
                                 size="sm"
                                 onClick={() => toggleDoctorAttendance(doc.id)}
@@ -400,7 +414,7 @@ export default function CompounderDashboard() {
                             )}
                             {manualStatus && (
                               <Badge className={`${manualStatus === 'arrived' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'} text-[10px]`}>
-                                {manualStatus === 'arrived' ? '✅ Arrived' : '🚪 Left'}
+                                {manualStatus === 'arrived' ? '✅ Present' : '🚪 Left'}
                               </Badge>
                             )}
                           </div>
