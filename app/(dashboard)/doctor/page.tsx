@@ -70,9 +70,18 @@ export default function DoctorDashboard() {
       const { data: profile } = await supabase.from("profiles").select("clinic_id, role, email, phone, full_name").eq("id", user.id).single()
       if (!profile || profile.role !== "doctor") { router.replace("/login"); return }
       setClinicId(profile.clinic_id)
-      const { data: doctor } = await supabase.from("doctors").select("*").eq("user_id", user.id).eq("clinic_id", profile.clinic_id).single()
+      
+      // 👇 Explicitly select profile_picture so it's available in the UI
+      const { data: doctor } = await supabase.from("doctors")
+        .select("id, name, specialty, designation, degree, bio, phone, email, profile_picture, user_id, clinic_id")
+        .eq("user_id", user.id)
+        .eq("clinic_id", profile.clinic_id)
+        .single()
+      
       if (!doctor) { toast.error("Doctor profile not found."); setLoading(false); return }
       setDoctorId(doctor.id)
+      
+      // 👇 Initialize profile_form with profile_picture
       setProfileForm({
         name: doctor.name || profile.full_name || "",
         specialty: doctor.specialty || "",
@@ -83,6 +92,7 @@ export default function DoctorDashboard() {
         bio: doctor.bio || "",
         profile_picture: doctor.profile_picture || ""
       })
+      
       await fetchQueueData(profile.clinic_id, doctor.id)
       if (cancelled) return
       realtimeChannel = supabase.channel(`doctor-queue-${user.id}`)
@@ -112,7 +122,7 @@ export default function DoctorDashboard() {
     return all.filter(p => p.name.toLowerCase().includes(q) || p.phone?.toLowerCase().includes(q))
   })()
 
-  // 👇 Upload writes to doctors.profile_picture (single source of truth)
+  // 👇 Upload writes to doctors.profile_picture (single source of truth shared with admin)
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
@@ -218,6 +228,7 @@ export default function DoctorDashboard() {
       <aside className={`fixed md:static inset-y-0 left-0 z-50 w-72 bg-white border-r border-slate-200 flex flex-col transform transition-transform duration-200 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0`}>
         <div className="p-6 border-b border-slate-200">
           <div className="flex items-center gap-3">
+            {/* 👇 Compact circular avatar with camera button (matches admin/compounder) */}
             <div className="relative">
               {profileForm.profile_picture ? (
                 <img src={profileForm.profile_picture} alt="Profile" className="h-14 w-14 rounded-full object-cover border-2 border-blue-100" />
@@ -359,7 +370,7 @@ export default function DoctorDashboard() {
                   <p className="text-sm text-slate-500">Update your professional details and profile picture</p>
                 </CardHeader>
                 <CardContent className="space-y-6">
-                  {/* 👇 Restyled to match admin/compounder compact design */}
+                  {/* 👇 Compact circular avatar matching admin/compounder design */}
                   <div className="flex items-center gap-5 p-4 bg-slate-50 rounded-lg border border-slate-200">
                     <div className="relative">
                       {profileForm.profile_picture ? (
