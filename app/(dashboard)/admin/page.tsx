@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { LogOut, LayoutDashboard, CalendarDays, Users, AlertTriangle, Activity, Clock, Shield, Stethoscope, GraduationCap, Briefcase, Edit, X, Save, Settings, Building2, Menu, XCircle, RotateCcw, Search, Phone, Info, CheckCircle2, DoorOpen, Loader2, Camera, Upload, Trash2, User } from "lucide-react"
+import { LogOut, LayoutDashboard, CalendarDays, Users, AlertTriangle, Activity, Clock, Shield, Stethoscope, GraduationCap, Briefcase, Edit, X, Save, Settings, Building2, Menu, XCircle, RotateCcw, Search, Phone, Info, CheckCircle2, DoorOpen, Loader2, Camera, Upload, Trash2, User, MapPin } from "lucide-react"
 import RosterManager from "@/components/roster-manager"
 import { toast } from "sonner"
 
@@ -39,11 +39,13 @@ export default function AdminDashboard() {
   })
   const [savingSettings, setSavingSettings] = useState(false)
 
-  // 👇 Admin's own profile
   const [myProfile, setMyProfile] = useState({ full_name: "", phone: "", avatar_url: "" })
   const [savingProfile, setSavingProfile] = useState(false)
   const [uploadingPic, setUploadingPic] = useState(false)
+  const [uploadingStaffId, setUploadingStaffId] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const staffFileInputRef = useRef<HTMLInputElement>(null)
+  const [staffUploadTarget, setStaffUploadTarget] = useState<string | null>(null)
 
   const [doctors, setDoctors] = useState<any[]>([])
   const [rosters, setRosters] = useState<any[]>([])
@@ -86,7 +88,7 @@ export default function AdminDashboard() {
       const results = await Promise.allSettled([
         supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).gte("created_at", today.toISOString()).order("created_at", { ascending: false }),
         supabase.from("clinics").select("*").eq("id", cId).single(),
-        supabase.from("profiles").select("id, email, role, full_name, phone, doctors(id, name, specialty, degree, designation, consultation_fee)").eq("clinic_id", cId).order("role"),
+        supabase.from("profiles").select("id, email, role, full_name, phone, avatar_url, doctors(id, name, specialty, degree, designation, consultation_fee)").eq("clinic_id", cId).order("role"),
         supabase.from("doctors").select("id, name, specialty, consultation_fee").eq("clinic_id", cId).eq("is_active", true).order("name"),
         supabase.from("roster").select("doctor_id, date, start_time").eq("clinic_id", cId),
         supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).eq("booking_fee_paid", true).order("created_at", { ascending: false }).limit(300),
@@ -195,7 +197,6 @@ export default function AdminDashboard() {
     }
   }, [])
 
-  // 👇 Avatar upload
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
@@ -217,6 +218,7 @@ export default function AdminDashboard() {
       toast.error("Upload failed: " + (err?.message || "Unknown error"))
     } finally {
       setUploadingPic(false)
+      if (fileInputRef.current) fileInputRef.current.value = ""
     }
   }
 
@@ -225,6 +227,43 @@ export default function AdminDashboard() {
     const { error } = await supabase.from("profiles").update({ avatar_url: null }).eq("id", currentUserId)
     if (error) toast.error("Failed to remove")
     else { setMyProfile(prev => ({ ...prev, avatar_url: "" })); toast.success("Picture removed") }
+  }
+
+  // 👇 Staff avatar upload
+  const handleStaffAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file || !staffUploadTarget) return
+    if (!file.type.startsWith('image/')) { toast.error("Please select an image file"); return }
+    if (file.size > 5 * 1024 * 1024) { toast.error("Image must be less than 5MB"); return }
+    setUploadingStaffId(staffUploadTarget)
+    try {
+      const supabase = createClient()
+      const ext = file.name.split('.').pop()
+      const path = `staff-avatars/${staffUploadTarget}-${Date.now()}.${ext}`
+      const { error: upErr } = await supabase.storage.from('doctor-profiles').upload(path, file, { upsert: true })
+      if (upErr) throw upErr
+      const { data: { publicUrl } } = supabase.storage.from('doctor-profiles').getPublicUrl(path)
+      const { error: dbErr } = await supabase.from("profiles").update({ avatar_url: publicUrl }).eq("id", staffUploadTarget)
+      if (dbErr) throw dbErr
+      setStaffList(prev => prev.map(s => s.id === staffUploadTarget ? { ...s, avatar_url: publicUrl } : s))
+      toast.success("Staff picture updated")
+    } catch (err: any) {
+      toast.error("Upload failed: " + (err?.message || "Unknown error"))
+    } finally {
+      setUploadingStaffId(null)
+      setStaffUploadTarget(null)
+      if (staffFileInputRef.current) staffFileInputRef.current.value = ""
+    }
+  }
+
+  const removeStaffAvatar = async (staffId: string) => {
+    const supabase = createClient()
+    const { error } = await supabase.from("profiles").update({ avatar_url: null }).eq("id", staffId)
+    if (error) toast.error("Failed to remove")
+    else {
+      setStaffList(prev => prev.map(s => s.id === staffId ? { ...s, avatar_url: "" } : s))
+      toast.success("Picture removed")
+    }
   }
 
   const saveMyProfile = async () => {
@@ -412,7 +451,6 @@ export default function AdminDashboard() {
     return <Badge>{role}</Badge>
   }
 
-  // 👇 Refund tab hidden when financial transactions are OFF
   const navItems = [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
     { id: "roster", label: "Roster", icon: CalendarDays },
@@ -465,17 +503,53 @@ export default function AdminDashboard() {
               <Menu className="h-5 w-5" />
               <span className="text-xs font-semibold hidden sm:inline">{sidebarVisible ? "Hide Menu" : "Show Menu"}</span>
             </button>
-            <h2 className="text-lg md:text-xl font-bold text-slate-900">
-              {activeTab === "overview" ? "Clinic Overview" : activeTab === "roster" ? "Roster Management" : activeTab === "staff" ? "Staff Management" : activeTab === "refund" ? "Refund Booking" : "Clinic Settings"}
-            </h2>
+            <div>
+              <h2 className="text-lg md:text-xl font-bold text-slate-900">
+                {activeTab === "overview" ? "Clinic Overview" : activeTab === "roster" ? "Roster Management" : activeTab === "staff" ? "Staff Management" : activeTab === "refund" ? "Refund Booking" : "Clinic Settings"}
+              </h2>
+              {/* 👇 Clinic name highlighted in header */}
+              {clinicData.name && (
+                <p className="text-xs md:text-sm text-purple-600 font-semibold flex items-center gap-1 mt-0.5">
+                  <Building2 className="h-3 w-3" /> {clinicData.name}
+                </p>
+              )}
+            </div>
           </div>
           <div className="flex items-center gap-2 md:gap-3">
             {emergency && <Badge className="bg-red-100 text-red-700 border border-red-200 px-2 md:px-3 py-1 animate-pulse text-xs md:text-sm">🚨 EMERGENCY</Badge>}
-            <Button variant="outline" size="sm" onClick={handleLogout} className="text-red-500 hover:text-red-600 hover:bg-red-50 border-red-200">
-              <LogOut className="mr-2 h-4 w-4" /> <span className="hidden sm:inline">Logout</span>
-            </Button>
           </div>
         </header>
+
+        {/* 👇 Highlighted clinic banner */}
+        {clinicData.name && (
+          <div className="mx-4 md:mx-8 mt-4 md:mt-6">
+            <div className="bg-gradient-to-r from-purple-600 to-purple-700 rounded-xl p-4 md:p-5 text-white shadow-lg">
+              <div className="flex items-center justify-between gap-4 flex-wrap">
+                <div className="flex items-center gap-3">
+                  <div className="h-12 w-12 rounded-lg bg-white/20 flex items-center justify-center">
+                    <Building2 className="h-6 w-6" />
+                  </div>
+                  <div>
+                    <h3 className="text-lg md:text-xl font-bold">{clinicData.name}</h3>
+                    {clinicData.address && (
+                      <p className="text-xs md:text-sm text-purple-100 flex items-center gap-1 mt-0.5">
+                        <MapPin className="h-3 w-3" /> {clinicData.address}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Badge className={clinicData.is_transactional ? "bg-green-500 text-white" : "bg-slate-500 text-white"}>
+                    {clinicData.is_transactional ? "💰 Transactions ON" : "🔒 Privacy Mode"}
+                  </Badge>
+                  {clinicData.is_transactional && !clinicData.require_booking_fee && (
+                    <Badge className="bg-blue-500 text-white">Doctor-Fee Only</Badge>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6 md:space-y-8">
           {activeTab === "overview" && (
@@ -791,11 +865,32 @@ export default function AdminDashboard() {
                         <div className="space-y-3">
                           {filtered.map((s: any) => {
                             const doc = getDoc(s)
+                            const isUploading = uploadingStaffId === s.id
                             return (
                               <div key={s.id} className="flex items-center justify-between p-4 bg-slate-50 rounded-lg border border-slate-100 hover:shadow-sm transition-shadow gap-3">
                                 <div className="flex items-center gap-3 flex-1 min-w-0">
-                                  <div className={`h-11 w-11 rounded-full flex items-center justify-center font-bold text-white flex-shrink-0 ${s.role === 'doctor' ? 'bg-blue-600' : s.role === 'compounder' ? 'bg-emerald-600' : 'bg-purple-600'}`}>
-                                    {(s.full_name || doc?.name || s.email).charAt(0).toUpperCase()}
+                                  {/* 👇 Avatar with upload button */}
+                                  <div className="relative flex-shrink-0">
+                                    {s.avatar_url ? (
+                                      <img src={s.avatar_url} alt={s.full_name} className="h-11 w-11 rounded-full object-cover border-2 border-white shadow-sm" />
+                                    ) : (
+                                      <div className={`h-11 w-11 rounded-full flex items-center justify-center font-bold text-white ${s.role === 'doctor' ? 'bg-blue-600' : s.role === 'compounder' ? 'bg-emerald-600' : 'bg-purple-600'}`}>
+                                        {(s.full_name || doc?.name || s.email).charAt(0).toUpperCase()}
+                                      </div>
+                                    )}
+                                    {isUploading && (
+                                      <div className="absolute inset-0 rounded-full bg-black/50 flex items-center justify-center">
+                                        <Loader2 className="h-4 w-4 animate-spin text-white" />
+                                      </div>
+                                    )}
+                                    <button
+                                      onClick={() => { setStaffUploadTarget(s.id); staffFileInputRef.current?.click() }}
+                                      disabled={isUploading}
+                                      className="absolute -bottom-1 -right-1 h-5 w-5 rounded-full bg-purple-600 text-white flex items-center justify-center hover:bg-purple-700 shadow-md disabled:opacity-50"
+                                      title="Change photo"
+                                    >
+                                      <Camera className="h-2.5 w-2.5" />
+                                    </button>
                                   </div>
                                   <div className="flex-1 min-w-0">
                                     <div className="flex items-center gap-2 mb-1 flex-wrap">
@@ -813,7 +908,16 @@ export default function AdminDashboard() {
                                     )}
                                   </div>
                                 </div>
-                                <Button variant="ghost" size="sm" onClick={() => handleEditClick(s)} className="flex-shrink-0"><Edit className="h-4 w-4 text-slate-500" /></Button>
+                                <div className="flex items-center gap-1 flex-shrink-0">
+                                  {s.avatar_url && (
+                                    <Button variant="ghost" size="sm" onClick={() => removeStaffAvatar(s.id)} className="text-red-500 hover:text-red-700 hover:bg-red-50" title="Remove photo">
+                                      <Trash2 className="h-4 w-4" />
+                                    </Button>
+                                  )}
+                                  <Button variant="ghost" size="sm" onClick={() => handleEditClick(s)} className="text-slate-500 hover:text-purple-600 hover:bg-purple-50">
+                                    <Edit className="h-4 w-4" />
+                                  </Button>
+                                </div>
                               </div>
                             )
                           })}
@@ -828,7 +932,6 @@ export default function AdminDashboard() {
 
           {activeTab === "settings" && (
             <div className="max-w-2xl mx-auto space-y-6">
-              {/* 👇 My Profile with avatar upload */}
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2"><User className="h-5 w-5 text-purple-600" /> My Profile</CardTitle>
@@ -882,7 +985,6 @@ export default function AdminDashboard() {
                 </CardContent>
               </Card>
 
-              {/* 👇 Clinic settings (no financial toggle, no public link) */}
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2"><Building2 className="h-5 w-5 text-purple-600" /> Clinic Settings</CardTitle>
@@ -899,7 +1001,6 @@ export default function AdminDashboard() {
                       <Textarea value={clinicData.address} onChange={e => setClinicData({ ...clinicData, address: e.target.value })} placeholder="Full address for prescriptions and receipts" rows={3} />
                     </div>
 
-                    {/* 👇 Booking fee toggle only when financial mode is ON (controlled by superadmin) */}
                     {clinicData.is_transactional && (
                       <div className="flex items-center justify-between p-4 bg-slate-50 rounded-lg border border-slate-200">
                         <div>
@@ -927,6 +1028,9 @@ export default function AdminDashboard() {
           )}
         </div>
       </main>
+
+      {/* Hidden file input for staff avatar upload */}
+      <input ref={staffFileInputRef} type="file" accept="image/*" onChange={handleStaffAvatarUpload} className="hidden" />
     </div>
   )
 }
