@@ -42,7 +42,6 @@ export default function AdminDashboard() {
   const [rosters, setRosters] = useState<any[]>([])
   const [nowTime, setNowTime] = useState<Date | null>(null)
 
-  // 👇 NEW: Manual attendance state (same as compounder)
   const [dailyStatus, setDailyStatus] = useState<Record<string, string>>({})
   const [togglingDoctorId, setTogglingDoctorId] = useState<string | null>(null)
 
@@ -56,7 +55,6 @@ export default function AdminDashboard() {
     assignedDoctorIds: [] as string[]
   })
 
-  // 👇 NEW: Same presence logic as compounder
   const getDoctorStatus = (doctorId: string) => {
     if (!nowTime) return { status: 'loading', label: 'Loading...', color: 'slate', icon: '⚪' }
 
@@ -89,7 +87,6 @@ export default function AdminDashboard() {
         supabase.from("doctors").select("id, name, specialty, consultation_fee").eq("clinic_id", cId).eq("is_active", true).order("name"),
         supabase.from("roster").select("doctor_id, date, start_time").eq("clinic_id", cId),
         supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).eq("booking_fee_paid", true).order("created_at", { ascending: false }).limit(300),
-        // 👇 NEW: Fetch today's manual attendance
         supabase.from("doctor_daily_status").select("doctor_id, status").eq("clinic_id", cId).eq("date", todayStr)
       ])
 
@@ -115,7 +112,6 @@ export default function AdminDashboard() {
       if (ros) setRosters(ros)
       if (refunds) setRefundList(refunds)
       
-      // 👇 NEW: Build manual status map
       if (statusData) {
         const map: Record<string, string> = {}
         statusData.forEach((s: any) => { map[s.doctor_id] = s.status })
@@ -179,7 +175,6 @@ export default function AdminDashboard() {
       ch3 = supabase.channel(`roster-live-admin-${user.id}`)
         .on("postgres_changes", { event: "*", schema: "public", table: "roster", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id))
         .subscribe()
-      // 👇 NEW: Listen for manual attendance changes
       ch4 = supabase.channel(`status-live-admin-${user.id}`)
         .on("postgres_changes", { event: "*", schema: "public", table: "doctor_daily_status", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id))
         .subscribe()
@@ -197,7 +192,6 @@ export default function AdminDashboard() {
     }
   }, [])
 
-  // 👇 NEW: Toggle doctor attendance (same as compounder)
   const toggleDoctorAttendance = async (doctorId: string) => {
     if (!clinicId) return
     setTogglingDoctorId(doctorId)
@@ -283,8 +277,10 @@ export default function AdminDashboard() {
     
     if (staff.role === 'compounder') {
       const supabase = createClient()
-      const { data } = await supabase.from('compounder_assignments').select('doctor_id').eq('compounder_id', staff.id)
-      assignedIds = data?.map((a: any) => a.doctor_id) || []
+      console.log("🔍 Loading assignments for compounder:", staff.id);
+      const { data, error } = await supabase.from('compounder_assignments').select('doctor_id').eq('compounder_id', staff.id);
+      console.log("   Loaded assignments:", data, "Error:", error);
+      assignedIds = data?.map((a: any) => a.doctor_id) || [];
     }
 
     setEditingId(staff.id)
@@ -294,7 +290,9 @@ export default function AdminDashboard() {
       specialty: doc?.specialty || "", degree: doc?.degree || "", 
       designation: doc?.designation || "", fee: doc?.consultation_fee || 300,
       assignedDoctorIds: assignedIds
-    })
+    });
+    
+    console.log("✅ Form set with assignedDoctorIds:", assignedIds);
   }
 
   const handleCancelEdit = () => {
@@ -324,10 +322,30 @@ export default function AdminDashboard() {
       }
       
       if (form.role === "compounder") {
-        const { error: assignError } = await supabase.rpc('update_compounder_assignments', {
-          p_compounder_id: editingId, p_clinic_id: clinicId, p_doctor_ids: form.assignedDoctorIds
-        })
-        if (assignError) { toast.error("Assignment Error: " + assignError.message); return }
+        console.log("🔄 Saving assignments for compounder:", editingId);
+        console.log("   Doctor IDs:", form.assignedDoctorIds);
+        console.log("   Clinic ID:", clinicId);
+        
+        const { data: assignData, error: assignError } = await supabase.rpc('update_compounder_assignments', {
+          p_compounder_id: editingId,
+          p_clinic_id: clinicId,
+          p_doctor_ids: form.assignedDoctorIds
+        });
+        
+        console.log("   Result:", { data: assignData, error: assignError });
+        
+        if (assignError) {
+          console.error("❌ Assignment error:", assignError);
+          toast.error("Assignment Error: " + assignError.message);
+          return;
+        }
+        
+        if (!assignData) {
+          toast.error("Assignment failed: No data returned");
+          return;
+        }
+        
+        console.log("✅ Assignments saved successfully");
       }
 
       toast.success("Staff updated successfully")
@@ -353,10 +371,24 @@ export default function AdminDashboard() {
     }
 
     if (form.role === "compounder" && form.assignedDoctorIds.length > 0) {
-      const { error: assignError } = await supabase.rpc('update_compounder_assignments', {
-        p_compounder_id: userId, p_clinic_id: clinicId, p_doctor_ids: form.assignedDoctorIds
-      })
-      if (assignError) { toast.error("Assignment Error: " + assignError.message); return }
+      console.log("🔄 Creating assignments for new compounder:", userId);
+      console.log("   Doctor IDs:", form.assignedDoctorIds);
+      
+      const { data: assignData, error: assignError } = await supabase.rpc('update_compounder_assignments', {
+        p_compounder_id: userId,
+        p_clinic_id: clinicId,
+        p_doctor_ids: form.assignedDoctorIds
+      });
+      
+      console.log("   Result:", { data: assignData, error: assignError });
+      
+      if (assignError) {
+        console.error("❌ Assignment error:", assignError);
+        toast.error("Assignment Error: " + assignError.message);
+        return;
+      }
+      
+      console.log("✅ Assignments created successfully");
     }
 
     toast.success(`${form.fullName} created successfully!`)
@@ -460,7 +492,6 @@ export default function AdminDashboard() {
                 <Card><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-green-600">{stats.completed}</div><p className="text-xs text-slate-500 mt-1">Completed</p></CardContent></Card>
               </div>
 
-              {/* 👇 UPDATED: Live Chamber Status with manual attendance */}
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2"><Stethoscope className="h-5 w-5 text-purple-600" /> Doctor Attendance & Chamber</CardTitle>
