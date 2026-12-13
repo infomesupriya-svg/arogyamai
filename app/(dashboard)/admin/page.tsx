@@ -62,7 +62,7 @@ export default function AdminDashboard() {
         supabase.from("clinics").select("*").eq("id", cId).single(),
         supabase.from("profiles").select("id, email, role, full_name, phone, doctors(id, name, specialty, degree, designation, consultation_fee)").eq("clinic_id", cId).order("role"),
         supabase.from("doctors").select("id, name, specialty, consultation_fee").eq("clinic_id", cId).eq("is_active", true).order("name"),
-        supabase.from("roster").select("doctor_id, date, start_time, end_time").eq("clinic_id", cId),
+        supabase.from("roster").select("doctor_id, date, start_time").eq("clinic_id", cId),
         supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).eq("booking_fee_paid", true).order("created_at", { ascending: false }).limit(300),
       ])
 
@@ -154,17 +154,19 @@ export default function AdminDashboard() {
     }
   }, [])
 
+  // 👇 UPDATED: Only uses arrival time now
   const getDoctorStatus = (doctorId: string) => {
     if (!nowTime) return { status: 'off-duty', label: 'Loading...', color: 'slate', icon: '⚪' }
     const todayStr = `${nowTime.getFullYear()}-${String(nowTime.getMonth() + 1).padStart(2, "0")}-${String(nowTime.getDate()).padStart(2, "0")}`
     const todayRoster = rosters.find((r: any) => r.doctor_id === doctorId && r.date === todayStr)
     if (!todayRoster) return { status: 'off-duty', label: 'Off Duty Today', color: 'slate', icon: '⚪' }
+    
     const nowMins = nowTime.getHours() * 60 + nowTime.getMinutes()
     const [sh, sm] = todayRoster.start_time.split(':').map(Number)
-    const [eh, em] = todayRoster.end_time.split(':').map(Number)
-    if (nowMins < sh * 60 + sm) return { status: 'upcoming', label: `Arrives ${todayRoster.start_time.slice(0, 5)}`, color: 'amber', icon: '🟡' }
-    if (nowMins <= eh * 60 + em) return { status: 'in-chamber', label: 'In Chamber Now', color: 'green', icon: '🟢' }
-    return { status: 'ended', label: 'Shift Ended', color: 'red', icon: '🔴' }
+    const startMins = sh * 60 + sm
+
+    if (nowMins < startMins) return { status: 'upcoming', label: `Arrives ${todayRoster.start_time.slice(0, 5)}`, color: 'amber', icon: '🟡' }
+    return { status: 'in-chamber', label: 'In Chamber Now', color: 'green', icon: '🟢' }
   }
 
   const toggleEmergency = async () => {
@@ -250,65 +252,26 @@ export default function AdminDashboard() {
     const supabase = createClient()
 
     if (editingId) {
-      const { error: profileError } = await supabase.from("profiles").update({ 
-        full_name: form.fullName, 
-        phone: form.phone 
-      }).eq("id", editingId)
-      
-      if (profileError) { 
-        toast.error("Profile Update Error: " + profileError.message)
-        return 
-      }
+      const { error: profileError } = await supabase.from("profiles").update({ full_name: form.fullName, phone: form.phone }).eq("id", editingId)
+      if (profileError) { toast.error("Profile Update Error: " + profileError.message); return }
       
       if (form.role === "doctor") {
         const staffMember = staffList.find((s: any) => s.id === editingId)
         const doctorRecord = getDoc(staffMember)
-        
         if (doctorRecord?.id) {
-          const { error: docError } = await supabase.from("doctors")
-            .update({ 
-              name: form.fullName, 
-              specialty: form.specialty, 
-              degree: form.degree, 
-              designation: form.designation, 
-              consultation_fee: form.fee 
-            })
-            .eq("id", doctorRecord.id)
-          
-          if (docError) { 
-            toast.error("Doctor Update Error: " + docError.message)
-            return 
-          }
+          const { error: docError } = await supabase.from("doctors").update({ name: form.fullName, specialty: form.specialty, degree: form.degree, designation: form.designation, consultation_fee: form.fee }).eq("id", doctorRecord.id)
+          if (docError) { toast.error("Doctor Update Error: " + docError.message); return }
         } else {
-          const { error: docError } = await supabase.from("doctors").insert({ 
-            clinic_id: clinicId, 
-            user_id: editingId, 
-            name: form.fullName, 
-            specialty: form.specialty, 
-            degree: form.degree, 
-            designation: form.designation, 
-            consultation_fee: form.fee, 
-            is_active: true 
-          })
-          
-          if (docError) { 
-            toast.error("Doctor Create Error: " + docError.message)
-            return 
-          }
+          const { error: docError } = await supabase.from("doctors").insert({ clinic_id: clinicId, user_id: editingId, name: form.fullName, specialty: form.specialty, degree: form.degree, designation: form.designation, consultation_fee: form.fee, is_active: true })
+          if (docError) { toast.error("Doctor Create Error: " + docError.message); return }
         }
       }
       
-      // 👇 USE SECURE FUNCTION for compounder assignments
       if (form.role === "compounder") {
         const { error: assignError } = await supabase.rpc('update_compounder_assignments', {
-          p_compounder_id: editingId,
-          p_clinic_id: clinicId,
-          p_doctor_ids: form.assignedDoctorIds
+          p_compounder_id: editingId, p_clinic_id: clinicId, p_doctor_ids: form.assignedDoctorIds
         })
-        if (assignError) {
-          toast.error("Assignment Error: " + assignError.message)
-          return
-        }
+        if (assignError) { toast.error("Assignment Error: " + assignError.message); return }
       }
 
       toast.success("Staff updated successfully")
@@ -317,68 +280,27 @@ export default function AdminDashboard() {
       return
     }
 
-    // CREATE NEW STAFF
     if (!form.password) { toast.error("Password is required"); return }
-    
-    const { data: authData, error: authError } = await supabase.auth.signUp({ 
-      email: form.email, 
-      password: form.password 
-    })
-    
-    if (authError) { 
-      toast.error("Auth Error: " + authError.message)
-      return 
-    }
-    if (!authData.user) { 
-      toast.error("Failed to create user")
-      return 
-    }
+    const { data: authData, error: authError } = await supabase.auth.signUp({ email: form.email, password: form.password })
+    if (authError) { toast.error("Auth Error: " + authError.message); return }
+    if (!authData.user) { toast.error("Failed to create user"); return }
 
     const userId = authData.user.id
-    
     const { error: profileError } = await supabase.rpc('create_staff_profile', {
-      p_id: userId,
-      p_email: form.email,
-      p_role: form.role,
-      p_clinic_id: clinicId,
-      p_full_name: form.fullName,
-      p_phone: form.phone
+      p_id: userId, p_email: form.email, p_role: form.role, p_clinic_id: clinicId, p_full_name: form.fullName, p_phone: form.phone
     })
-    
-    if (profileError) { 
-      toast.error("Profile Error: " + profileError.message)
-      return 
-    }
+    if (profileError) { toast.error("Profile Error: " + profileError.message); return }
 
     if (form.role === "doctor") {
-      const { error: docError } = await supabase.from("doctors").insert({ 
-        clinic_id: clinicId, 
-        user_id: userId, 
-        name: form.fullName, 
-        specialty: form.specialty, 
-        degree: form.degree, 
-        designation: form.designation, 
-        consultation_fee: form.fee, 
-        is_active: true 
-      })
-      
-      if (docError) { 
-        toast.error("Doctor Record Error: " + docError.message)
-        return 
-      }
+      const { error: docError } = await supabase.from("doctors").insert({ clinic_id: clinicId, user_id: userId, name: form.fullName, specialty: form.specialty, degree: form.degree, designation: form.designation, consultation_fee: form.fee, is_active: true })
+      if (docError) { toast.error("Doctor Record Error: " + docError.message); return }
     }
 
-    // 👇 USE SECURE FUNCTION for compounder assignments
     if (form.role === "compounder" && form.assignedDoctorIds.length > 0) {
       const { error: assignError } = await supabase.rpc('update_compounder_assignments', {
-        p_compounder_id: userId,
-        p_clinic_id: clinicId,
-        p_doctor_ids: form.assignedDoctorIds
+        p_compounder_id: userId, p_clinic_id: clinicId, p_doctor_ids: form.assignedDoctorIds
       })
-      if (assignError) {
-        toast.error("Assignment Error: " + assignError.message)
-        return
-      }
+      if (assignError) { toast.error("Assignment Error: " + assignError.message); return }
     }
 
     toast.success(`${form.fullName} created successfully!`)
@@ -493,13 +415,13 @@ export default function AdminDashboard() {
                       {doctors.map((doc: any) => {
                         const st = getDoctorStatus(doc.id)
                         return (
-                          <div key={doc.id} className={`p-4 rounded-lg border ${st.status === 'in-chamber' ? 'bg-green-50 border-green-200' : st.status === 'upcoming' ? 'bg-amber-50 border-amber-200' : st.status === 'ended' ? 'bg-red-50 border-red-200' : 'bg-slate-50 border-slate-200'}`}>
+                          <div key={doc.id} className={`p-4 rounded-lg border ${st.status === 'in-chamber' ? 'bg-green-50 border-green-200' : st.status === 'upcoming' ? 'bg-amber-50 border-amber-200' : 'bg-slate-50 border-slate-200'}`}>
                             <div className="flex items-start justify-between mb-2">
                               <div><p className="font-bold text-slate-900">{doc.name || "Doctor"}</p><p className="text-xs text-slate-500">{doc.specialty || 'General'}</p></div>
                               <span className="text-xl">{st.icon}</span>
                             </div>
                             <div className="flex items-center justify-between">
-                              <span className={`text-xs font-semibold ${st.color === 'green' ? 'text-green-700' : st.color === 'amber' ? 'text-amber-700' : st.color === 'red' ? 'text-red-700' : 'text-slate-500'}`}>{st.label}</span>
+                              <span className={`text-xs font-semibold ${st.color === 'green' ? 'text-green-700' : st.color === 'amber' ? 'text-amber-700' : 'text-slate-500'}`}>{st.label}</span>
                               {clinicData.is_transactional && <span className="text-xs text-slate-400">₹{doc.consultation_fee}</span>}
                             </div>
                           </div>

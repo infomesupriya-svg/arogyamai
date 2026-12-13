@@ -28,34 +28,31 @@ export default function CompounderDashboard() {
     patientName: "", phone: "", altPhone: "", doctorId: "", payBooking: false, payConsult: false
   })
 
+  // 👇 UPDATED: Only uses arrival time now
   const getDoctorStatus = (doctorId: string) => {
     if (!nowTime) return { status: 'off-duty', label: 'Loading...', color: 'slate', icon: '⚪' }
     const todayStr = `${nowTime.getFullYear()}-${String(nowTime.getMonth() + 1).padStart(2, "0")}-${String(nowTime.getDate()).padStart(2, "0")}`
     const todayRoster = rosters.find((r: any) => r.doctor_id === doctorId && r.date === todayStr)
     if (!todayRoster) return { status: 'off-duty', label: 'Off Duty Today', color: 'slate', icon: '⚪' }
+    
     const nowMins = nowTime.getHours() * 60 + nowTime.getMinutes()
     const [sh, sm] = todayRoster.start_time.split(':').map(Number)
-    const [eh, em] = todayRoster.end_time.split(':').map(Number)
-    if (nowMins < sh * 60 + sm) return { status: 'upcoming', label: `Arrives ${todayRoster.start_time.slice(0, 5)}`, color: 'amber', icon: '🟡' }
-    if (nowMins <= eh * 60 + em) return { status: 'in-chamber', label: 'In Chamber Now', color: 'green', icon: '🟢' }
-    return { status: 'ended', label: 'Shift Ended', color: 'red', icon: '🔴' }
+    const startMins = sh * 60 + sm
+
+    if (nowMins < startMins) return { status: 'upcoming', label: `Arrives ${todayRoster.start_time.slice(0, 5)}`, color: 'amber', icon: '🟡' }
+    return { status: 'in-chamber', label: 'In Chamber Now', color: 'green', icon: '🟢' }
   }
 
-  // 👇 UPDATED: Filters doctors based on assignments
   const loadAll = async (supabase: any, cId: string, userId: string) => {
-    // 1. Fetch assignments for this compounder
     const { data: assignments } = await supabase.from("compounder_assignments").select("doctor_id").eq("compounder_id", userId);
     const assignedIds = assignments?.map((a: any) => a.doctor_id) || [];
 
-    // 2. Build doctor query
     let docsQuery = supabase.from("doctors").select("id, name, specialty, consultation_fee").eq("clinic_id", cId).eq("is_active", true);
-    if (assignedIds.length > 0) {
-      docsQuery = docsQuery.in("id", assignedIds);
-    }
+    if (assignedIds.length > 0) docsQuery = docsQuery.in("id", assignedIds);
     const docsRes = await docsQuery.order("name");
 
     const [rosRes, apptsRes] = await Promise.all([
-      supabase.from("roster").select("doctor_id, date, start_time, end_time").eq("clinic_id", cId),
+      supabase.from("roster").select("doctor_id, date, start_time").eq("clinic_id", cId),
       supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).in("status", ["waiting", "booked", "in_consultation"]).order("created_at", { ascending: true })
     ])
 
@@ -78,13 +75,13 @@ export default function CompounderDashboard() {
       if (!profile || profile.role !== "compounder") { router.replace("/login"); return }
       
       setClinicId(profile.clinic_id)
-      setCompounderUserId(user.id) // 👇 Store user ID
+      setCompounderUserId(user.id)
       setNowTime(new Date())
 
       const { data: clinic } = await supabase.from("clinics").select("is_transactional, require_booking_fee").eq("id", profile.clinic_id).single()
       if (clinic) setClinicSettings({ is_transactional: clinic.is_transactional !== false, require_booking_fee: clinic.require_booking_fee !== false })
 
-      await loadAll(supabase, profile.clinic_id, user.id) // 👇 Pass user ID
+      await loadAll(supabase, profile.clinic_id, user.id)
       if (cancelled) return setLoading(false)
 
       chAppts = supabase.channel(`appts-live-comp-${user.id}`)
@@ -122,14 +119,9 @@ export default function CompounderDashboard() {
     const bookingApplicable = clinicSettings.is_transactional && clinicSettings.require_booking_fee
 
     const { error } = await supabase.from("appointments").insert({
-      clinic_id: clinicId,
-      doctor_id: form.doctorId,
-      patient_name: form.patientName,
-      patient_phone: form.phone,
-      patient_alt_phone: form.altPhone || null,
-      token_number: queue.length + 1,
-      status: "waiting",
-      appointment_time: new Date().toISOString(),
+      clinic_id: clinicId, doctor_id: form.doctorId, patient_name: form.patientName,
+      patient_phone: form.phone, patient_alt_phone: form.altPhone || null,
+      token_number: queue.length + 1, status: "waiting", appointment_time: new Date().toISOString(),
       booking_fee_paid: bookingApplicable ? form.payBooking : true,
       consultation_fee_paid: form.payConsult,
       booking_fee_amount: bookingApplicable ? 100 : 0,
@@ -141,7 +133,7 @@ export default function CompounderDashboard() {
       const collected = (bookingApplicable && form.payBooking ? 100 : 0) + (form.payConsult ? (doc?.consultation_fee || 0) : 0)
       toast.success(`✅ ${form.patientName} added (Token #${queue.length + 1})${collected > 0 ? ` • ₹${collected} collected` : ""}`)
       setForm({ patientName: "", phone: "", altPhone: "", doctorId: "", payBooking: false, payConsult: false })
-      loadAll(supabase, clinicId, compounderUserId) // 👇 Pass user ID
+      loadAll(supabase, clinicId, compounderUserId)
     }
   }
 
@@ -161,8 +153,7 @@ export default function CompounderDashboard() {
 
   const callPatient = async (appt: any) => {
     const supabase = createClient()
-    const { data: busy } = await supabase.from("appointments")
-      .select("id").eq("doctor_id", appt.doctor_id).eq("status", "in_consultation").limit(1)
+    const { data: busy } = await supabase.from("appointments").select("id").eq("doctor_id", appt.doctor_id).eq("status", "in_consultation").limit(1)
     if (busy && busy.length > 0) {
       toast.error("🔒 This doctor is still in consultation. Please wait.")
       if (clinicId && compounderUserId) loadAll(supabase, clinicId, compounderUserId)
@@ -198,7 +189,6 @@ export default function CompounderDashboard() {
   }
 
   const busyDoctorIds = new Set(inConsult.map((a: any) => a.doctor_id))
-
   const nextCallIdByDoctor: Record<string, string> = {}
   queue.forEach((a: any) => {
     if (getPaymentStep(a) !== "call") return
@@ -312,7 +302,7 @@ export default function CompounderDashboard() {
                       const st = getDoctorStatus(doc.id)
                       const busy = busyDoctorIds.has(doc.id)
                       return (
-                        <div key={doc.id} className={`p-4 rounded-lg border ${busy ? 'bg-amber-50 border-amber-300' : st.status === 'in-chamber' ? 'bg-green-50 border-green-200' : st.status === 'upcoming' ? 'bg-amber-50 border-amber-200' : st.status === 'ended' ? 'bg-red-50 border-red-200' : 'bg-slate-50 border-slate-200'}`}>
+                        <div key={doc.id} className={`p-4 rounded-lg border ${busy ? 'bg-amber-50 border-amber-300' : st.status === 'in-chamber' ? 'bg-green-50 border-green-200' : st.status === 'upcoming' ? 'bg-amber-50 border-amber-200' : 'bg-slate-50 border-slate-200'}`}>
                           <div className="flex items-start justify-between mb-2">
                             <div className="min-w-0">
                               <p className="font-bold text-slate-900 truncate">{doc.name || "Doctor"}</p>
@@ -321,7 +311,7 @@ export default function CompounderDashboard() {
                             <span className="text-xl">{busy ? '🔒' : st.icon}</span>
                           </div>
                           <div className="flex items-center justify-between">
-                            <span className={`text-xs font-semibold ${busy ? 'text-amber-700' : st.color === 'green' ? 'text-green-700' : st.color === 'amber' ? 'text-amber-700' : st.color === 'red' ? 'text-red-700' : 'text-slate-500'}`}>
+                            <span className={`text-xs font-semibold ${busy ? 'text-amber-700' : st.color === 'green' ? 'text-green-700' : st.color === 'amber' ? 'text-amber-700' : 'text-slate-500'}`}>
                               {busy ? 'In Consultation' : st.label}
                             </span>
                             {clinicSettings.is_transactional && <span className="text-xs font-semibold text-slate-500">₹{doc.consultation_fee || 0}</span>}
