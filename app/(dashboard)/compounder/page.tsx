@@ -340,16 +340,27 @@ export default function CompounderDashboard() {
                 <div><Label className="text-xs">Mobile Number * (10-digit)</Label><Input type="tel" inputMode="numeric" maxLength={10} value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value.replace(/\D/g, "") })} required placeholder="9876543210" /></div>
                 <div><Label className="text-xs">Alternative Number (Optional)</Label><Input type="tel" inputMode="numeric" maxLength={10} value={form.altPhone} onChange={e => setForm({ ...form, altPhone: e.target.value.replace(/\D/g, "") })} placeholder="9876543210" /></div>
                 <div>
-                  <Label className="text-xs">Select Doctor *</Label>
-                  <select value={form.doctorId} onChange={e => setForm({ ...form, doctorId: e.target.value })} required className="w-full border border-slate-200 rounded-md px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-purple-500">
-                    <option value="" disabled>Choose a doctor</option>
-                    {doctors.map((doc: any) => {
-                      const st = getDoctorStatus(doc.id)
-                      const busy = busyDoctorIds.has(doc.id)
-                      return <option key={doc.id} value={doc.id}>{doc.name || "Doctor"} — {busy ? "🔴 In Consultation" : st.label}{clinicSettings.is_transactional && doc.consultation_fee ? ` (₹${doc.consultation_fee})` : ""}</option>
-                    })}
-                  </select>
-                </div>
+  <Label className="text-xs">Select Doctor *</Label>
+  <select value={form.doctorId} onChange={e => setForm({ ...form, doctorId: e.target.value })} required className="w-full border border-slate-200 rounded-md px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-purple-500">
+    <option value="" disabled>Choose a doctor</option>
+    {doctors.map((doc: any) => {
+      const st = getDoctorStatus(doc.id)
+      const busy = busyDoctorIds.has(doc.id)
+      // 👇 Map status to colored dot emoji
+      const dot = st.color === 'green' ? '🟢' : st.color === 'amber' ? '🟡' : st.color === 'red' ? '🔴' : '⚪'
+      const statusLabel = busy ? '🔒 In Consultation' : st.label
+      const feeLabel = clinicSettings.is_transactional && doc.consultation_fee ? ` • ₹${doc.consultation_fee}` : ''
+      return <option key={doc.id} value={doc.id}>{dot} {doc.name || "Doctor"} — {statusLabel}{feeLabel}</option>
+    })}
+  </select>
+  {/* 👇 Live legend below dropdown for quick reference */}
+  <div className="flex flex-wrap gap-2 mt-2 text-[10px] text-slate-500">
+    <span>🟢 Present</span>
+    <span>🟡 Expected</span>
+    <span>🔴 Late / Left</span>
+    <span>⚪ Off Duty</span>
+  </div>
+</div>
 
                 {clinicSettings.is_transactional && selectedFormDoctor && (
                   <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
