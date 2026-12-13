@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useMemo } from "react"
+import { useState, useEffect, useMemo, useRef } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { LogOut, LayoutDashboard, CalendarDays, Users, AlertTriangle, Activity, Clock, Shield, Stethoscope, GraduationCap, Briefcase, Edit, X, Save, Settings, Building2, Menu, XCircle, RotateCcw, Search, Phone, Info, CheckCircle2, DoorOpen, Loader2 } from "lucide-react"
+import { LogOut, LayoutDashboard, CalendarDays, Users, AlertTriangle, Activity, Clock, Shield, Stethoscope, GraduationCap, Briefcase, Edit, X, Save, Settings, Building2, Menu, XCircle, RotateCcw, Search, Phone, Info, CheckCircle2, DoorOpen, Loader2, Camera, Upload, Trash2, User } from "lucide-react"
 import RosterManager from "@/components/roster-manager"
 import { toast } from "sonner"
 
@@ -30,6 +30,7 @@ export default function AdminDashboard() {
   const [loading, setLoading] = useState(true)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [sidebarVisible, setSidebarVisible] = useState(true)
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null)
 
   const [clinicData, setClinicData] = useState({
     name: "", address: "", token_prefix: "A",
@@ -37,6 +38,12 @@ export default function AdminDashboard() {
     is_transactional: true
   })
   const [savingSettings, setSavingSettings] = useState(false)
+
+  // 👇 Admin's own profile
+  const [myProfile, setMyProfile] = useState({ full_name: "", phone: "", avatar_url: "" })
+  const [savingProfile, setSavingProfile] = useState(false)
+  const [uploadingPic, setUploadingPic] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
   const [doctors, setDoctors] = useState<any[]>([])
   const [rosters, setRosters] = useState<any[]>([])
@@ -57,19 +64,15 @@ export default function AdminDashboard() {
 
   const getDoctorStatus = (doctorId: string) => {
     if (!nowTime) return { status: 'loading', label: 'Loading...', color: 'slate', icon: '⚪' }
-
     const manual = dailyStatus[doctorId]
     if (manual === 'arrived') return { status: 'present', label: 'In Chamber (Present)', color: 'green', icon: '🟢' }
     if (manual === 'left') return { status: 'left', label: 'Left for Day', color: 'red', icon: '🔴' }
-
     const todayStr = `${nowTime.getFullYear()}-${String(nowTime.getMonth() + 1).padStart(2, "0")}-${String(nowTime.getDate()).padStart(2, "0")}`
     const todayRoster = rosters.find((r: any) => r.doctor_id === doctorId && r.date === todayStr)
     if (!todayRoster) return { status: 'off-duty', label: 'Off Duty Today', color: 'slate', icon: '⚪' }
-
     const nowMins = nowTime.getHours() * 60 + nowTime.getMinutes()
     const [sh, sm] = todayRoster.start_time.split(':').map(Number)
     const startMins = sh * 60 + sm
-
     if (nowMins < startMins) return { status: 'expected', label: `Expected ${todayRoster.start_time.slice(0, 5)}`, color: 'amber', icon: '🟡' }
     return { status: 'late', label: 'Late — Not Arrived', color: 'red', icon: '🔴' }
   }
@@ -111,14 +114,12 @@ export default function AdminDashboard() {
       if (docs) setDoctors(docs)
       if (ros) setRosters(ros)
       if (refunds) setRefundList(refunds)
-      
+
       if (statusData) {
         const map: Record<string, string> = {}
         statusData.forEach((s: any) => { map[s.doctor_id] = s.status })
         setDailyStatus(map)
-      } else {
-        setDailyStatus({})
-      }
+      } else setDailyStatus({})
 
       if (clinic) {
         setEmergency(!!clinic.emergency_mode)
@@ -147,7 +148,7 @@ export default function AdminDashboard() {
       if (!user || cancelled) return
 
       const { data: profile, error } = await supabase.from("profiles")
-        .select("clinic_id, role, platform_admin")
+        .select("clinic_id, role, platform_admin, full_name, phone, avatar_url")
         .eq("id", user.id).single()
 
       if (error || !profile) { setLoading(false); return }
@@ -155,6 +156,8 @@ export default function AdminDashboard() {
       if (profile.role !== "admin") { setLoading(false); return }
       if (!profile.clinic_id) { setLoading(false); return }
 
+      setCurrentUserId(user.id)
+      setMyProfile({ full_name: profile.full_name || "", phone: profile.phone || "", avatar_url: profile.avatar_url || "" })
       setClinicId(profile.clinic_id)
       setNowTime(new Date())
       await loadData(supabase, profile.clinic_id)
@@ -192,24 +195,60 @@ export default function AdminDashboard() {
     }
   }, [])
 
+  // 👇 Avatar upload
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    if (!file.type.startsWith('image/')) { toast.error("Please select an image file"); return }
+    if (file.size > 5 * 1024 * 1024) { toast.error("Image must be less than 5MB"); return }
+    setUploadingPic(true)
+    try {
+      const supabase = createClient()
+      const ext = file.name.split('.').pop()
+      const path = `admin-avatars/${currentUserId}-${Date.now()}.${ext}`
+      const { error: upErr } = await supabase.storage.from('doctor-profiles').upload(path, file, { upsert: true })
+      if (upErr) throw upErr
+      const { data: { publicUrl } } = supabase.storage.from('doctor-profiles').getPublicUrl(path)
+      const { error: dbErr } = await supabase.from("profiles").update({ avatar_url: publicUrl }).eq("id", currentUserId)
+      if (dbErr) throw dbErr
+      setMyProfile(prev => ({ ...prev, avatar_url: publicUrl }))
+      toast.success("Profile picture updated")
+    } catch (err: any) {
+      toast.error("Upload failed: " + (err?.message || "Unknown error"))
+    } finally {
+      setUploadingPic(false)
+    }
+  }
+
+  const removeAvatar = async () => {
+    const supabase = createClient()
+    const { error } = await supabase.from("profiles").update({ avatar_url: null }).eq("id", currentUserId)
+    if (error) toast.error("Failed to remove")
+    else { setMyProfile(prev => ({ ...prev, avatar_url: "" })); toast.success("Picture removed") }
+  }
+
+  const saveMyProfile = async () => {
+    if (!currentUserId) return
+    setSavingProfile(true)
+    const supabase = createClient()
+    const { error } = await supabase.from("profiles").update({
+      full_name: myProfile.full_name, phone: myProfile.phone
+    }).eq("id", currentUserId)
+    if (error) toast.error("Save failed: " + error.message)
+    else toast.success("Profile saved")
+    setSavingProfile(false)
+  }
+
   const toggleDoctorAttendance = async (doctorId: string) => {
     if (!clinicId) return
     setTogglingDoctorId(doctorId)
     const supabase = createClient()
     const currentStatus = dailyStatus[doctorId]
     const todayStr = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-${String(new Date().getDate()).padStart(2, "0")}`
-
-    let newStatus: string
-    if (currentStatus === 'arrived') newStatus = 'left'
-    else newStatus = 'arrived'
-
+    const newStatus = currentStatus === 'arrived' ? 'left' : 'arrived'
     const { error } = await supabase.from("doctor_daily_status").upsert({
-      clinic_id: clinicId,
-      doctor_id: doctorId,
-      date: todayStr,
-      status: newStatus
+      clinic_id: clinicId, doctor_id: doctorId, date: todayStr, status: newStatus
     }, { onConflict: 'clinic_id,doctor_id,date' })
-
     if (error) toast.error("Failed to update status: " + error.message)
     else {
       const doctor = doctors.find((d: any) => d.id === doctorId)
@@ -233,7 +272,7 @@ export default function AdminDashboard() {
 
   const refundBookingFee = async (appt: any) => {
     const amount = appt.booking_fee_amount || 100
-    if (!confirm(`Refund ₹${amount} booking fee to ${appt.patient_name}?\n\n(This records the refund — return the cash/UPI at the counter.)`)) return
+    if (!confirm(`Refund ₹${amount} booking fee to ${appt.patient_name}?`)) return
     const supabase = createClient()
     const { error } = await supabase.from("appointments")
       .update({ booking_fee_refunded: true, refunded_at: new Date().toISOString() })
@@ -261,7 +300,7 @@ export default function AdminDashboard() {
     const supabase = createClient()
     const { error } = await supabase.from("clinics").update({
       name: clinicData.name, address: clinicData.address, token_prefix: clinicData.token_prefix,
-      require_booking_fee: clinicData.require_booking_fee, is_transactional: clinicData.is_transactional
+      require_booking_fee: clinicData.require_booking_fee
     }).eq("id", clinicId)
     if (error) toast.error("Failed to save settings")
     else toast.success("Clinic settings updated successfully")
@@ -269,30 +308,23 @@ export default function AdminDashboard() {
   }
 
   const toggleBookingMode = () => setClinicData({ ...clinicData, require_booking_fee: !clinicData.require_booking_fee })
-  const toggleTransactional = () => setClinicData({ ...clinicData, is_transactional: !clinicData.is_transactional, require_booking_fee: !clinicData.is_transactional ? false : clinicData.require_booking_fee })
 
   const handleEditClick = async (staff: any) => {
     const doc = getDoc(staff)
     let assignedIds: string[] = []
-    
     if (staff.role === 'compounder') {
       const supabase = createClient()
-      console.log("🔍 Loading assignments for compounder:", staff.id);
-      const { data, error } = await supabase.from('compounder_assignments').select('doctor_id').eq('compounder_id', staff.id);
-      console.log("   Loaded assignments:", data, "Error:", error);
-      assignedIds = data?.map((a: any) => a.doctor_id) || [];
+      const { data } = await supabase.from('compounder_assignments').select('doctor_id').eq('compounder_id', staff.id)
+      assignedIds = data?.map((a: any) => a.doctor_id) || []
     }
-
     setEditingId(staff.id)
-    setForm({ 
-      email: staff.email, password: "", role: staff.role, 
-      fullName: staff.full_name || doc?.name || "", phone: staff.phone || "", 
-      specialty: doc?.specialty || "", degree: doc?.degree || "", 
+    setForm({
+      email: staff.email, password: "", role: staff.role,
+      fullName: staff.full_name || doc?.name || "", phone: staff.phone || "",
+      specialty: doc?.specialty || "", degree: doc?.degree || "",
       designation: doc?.designation || "", fee: doc?.consultation_fee || 300,
       assignedDoctorIds: assignedIds
-    });
-    
-    console.log("✅ Form set with assignedDoctorIds:", assignedIds);
+    })
   }
 
   const handleCancelEdit = () => {
@@ -300,49 +332,16 @@ export default function AdminDashboard() {
     setForm({ email: "", password: "", role: "doctor", fullName: "", phone: "", specialty: "", degree: "", designation: "", fee: 300, assignedDoctorIds: [] })
   }
 
-  // 👇 NEW: Direct table operations instead of RPC
   const saveCompounderAssignments = async (compounderId: string, doctorIds: string[]) => {
     const supabase = createClient()
-    
-    console.log("🔄 Saving assignments directly to table:");
-    console.log("   Compounder ID:", compounderId);
-    console.log("   Doctor IDs:", doctorIds);
-    console.log("   Clinic ID:", clinicId);
-
-    // Step 1: Delete all existing assignments for this compounder
-    const { error: deleteError } = await supabase
-      .from('compounder_assignments')
-      .delete()
-      .eq('compounder_id', compounderId);
-
-    if (deleteError) {
-      console.error("❌ Delete error:", deleteError);
-      throw new Error("Failed to clear old assignments: " + deleteError.message);
-    }
-    console.log("   ✅ Deleted old assignments");
-
-    // Step 2: Insert new assignments (if any)
+    const { error: deleteError } = await supabase.from('compounder_assignments').delete().eq('compounder_id', compounderId)
+    if (deleteError) throw new Error("Failed to clear old assignments: " + deleteError.message)
     if (doctorIds.length > 0) {
-      const inserts = doctorIds.map(docId => ({
-        clinic_id: clinicId,
-        compounder_id: compounderId,
-        doctor_id: docId
-      }));
-
-      const { error: insertError } = await supabase
-        .from('compounder_assignments')
-        .insert(inserts);
-
-      if (insertError) {
-        console.error("❌ Insert error:", insertError);
-        throw new Error("Failed to save new assignments: " + insertError.message);
-      }
-      console.log("   ✅ Inserted", doctorIds.length, "new assignments");
-    } else {
-      console.log("   ℹ️ No assignments to insert (empty list = access to all doctors)");
+      const inserts = doctorIds.map(docId => ({ clinic_id: clinicId, compounder_id: compounderId, doctor_id: docId }))
+      const { error: insertError } = await supabase.from('compounder_assignments').insert(inserts)
+      if (insertError) throw new Error("Failed to save new assignments: " + insertError.message)
     }
-
-    return true;
+    return true
   }
 
   const handleSaveStaff = async (e: React.FormEvent) => {
@@ -353,7 +352,6 @@ export default function AdminDashboard() {
     if (editingId) {
       const { error: profileError } = await supabase.from("profiles").update({ full_name: form.fullName, phone: form.phone }).eq("id", editingId)
       if (profileError) { toast.error("Profile Update Error: " + profileError.message); return }
-      
       if (form.role === "doctor") {
         const staffMember = staffList.find((s: any) => s.id === editingId)
         const doctorRecord = getDoc(staffMember)
@@ -365,18 +363,10 @@ export default function AdminDashboard() {
           if (docError) { toast.error("Doctor Create Error: " + docError.message); return }
         }
       }
-      
-      // 👇 DIRECT TABLE OPERATIONS for compounder assignments
       if (form.role === "compounder") {
-        try {
-          await saveCompounderAssignments(editingId, form.assignedDoctorIds);
-          toast.success("Assignments saved successfully");
-        } catch (err: any) {
-          toast.error(err.message || "Failed to save assignments");
-          return;
-        }
+        try { await saveCompounderAssignments(editingId, form.assignedDoctorIds); toast.success("Assignments saved") }
+        catch (err: any) { toast.error(err.message || "Failed to save assignments"); return }
       }
-
       toast.success("Staff updated successfully")
       handleCancelEdit()
       await loadData(supabase, clinicId)
@@ -399,14 +389,9 @@ export default function AdminDashboard() {
       if (docError) { toast.error("Doctor Record Error: " + docError.message); return }
     }
 
-    // 👇 DIRECT TABLE OPERATIONS for new compounder assignments
     if (form.role === "compounder" && form.assignedDoctorIds.length > 0) {
-      try {
-        await saveCompounderAssignments(userId, form.assignedDoctorIds);
-      } catch (err: any) {
-        toast.error(err.message || "Failed to save assignments");
-        return;
-      }
+      try { await saveCompounderAssignments(userId, form.assignedDoctorIds) }
+      catch (err: any) { toast.error(err.message || "Failed to save assignments"); return }
     }
 
     toast.success(`${form.fullName} created successfully!`)
@@ -427,11 +412,12 @@ export default function AdminDashboard() {
     return <Badge>{role}</Badge>
   }
 
+  // 👇 Refund tab hidden when financial transactions are OFF
   const navItems = [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
     { id: "roster", label: "Roster", icon: CalendarDays },
     { id: "staff", label: "Staff", icon: Users },
-    { id: "refund", label: "Refund Booking", icon: RotateCcw },
+    ...(clinicData.is_transactional ? [{ id: "refund", label: "Refund Booking", icon: RotateCcw }] : []),
     { id: "settings", label: "Settings", icon: Settings },
   ] as const
 
@@ -444,10 +430,16 @@ export default function AdminDashboard() {
       <aside className={`fixed md:static inset-y-0 left-0 z-50 w-64 bg-slate-900 text-slate-100 flex flex-col transform transition-transform duration-200 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0 ${!sidebarVisible ? "md:hidden" : ""}`}>
         <div className="p-6 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-lg bg-purple-600 flex items-center justify-center text-white font-bold text-xl">D</div>
-            <div>
+            {myProfile.avatar_url ? (
+              <img src={myProfile.avatar_url} alt="Admin" className="h-10 w-10 rounded-lg object-cover border-2 border-purple-500" />
+            ) : (
+              <div className="h-10 w-10 rounded-lg bg-purple-600 flex items-center justify-center text-white font-bold text-xl">
+                {(myProfile.full_name || "A").charAt(0).toUpperCase()}
+              </div>
+            )}
+            <div className="min-w-0">
               <h1 className="font-bold text-lg">DrClinic</h1>
-              <p className="text-xs text-slate-400">Admin Control Room</p>
+              <p className="text-xs text-slate-400 truncate">Admin Control Room</p>
             </div>
           </div>
           <button onClick={() => setSidebarOpen(false)} className="md:hidden text-slate-400 hover:text-white"><X className="h-5 w-5" /></button>
@@ -469,11 +461,11 @@ export default function AdminDashboard() {
       <main className="flex-1 overflow-y-auto">
         <header className="bg-white border-b border-slate-200 px-4 md:px-8 py-3 md:py-4 flex justify-between items-center sticky top-0 z-30 shadow-sm">
           <div className="flex items-center gap-3">
-            <button onClick={() => { if (window.innerWidth < 768) setSidebarOpen(!sidebarOpen); else setSidebarVisible(!sidebarVisible) }} className="flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-100 hover:bg-purple-100 text-slate-700 hover:text-purple-700 border border-slate-200 hover:border-purple-300 transition-all" title={sidebarVisible ? "Hide sidebar (full screen)" : "Show sidebar"}>
+            <button onClick={() => { if (window.innerWidth < 768) setSidebarOpen(!sidebarOpen); else setSidebarVisible(!sidebarVisible) }} className="flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-100 hover:bg-purple-100 text-slate-700 hover:text-purple-700 border border-slate-200 hover:border-purple-300 transition-all">
               <Menu className="h-5 w-5" />
               <span className="text-xs font-semibold hidden sm:inline">{sidebarVisible ? "Hide Menu" : "Show Menu"}</span>
             </button>
-            <h2 className="text-lg md:text-xl font-bold text-slate-900 capitalize">
+            <h2 className="text-lg md:text-xl font-bold text-slate-900">
               {activeTab === "overview" ? "Clinic Overview" : activeTab === "roster" ? "Roster Management" : activeTab === "staff" ? "Staff Management" : activeTab === "refund" ? "Refund Booking" : "Clinic Settings"}
             </h2>
           </div>
@@ -513,7 +505,7 @@ export default function AdminDashboard() {
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2"><Stethoscope className="h-5 w-5 text-purple-600" /> Doctor Attendance & Chamber</CardTitle>
-                  <CardDescription>Green = doctor physically present. Until marked arrived, a doctor past their scheduled time shows as <strong className="text-red-600">Late — Not Arrived</strong>.</CardDescription>
+                  <CardDescription>Green = doctor physically present. Past scheduled time without arrival shows <strong className="text-red-600">Late — Not Arrived</strong>.</CardDescription>
                 </CardHeader>
                 <CardContent>
                   {doctors.length === 0 ? <p className="text-center text-slate-500 py-8">No doctors in the clinic.</p> : (
@@ -523,18 +515,12 @@ export default function AdminDashboard() {
                         const manualStatus = dailyStatus[doc.id]
                         const isPresent = manualStatus === 'arrived'
                         const isToggling = togglingDoctorId === doc.id
-
                         const cardBg = st.status === 'present' ? 'bg-green-50 border-green-200'
                           : st.status === 'late' ? 'bg-red-50 border-red-200'
                           : st.status === 'left' ? 'bg-slate-100 border-slate-300'
                           : st.status === 'expected' ? 'bg-amber-50 border-amber-200'
                           : 'bg-slate-50 border-slate-200'
-
-                        const labelColor = st.color === 'green' ? 'text-green-700'
-                          : st.color === 'amber' ? 'text-amber-700'
-                          : st.color === 'red' ? 'text-red-700'
-                          : 'text-slate-500'
-
+                        const labelColor = st.color === 'green' ? 'text-green-700' : st.color === 'amber' ? 'text-amber-700' : st.color === 'red' ? 'text-red-700' : 'text-slate-500'
                         return (
                           <div key={doc.id} className={`p-4 rounded-lg border ${cardBg}`}>
                             <div className="flex items-start justify-between mb-2">
@@ -544,37 +530,20 @@ export default function AdminDashboard() {
                               </div>
                               <span className="text-xl ml-2">{st.icon}</span>
                             </div>
-
                             <div className="flex items-center justify-between gap-2 mb-2">
-                              <span className={`text-xs font-semibold ${labelColor}`}>
-                                {st.label}
-                              </span>
+                              <span className={`text-xs font-semibold ${labelColor}`}>{st.label}</span>
                               {clinicData.is_transactional && <span className="text-xs text-slate-400">₹{doc.consultation_fee}</span>}
                             </div>
-
                             {st.status === 'late' && (
-                              <div className="flex items-center gap-1 text-[10px] text-red-600 mb-2">
-                                <AlertTriangle className="h-3 w-3" /> Doctor hasn't arrived yet
-                              </div>
+                              <div className="flex items-center gap-1 text-[10px] text-red-600 mb-2"><AlertTriangle className="h-3 w-3" /> Doctor hasn't arrived yet</div>
                             )}
-
                             <div className="pt-2 border-t border-slate-200/60 flex gap-1.5 items-center">
                               {!isPresent ? (
-                                <Button
-                                  size="sm"
-                                  onClick={() => toggleDoctorAttendance(doc.id)}
-                                  disabled={isToggling}
-                                  className="flex-1 h-7 text-xs bg-green-600 hover:bg-green-700 text-white"
-                                >
+                                <Button size="sm" onClick={() => toggleDoctorAttendance(doc.id)} disabled={isToggling} className="flex-1 h-7 text-xs bg-green-600 hover:bg-green-700 text-white">
                                   {isToggling ? <Loader2 className="h-3 w-3 animate-spin" /> : <><CheckCircle2 className="h-3 w-3 mr-1" /> Mark Arrived</>}
                                 </Button>
                               ) : (
-                                <Button
-                                  size="sm"
-                                  onClick={() => toggleDoctorAttendance(doc.id)}
-                                  disabled={isToggling}
-                                  className="flex-1 h-7 text-xs bg-red-600 hover:bg-red-700 text-white"
-                                >
+                                <Button size="sm" onClick={() => toggleDoctorAttendance(doc.id)} disabled={isToggling} className="flex-1 h-7 text-xs bg-red-600 hover:bg-red-700 text-white">
                                   {isToggling ? <Loader2 className="h-3 w-3 animate-spin" /> : <><DoorOpen className="h-3 w-3 mr-1" /> Mark Left</>}
                                 </Button>
                               )}
@@ -624,7 +593,7 @@ export default function AdminDashboard() {
 
           {activeTab === "roster" && clinicId && <RosterManager clinicId={clinicId} />}
 
-          {activeTab === "refund" && (
+          {activeTab === "refund" && clinicData.is_transactional && (
             <div className="space-y-6">
               <div className="grid grid-cols-2 gap-3 md:gap-4 max-w-md">
                 <Card><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-amber-600">{pendingRefundCount}</div><p className="text-xs text-slate-500 mt-1">Pending Refunds</p></CardContent></Card>
@@ -669,9 +638,7 @@ export default function AdminDashboard() {
                         <CardContent className="p-4">
                           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                             <div className="flex items-center gap-4 flex-1 min-w-0">
-                              <div className={`h-12 w-12 rounded-full flex items-center justify-center font-bold text-lg flex-shrink-0 ${bookingRefunded ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}`}>
-                                {appt.token_number || "-"}
-                              </div>
+                              <div className={`h-12 w-12 rounded-full flex items-center justify-center font-bold text-lg flex-shrink-0 ${bookingRefunded ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}`}>{appt.token_number || "-"}</div>
                               <div className="flex-1 min-w-0">
                                 <div className="flex items-center gap-2 flex-wrap">
                                   <p className="font-bold text-slate-900 truncate">{appt.patient_name}</p>
@@ -695,9 +662,7 @@ export default function AdminDashboard() {
                                   <RotateCcw className="mr-1 h-4 w-4" /> Refund ₹{appt.booking_fee_amount || 100}
                                 </Button>
                               ) : (
-                                <span className="text-xs text-green-600 font-medium flex items-center gap-1">
-                                  <Save className="h-3 w-3" /> {appt.refunded_at ? new Date(appt.refunded_at).toLocaleString() : "Refunded"}
-                                </span>
+                                <span className="text-xs text-green-600 font-medium flex items-center gap-1"><Save className="h-3 w-3" /> {appt.refunded_at ? new Date(appt.refunded_at).toLocaleString() : "Refunded"}</span>
                               )}
                             </div>
                           </div>
@@ -764,7 +729,6 @@ export default function AdminDashboard() {
                           <Input type="password" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} placeholder="Min 6 chars" minLength={6} required />
                         </div>
                       )}
-                      
                       {form.role === "doctor" && (
                         <div className="space-y-4 pt-4 border-t border-slate-100">
                           <p className="text-xs font-bold text-purple-600 uppercase tracking-wide">Medical Profile</p>
@@ -784,7 +748,6 @@ export default function AdminDashboard() {
                           )}
                         </div>
                       )}
-
                       {form.role === "compounder" && (
                         <div className="space-y-2 pt-4 border-t border-slate-100">
                           <p className="text-xs font-bold text-purple-600 uppercase tracking-wide">Assign to Doctors</p>
@@ -792,18 +755,10 @@ export default function AdminDashboard() {
                           <div className="max-h-40 overflow-y-auto border border-slate-200 rounded-md p-2 space-y-1 bg-white">
                             {doctors.map((doc: any) => (
                               <label key={doc.id} className="flex items-center gap-2 text-xs cursor-pointer hover:bg-slate-50 p-1 rounded">
-                                <input 
-                                  type="checkbox" 
-                                  checked={form.assignedDoctorIds.includes(doc.id)} 
-                                  onChange={(e) => {
-                                    if (e.target.checked) {
-                                      setForm({ ...form, assignedDoctorIds: [...form.assignedDoctorIds, doc.id] });
-                                    } else {
-                                      setForm({ ...form, assignedDoctorIds: form.assignedDoctorIds.filter(id => id !== doc.id) });
-                                    }
-                                  }}
-                                  className="h-3 w-3 accent-purple-600"
-                                />
+                                <input type="checkbox" checked={form.assignedDoctorIds.includes(doc.id)} onChange={(e) => {
+                                  if (e.target.checked) setForm({ ...form, assignedDoctorIds: [...form.assignedDoctorIds, doc.id] })
+                                  else setForm({ ...form, assignedDoctorIds: form.assignedDoctorIds.filter(id => id !== doc.id) })
+                                }} className="h-3 w-3 accent-purple-600" />
                                 {doc.name || "Doctor"} {doc.specialty ? `(${doc.specialty})` : ""}
                               </label>
                             ))}
@@ -811,7 +766,6 @@ export default function AdminDashboard() {
                           </div>
                         </div>
                       )}
-
                       <div className="flex gap-2">
                         {editingId && <Button type="button" variant="outline" onClick={handleCancelEdit} className="flex-1"><XCircle className="mr-2 h-4 w-4" /> Cancel</Button>}
                         <Button type="submit" className={`flex-1 ${editingId ? "bg-blue-600 hover:bg-blue-700" : "bg-purple-600 hover:bg-purple-700"}`}>
@@ -873,11 +827,66 @@ export default function AdminDashboard() {
           )}
 
           {activeTab === "settings" && (
-            <div className="max-w-2xl mx-auto">
+            <div className="max-w-2xl mx-auto space-y-6">
+              {/* 👇 My Profile with avatar upload */}
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2"><User className="h-5 w-5 text-purple-600" /> My Profile</CardTitle>
+                  <CardDescription>Your personal details and profile picture.</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-5">
+                  <div className="flex items-center gap-5 p-4 bg-slate-50 rounded-lg border border-slate-200">
+                    <div className="relative">
+                      {myProfile.avatar_url ? (
+                        <img src={myProfile.avatar_url} alt="Profile" className="h-20 w-20 rounded-full object-cover border-4 border-white shadow-md" />
+                      ) : (
+                        <div className="h-20 w-20 rounded-full bg-gradient-to-br from-purple-600 to-purple-700 flex items-center justify-center text-white font-bold text-2xl border-4 border-white shadow-md">
+                          {(myProfile.full_name || "A").charAt(0).toUpperCase()}
+                        </div>
+                      )}
+                      {uploadingPic && <div className="absolute inset-0 rounded-full bg-black/50 flex items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-white" /></div>}
+                      <button onClick={() => fileInputRef.current?.click()} className="absolute -bottom-1 -right-1 h-7 w-7 rounded-full bg-purple-600 text-white flex items-center justify-center hover:bg-purple-700 shadow-md" title="Change photo">
+                        <Camera className="h-3.5 w-3.5" />
+                      </button>
+                      <input ref={fileInputRef} type="file" accept="image/*" onChange={handleAvatarUpload} className="hidden" />
+                    </div>
+                    <div className="flex-1">
+                      <h4 className="font-semibold text-slate-900">Profile Picture</h4>
+                      <p className="text-xs text-slate-500 mb-2">Upload a photo (max 5MB). Shown in the sidebar.</p>
+                      <div className="flex gap-2">
+                        <Button type="button" variant="outline" size="sm" onClick={() => fileInputRef.current?.click()} disabled={uploadingPic}>
+                          <Upload className="mr-2 h-4 w-4" /> {uploadingPic ? "Uploading..." : "Upload"}
+                        </Button>
+                        {myProfile.avatar_url && (
+                          <Button type="button" variant="outline" size="sm" onClick={removeAvatar} disabled={uploadingPic}>
+                            <Trash2 className="mr-2 h-4 w-4" /> Remove
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="text-sm font-medium text-slate-700">Full Name</label>
+                      <Input value={myProfile.full_name} onChange={e => setMyProfile({ ...myProfile, full_name: e.target.value })} className="mt-1" />
+                    </div>
+                    <div>
+                      <label className="text-sm font-medium text-slate-700">Phone</label>
+                      <Input value={myProfile.phone} onChange={e => setMyProfile({ ...myProfile, phone: e.target.value })} className="mt-1" />
+                    </div>
+                  </div>
+                  <Button onClick={saveMyProfile} disabled={savingProfile} className="bg-purple-600 hover:bg-purple-700">
+                    <Save className="mr-2 h-4 w-4" /> {savingProfile ? "Saving..." : "Save Profile"}
+                  </Button>
+                </CardContent>
+              </Card>
+
+              {/* 👇 Clinic settings (no financial toggle, no public link) */}
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2"><Building2 className="h-5 w-5 text-purple-600" /> Clinic Settings</CardTitle>
-                  <CardDescription>Manage your clinic details and operational modes.</CardDescription>
+                  <CardDescription>Manage your clinic details.</CardDescription>
                 </CardHeader>
                 <CardContent>
                   <form onSubmit={handleUpdateSettings} className="space-y-6">
@@ -890,25 +899,7 @@ export default function AdminDashboard() {
                       <Textarea value={clinicData.address} onChange={e => setClinicData({ ...clinicData, address: e.target.value })} placeholder="Full address for prescriptions and receipts" rows={3} />
                     </div>
 
-                    <div className="p-4 bg-slate-50 rounded-lg border border-slate-200">
-                      <p className="text-sm font-medium text-slate-700 mb-1">Public Booking Link</p>
-                      <p className="text-xs text-slate-500 mb-3">Share this link or print it as a QR code for your reception.</p>
-                      <div className="flex gap-2">
-                        <Input readOnly value={typeof window !== "undefined" ? `${window.location.origin}/book/${clinicId}` : ""} className="bg-white text-xs" />
-                        <Button type="button" variant="outline" size="sm" onClick={() => { navigator.clipboard.writeText(`${window.location.origin}/book/${clinicId}`); toast.success("Booking link copied!") }}>Copy</Button>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between p-4 bg-slate-50 rounded-lg border border-slate-200">
-                      <div>
-                        <p className="text-sm font-medium text-slate-700">Enable Financial Transactions</p>
-                        <p className="text-xs text-slate-500">ON = Track payments & fees. OFF = Queue only (Privacy mode).</p>
-                      </div>
-                      <button type="button" onClick={toggleTransactional} className={`relative h-7 w-12 rounded-full transition-colors ${clinicData.is_transactional ? "bg-purple-600" : "bg-slate-300"}`}>
-                        <span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${clinicData.is_transactional ? "left-6" : "left-1"}`} />
-                      </button>
-                    </div>
-
+                    {/* 👇 Booking fee toggle only when financial mode is ON (controlled by superadmin) */}
                     {clinicData.is_transactional && (
                       <div className="flex items-center justify-between p-4 bg-slate-50 rounded-lg border border-slate-200">
                         <div>
