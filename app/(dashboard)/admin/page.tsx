@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { LogOut, LayoutDashboard, CalendarDays, Users, AlertTriangle, Activity, Clock, Shield, Stethoscope, GraduationCap, Briefcase, Edit, X, Save, Settings, Building2, Menu, XCircle, RotateCcw, Search, Phone, Info } from "lucide-react"
+import { LogOut, LayoutDashboard, CalendarDays, Users, AlertTriangle, Activity, Clock, Shield, Stethoscope, GraduationCap, Briefcase, Edit, X, Save, Settings, Building2, Menu, XCircle, RotateCcw, Search, Phone, Info, CheckCircle2, DoorOpen, Loader2 } from "lucide-react"
 import RosterManager from "@/components/roster-manager"
 import { toast } from "sonner"
 
@@ -42,6 +42,10 @@ export default function AdminDashboard() {
   const [rosters, setRosters] = useState<any[]>([])
   const [nowTime, setNowTime] = useState<Date | null>(null)
 
+  // 👇 NEW: Manual attendance state (same as compounder)
+  const [dailyStatus, setDailyStatus] = useState<Record<string, string>>({})
+  const [togglingDoctorId, setTogglingDoctorId] = useState<string | null>(null)
+
   const [refundList, setRefundList] = useState<any[]>([])
   const [refundSearch, setRefundSearch] = useState("")
 
@@ -52,10 +56,31 @@ export default function AdminDashboard() {
     assignedDoctorIds: [] as string[]
   })
 
+  // 👇 NEW: Same presence logic as compounder
+  const getDoctorStatus = (doctorId: string) => {
+    if (!nowTime) return { status: 'loading', label: 'Loading...', color: 'slate', icon: '⚪' }
+
+    const manual = dailyStatus[doctorId]
+    if (manual === 'arrived') return { status: 'present', label: 'In Chamber (Present)', color: 'green', icon: '🟢' }
+    if (manual === 'left') return { status: 'left', label: 'Left for Day', color: 'red', icon: '🔴' }
+
+    const todayStr = `${nowTime.getFullYear()}-${String(nowTime.getMonth() + 1).padStart(2, "0")}-${String(nowTime.getDate()).padStart(2, "0")}`
+    const todayRoster = rosters.find((r: any) => r.doctor_id === doctorId && r.date === todayStr)
+    if (!todayRoster) return { status: 'off-duty', label: 'Off Duty Today', color: 'slate', icon: '⚪' }
+
+    const nowMins = nowTime.getHours() * 60 + nowTime.getMinutes()
+    const [sh, sm] = todayRoster.start_time.split(':').map(Number)
+    const startMins = sh * 60 + sm
+
+    if (nowMins < startMins) return { status: 'expected', label: `Expected ${todayRoster.start_time.slice(0, 5)}`, color: 'amber', icon: '🟡' }
+    return { status: 'late', label: 'Late — Not Arrived', color: 'red', icon: '🔴' }
+  }
+
   const loadData = async (supabase: any, cId: string) => {
     try {
       const today = new Date()
       today.setHours(0, 0, 0, 0)
+      const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`
 
       const results = await Promise.allSettled([
         supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).gte("created_at", today.toISOString()).order("created_at", { ascending: false }),
@@ -64,6 +89,8 @@ export default function AdminDashboard() {
         supabase.from("doctors").select("id, name, specialty, consultation_fee").eq("clinic_id", cId).eq("is_active", true).order("name"),
         supabase.from("roster").select("doctor_id, date, start_time").eq("clinic_id", cId),
         supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).eq("booking_fee_paid", true).order("created_at", { ascending: false }).limit(300),
+        // 👇 NEW: Fetch today's manual attendance
+        supabase.from("doctor_daily_status").select("doctor_id, status").eq("clinic_id", cId).eq("date", todayStr)
       ])
 
       const appts = results[0].status === 'fulfilled' ? results[0].value.data : []
@@ -72,6 +99,7 @@ export default function AdminDashboard() {
       const docs = results[3].status === 'fulfilled' ? results[3].value.data : []
       const ros = results[4].status === 'fulfilled' ? results[4].value.data : []
       const refunds = results[5].status === 'fulfilled' ? results[5].value.data : []
+      const statusData = results[6].status === 'fulfilled' ? results[6].value.data : []
 
       if (appts) {
         setActivity(appts)
@@ -86,6 +114,16 @@ export default function AdminDashboard() {
       if (docs) setDoctors(docs)
       if (ros) setRosters(ros)
       if (refunds) setRefundList(refunds)
+      
+      // 👇 NEW: Build manual status map
+      if (statusData) {
+        const map: Record<string, string> = {}
+        statusData.forEach((s: any) => { map[s.doctor_id] = s.status })
+        setDailyStatus(map)
+      } else {
+        setDailyStatus({})
+      }
+
       if (clinic) {
         setEmergency(!!clinic.emergency_mode)
         setClinicData({
@@ -106,7 +144,7 @@ export default function AdminDashboard() {
   useEffect(() => {
     const supabase = createClient()
     let cancelled = false
-    let ch1: any = null, ch2: any = null, ch3: any = null, clockInterval: any = null
+    let ch1: any = null, ch2: any = null, ch3: any = null, ch4: any = null, clockInterval: any = null
 
     const setup = async () => {
       const { data: { user } } = await supabase.auth.getUser()
@@ -141,6 +179,10 @@ export default function AdminDashboard() {
       ch3 = supabase.channel(`roster-live-admin-${user.id}`)
         .on("postgres_changes", { event: "*", schema: "public", table: "roster", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id))
         .subscribe()
+      // 👇 NEW: Listen for manual attendance changes
+      ch4 = supabase.channel(`status-live-admin-${user.id}`)
+        .on("postgres_changes", { event: "*", schema: "public", table: "doctor_daily_status", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id))
+        .subscribe()
 
       clockInterval = setInterval(() => setNowTime(new Date()), 30000)
     }
@@ -150,23 +192,37 @@ export default function AdminDashboard() {
       if (ch1) supabase.removeChannel(ch1)
       if (ch2) supabase.removeChannel(ch2)
       if (ch3) supabase.removeChannel(ch3)
+      if (ch4) supabase.removeChannel(ch4)
       if (clockInterval) clearInterval(clockInterval)
     }
   }, [])
 
-  // 👇 UPDATED: Only uses arrival time now
-  const getDoctorStatus = (doctorId: string) => {
-    if (!nowTime) return { status: 'off-duty', label: 'Loading...', color: 'slate', icon: '⚪' }
-    const todayStr = `${nowTime.getFullYear()}-${String(nowTime.getMonth() + 1).padStart(2, "0")}-${String(nowTime.getDate()).padStart(2, "0")}`
-    const todayRoster = rosters.find((r: any) => r.doctor_id === doctorId && r.date === todayStr)
-    if (!todayRoster) return { status: 'off-duty', label: 'Off Duty Today', color: 'slate', icon: '⚪' }
-    
-    const nowMins = nowTime.getHours() * 60 + nowTime.getMinutes()
-    const [sh, sm] = todayRoster.start_time.split(':').map(Number)
-    const startMins = sh * 60 + sm
+  // 👇 NEW: Toggle doctor attendance (same as compounder)
+  const toggleDoctorAttendance = async (doctorId: string) => {
+    if (!clinicId) return
+    setTogglingDoctorId(doctorId)
+    const supabase = createClient()
+    const currentStatus = dailyStatus[doctorId]
+    const todayStr = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-${String(new Date().getDate()).padStart(2, "0")}`
 
-    if (nowMins < startMins) return { status: 'upcoming', label: `Arrives ${todayRoster.start_time.slice(0, 5)}`, color: 'amber', icon: '🟡' }
-    return { status: 'in-chamber', label: 'In Chamber Now', color: 'green', icon: '🟢' }
+    let newStatus: string
+    if (currentStatus === 'arrived') newStatus = 'left'
+    else newStatus = 'arrived'
+
+    const { error } = await supabase.from("doctor_daily_status").upsert({
+      clinic_id: clinicId,
+      doctor_id: doctorId,
+      date: todayStr,
+      status: newStatus
+    }, { onConflict: 'clinic_id,doctor_id,date' })
+
+    if (error) toast.error("Failed to update status: " + error.message)
+    else {
+      const doctor = doctors.find((d: any) => d.id === doctorId)
+      toast.success(`${doctor?.name || 'Doctor'} marked ${newStatus === 'arrived' ? '✅ Arrived' : '🚪 Left'}`)
+      loadData(supabase, clinicId)
+    }
+    setTogglingDoctorId(null)
   }
 
   const toggleEmergency = async () => {
@@ -404,25 +460,80 @@ export default function AdminDashboard() {
                 <Card><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-green-600">{stats.completed}</div><p className="text-xs text-slate-500 mt-1">Completed</p></CardContent></Card>
               </div>
 
+              {/* 👇 UPDATED: Live Chamber Status with manual attendance */}
               <Card>
                 <CardHeader>
-                  <CardTitle className="flex items-center gap-2"><Stethoscope className="h-5 w-5 text-purple-600" /> Live Chamber Status</CardTitle>
-                  <CardDescription>Real-time doctor availability based on today's roster.</CardDescription>
+                  <CardTitle className="flex items-center gap-2"><Stethoscope className="h-5 w-5 text-purple-600" /> Doctor Attendance & Chamber</CardTitle>
+                  <CardDescription>Green = doctor physically present. Until marked arrived, a doctor past their scheduled time shows as <strong className="text-red-600">Late — Not Arrived</strong>.</CardDescription>
                 </CardHeader>
                 <CardContent>
                   {doctors.length === 0 ? <p className="text-center text-slate-500 py-8">No doctors in the clinic.</p> : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                       {doctors.map((doc: any) => {
                         const st = getDoctorStatus(doc.id)
+                        const manualStatus = dailyStatus[doc.id]
+                        const isPresent = manualStatus === 'arrived'
+                        const isToggling = togglingDoctorId === doc.id
+
+                        const cardBg = st.status === 'present' ? 'bg-green-50 border-green-200'
+                          : st.status === 'late' ? 'bg-red-50 border-red-200'
+                          : st.status === 'left' ? 'bg-slate-100 border-slate-300'
+                          : st.status === 'expected' ? 'bg-amber-50 border-amber-200'
+                          : 'bg-slate-50 border-slate-200'
+
+                        const labelColor = st.color === 'green' ? 'text-green-700'
+                          : st.color === 'amber' ? 'text-amber-700'
+                          : st.color === 'red' ? 'text-red-700'
+                          : 'text-slate-500'
+
                         return (
-                          <div key={doc.id} className={`p-4 rounded-lg border ${st.status === 'in-chamber' ? 'bg-green-50 border-green-200' : st.status === 'upcoming' ? 'bg-amber-50 border-amber-200' : 'bg-slate-50 border-slate-200'}`}>
+                          <div key={doc.id} className={`p-4 rounded-lg border ${cardBg}`}>
                             <div className="flex items-start justify-between mb-2">
-                              <div><p className="font-bold text-slate-900">{doc.name || "Doctor"}</p><p className="text-xs text-slate-500">{doc.specialty || 'General'}</p></div>
-                              <span className="text-xl">{st.icon}</span>
+                              <div className="min-w-0 flex-1">
+                                <p className="font-bold text-slate-900 truncate">{doc.name || "Doctor"}</p>
+                                <p className="text-xs text-slate-500 truncate">{doc.specialty || 'General'}</p>
+                              </div>
+                              <span className="text-xl ml-2">{st.icon}</span>
                             </div>
-                            <div className="flex items-center justify-between">
-                              <span className={`text-xs font-semibold ${st.color === 'green' ? 'text-green-700' : st.color === 'amber' ? 'text-amber-700' : 'text-slate-500'}`}>{st.label}</span>
+
+                            <div className="flex items-center justify-between gap-2 mb-2">
+                              <span className={`text-xs font-semibold ${labelColor}`}>
+                                {st.label}
+                              </span>
                               {clinicData.is_transactional && <span className="text-xs text-slate-400">₹{doc.consultation_fee}</span>}
+                            </div>
+
+                            {st.status === 'late' && (
+                              <div className="flex items-center gap-1 text-[10px] text-red-600 mb-2">
+                                <AlertTriangle className="h-3 w-3" /> Doctor hasn't arrived yet
+                              </div>
+                            )}
+
+                            <div className="pt-2 border-t border-slate-200/60 flex gap-1.5 items-center">
+                              {!isPresent ? (
+                                <Button
+                                  size="sm"
+                                  onClick={() => toggleDoctorAttendance(doc.id)}
+                                  disabled={isToggling}
+                                  className="flex-1 h-7 text-xs bg-green-600 hover:bg-green-700 text-white"
+                                >
+                                  {isToggling ? <Loader2 className="h-3 w-3 animate-spin" /> : <><CheckCircle2 className="h-3 w-3 mr-1" /> Mark Arrived</>}
+                                </Button>
+                              ) : (
+                                <Button
+                                  size="sm"
+                                  onClick={() => toggleDoctorAttendance(doc.id)}
+                                  disabled={isToggling}
+                                  className="flex-1 h-7 text-xs bg-red-600 hover:bg-red-700 text-white"
+                                >
+                                  {isToggling ? <Loader2 className="h-3 w-3 animate-spin" /> : <><DoorOpen className="h-3 w-3 mr-1" /> Mark Left</>}
+                                </Button>
+                              )}
+                              {manualStatus && (
+                                <Badge className={`${manualStatus === 'arrived' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'} text-[10px]`}>
+                                  {manualStatus === 'arrived' ? '✅ Present' : '🚪 Left'}
+                                </Badge>
+                              )}
                             </div>
                           </div>
                         )
