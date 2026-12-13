@@ -300,6 +300,51 @@ export default function AdminDashboard() {
     setForm({ email: "", password: "", role: "doctor", fullName: "", phone: "", specialty: "", degree: "", designation: "", fee: 300, assignedDoctorIds: [] })
   }
 
+  // 👇 NEW: Direct table operations instead of RPC
+  const saveCompounderAssignments = async (compounderId: string, doctorIds: string[]) => {
+    const supabase = createClient()
+    
+    console.log("🔄 Saving assignments directly to table:");
+    console.log("   Compounder ID:", compounderId);
+    console.log("   Doctor IDs:", doctorIds);
+    console.log("   Clinic ID:", clinicId);
+
+    // Step 1: Delete all existing assignments for this compounder
+    const { error: deleteError } = await supabase
+      .from('compounder_assignments')
+      .delete()
+      .eq('compounder_id', compounderId);
+
+    if (deleteError) {
+      console.error("❌ Delete error:", deleteError);
+      throw new Error("Failed to clear old assignments: " + deleteError.message);
+    }
+    console.log("   ✅ Deleted old assignments");
+
+    // Step 2: Insert new assignments (if any)
+    if (doctorIds.length > 0) {
+      const inserts = doctorIds.map(docId => ({
+        clinic_id: clinicId,
+        compounder_id: compounderId,
+        doctor_id: docId
+      }));
+
+      const { error: insertError } = await supabase
+        .from('compounder_assignments')
+        .insert(inserts);
+
+      if (insertError) {
+        console.error("❌ Insert error:", insertError);
+        throw new Error("Failed to save new assignments: " + insertError.message);
+      }
+      console.log("   ✅ Inserted", doctorIds.length, "new assignments");
+    } else {
+      console.log("   ℹ️ No assignments to insert (empty list = access to all doctors)");
+    }
+
+    return true;
+  }
+
   const handleSaveStaff = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!clinicId || !form.email || !form.fullName) return
@@ -321,31 +366,15 @@ export default function AdminDashboard() {
         }
       }
       
+      // 👇 DIRECT TABLE OPERATIONS for compounder assignments
       if (form.role === "compounder") {
-        console.log("🔄 Saving assignments for compounder:", editingId);
-        console.log("   Doctor IDs:", form.assignedDoctorIds);
-        console.log("   Clinic ID:", clinicId);
-        
-        const { data: assignData, error: assignError } = await supabase.rpc('update_compounder_assignments', {
-          p_compounder_id: editingId,
-          p_clinic_id: clinicId,
-          p_doctor_ids: form.assignedDoctorIds
-        });
-        
-        console.log("   Result:", { data: assignData, error: assignError });
-        
-        if (assignError) {
-          console.error("❌ Assignment error:", assignError);
-          toast.error("Assignment Error: " + assignError.message);
+        try {
+          await saveCompounderAssignments(editingId, form.assignedDoctorIds);
+          toast.success("Assignments saved successfully");
+        } catch (err: any) {
+          toast.error(err.message || "Failed to save assignments");
           return;
         }
-        
-        if (!assignData) {
-          toast.error("Assignment failed: No data returned");
-          return;
-        }
-        
-        console.log("✅ Assignments saved successfully");
       }
 
       toast.success("Staff updated successfully")
@@ -370,25 +399,14 @@ export default function AdminDashboard() {
       if (docError) { toast.error("Doctor Record Error: " + docError.message); return }
     }
 
+    // 👇 DIRECT TABLE OPERATIONS for new compounder assignments
     if (form.role === "compounder" && form.assignedDoctorIds.length > 0) {
-      console.log("🔄 Creating assignments for new compounder:", userId);
-      console.log("   Doctor IDs:", form.assignedDoctorIds);
-      
-      const { data: assignData, error: assignError } = await supabase.rpc('update_compounder_assignments', {
-        p_compounder_id: userId,
-        p_clinic_id: clinicId,
-        p_doctor_ids: form.assignedDoctorIds
-      });
-      
-      console.log("   Result:", { data: assignData, error: assignError });
-      
-      if (assignError) {
-        console.error("❌ Assignment error:", assignError);
-        toast.error("Assignment Error: " + assignError.message);
+      try {
+        await saveCompounderAssignments(userId, form.assignedDoctorIds);
+      } catch (err: any) {
+        toast.error(err.message || "Failed to save assignments");
         return;
       }
-      
-      console.log("✅ Assignments created successfully");
     }
 
     toast.success(`${form.fullName} created successfully!`)
