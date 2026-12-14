@@ -8,13 +8,30 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { LogOut, LayoutDashboard, CalendarDays, Users, AlertTriangle, Activity, Clock, Shield, Stethoscope, GraduationCap, Briefcase, Edit, X, Save, Settings, Building2, Menu, XCircle, RotateCcw, Search, Phone, Info, CheckCircle2, DoorOpen, Loader2, Camera, Upload, Trash2, User, MapPin } from "lucide-react"
+import { LogOut, LayoutDashboard, CalendarDays, Users, AlertTriangle, Activity, Clock, Shield, Stethoscope, GraduationCap, Briefcase, Edit, X, Save, Settings, Building2, Menu, XCircle, RotateCcw, Search, Phone, Info, CheckCircle2, DoorOpen, Loader2, Camera, Upload, Trash2, User, MapPin, Calendar } from "lucide-react"
 import RosterManager from "@/components/roster-manager"
 import { toast } from "sonner"
 
 const getDoc = (staff: any) => {
   if (!staff.doctors) return null
   return Array.isArray(staff.doctors) ? staff.doctors[0] : staff.doctors
+}
+
+// 👇 date helpers (local, timezone-safe)
+const pad = (n: number) => String(n).padStart(2, "0")
+const localDateKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+const normalizeDate = (val: any) => {
+  if (!val) return ""
+  const s = String(val)
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s
+  const d = new Date(s)
+  if (isNaN(d.getTime())) return s
+  return localDateKey(d)
+}
+const formatTime12 = (t: string) => {
+  if (!t) return ""
+  const [h, m] = t.split(":").map(Number)
+  return `${h % 12 || 12}:${pad(m)} ${h >= 12 ? "PM" : "AM"}`
 }
 
 export default function AdminDashboard() {
@@ -65,40 +82,55 @@ export default function AdminDashboard() {
   })
 
   const getDoctorStatus = (doctorId: string) => {
-  if (!nowTime) return { status: 'loading', label: 'Loading...', color: 'slate', icon: '⚪' }
-  
-  const manual = dailyStatus[doctorId]
-  if (manual === 'arrived') return { status: 'present', label: 'In Chamber (Present)', color: 'green', icon: '🟢' }
-  if (manual === 'left') return { status: 'left', label: 'Left for Day', color: 'red', icon: '🔴' }
+    if (!nowTime) return { status: 'loading', label: 'Loading...', color: 'slate', icon: '⚪' }
 
-  // 👇 FIX: Use consistent date format (YYYY-MM-DD) in local timezone
-  const year = nowTime.getFullYear()
-  const month = String(nowTime.getMonth() + 1).padStart(2, '0')
-  const day = String(nowTime.getDate()).padStart(2, '0')
-  const todayStr = `${year}-${month}-${day}`
+    const manual = dailyStatus[doctorId]
+    if (manual === 'arrived') return { status: 'present', label: 'In Chamber (Present)', color: 'green', icon: '🟢' }
+    if (manual === 'left') return { status: 'left', label: 'Left for Day', color: 'red', icon: '🔴' }
 
-  // Find today's roster entry
-  const todayRoster = rosters.find((r: any) => {
-    const rosterDate = r.date ? new Date(r.date) : null
-    if (!rosterDate) return false
-    
-    const rosterYear = rosterDate.getFullYear()
-    const rosterMonth = String(rosterDate.getMonth() + 1).padStart(2, '0')
-    const rosterDay = String(rosterDate.getDate()).padStart(2, '0')
-    const rosterDateStr = `${rosterYear}-${rosterMonth}-${rosterDay}`
-    
-    return r.doctor_id === doctorId && rosterDateStr === todayStr
-  })
+    const year = nowTime.getFullYear()
+    const month = String(nowTime.getMonth() + 1).padStart(2, '0')
+    const day = String(nowTime.getDate()).padStart(2, '0')
+    const todayStr = `${year}-${month}-${day}`
 
-  if (!todayRoster) return { status: 'off-duty', label: 'Off Duty Today', color: 'slate', icon: '⚪' }
-  
-  const nowMins = nowTime.getHours() * 60 + nowTime.getMinutes()
-  const [sh, sm] = todayRoster.start_time.split(':').map(Number)
-  const startMins = sh * 60 + sm
-  
-  if (nowMins < startMins) return { status: 'expected', label: `Expected ${todayRoster.start_time.slice(0, 5)}`, color: 'amber', icon: '🟡' }
-  return { status: 'late', label: 'Late — Not Arrived', color: 'red', icon: '🔴' }
-}
+    const todayRoster = rosters.find((r: any) => {
+      const rosterDate = r.date ? new Date(r.date) : null
+      if (!rosterDate) return false
+      const rosterYear = rosterDate.getFullYear()
+      const rosterMonth = String(rosterDate.getMonth() + 1).padStart(2, '0')
+      const rosterDay = String(rosterDate.getDate()).padStart(2, '0')
+      const rosterDateStr = `${rosterYear}-${rosterMonth}-${rosterDay}`
+      return r.doctor_id === doctorId && rosterDateStr === todayStr
+    })
+
+    if (!todayRoster) return { status: 'off-duty', label: 'Off Duty Today', color: 'slate', icon: '⚪' }
+
+    const nowMins = nowTime.getHours() * 60 + nowTime.getMinutes()
+    const [sh, sm] = todayRoster.start_time.split(':').map(Number)
+    const startMins = sh * 60 + sm
+
+    if (nowMins < startMins) return { status: 'expected', label: `Expected ${todayRoster.start_time.slice(0, 5)}`, color: 'amber', icon: '🟡' }
+    return { status: 'late', label: 'Late — Not Arrived', color: 'red', icon: '🔴' }
+  }
+
+  // 👇 next upcoming scheduled day for a doctor (strictly after today)
+  const getNextSchedule = (doctorId: string) => {
+    if (!nowTime) return null
+    const todayKey = localDateKey(nowTime)
+    const upcoming = rosters
+      .filter((r: any) => r.doctor_id === doctorId)
+      .map((r: any) => ({ key: normalizeDate(r.date), time: r.start_time }))
+      .filter((e: any) => e.key && e.key > todayKey)
+      .sort((a: any, b: any) => a.key.localeCompare(b.key))
+    if (upcoming.length === 0) return null
+    const next = upcoming[0]
+    const d = new Date(next.key + "T00:00:00")
+    return {
+      dayName: d.toLocaleDateString("en-US", { weekday: "long" }),
+      dateLabel: d.toLocaleDateString("en-US", { day: "numeric", month: "short" }),
+      time: formatTime12(next.time),
+    }
+  }
 
   const loadData = async (supabase: any, cId: string) => {
     try {
@@ -623,6 +655,8 @@ export default function AdminDashboard() {
                         const manualStatus = dailyStatus[doc.id]
                         const isPresent = manualStatus === 'arrived'
                         const isToggling = togglingDoctorId === doc.id
+                        const showNext = st.status === 'off-duty' || st.status === 'left'
+                        const next = showNext ? getNextSchedule(doc.id) : null
                         const cardBg = st.status === 'present' ? 'bg-green-50 border-green-200'
                           : st.status === 'late' ? 'bg-red-50 border-red-200'
                           : st.status === 'left' ? 'bg-slate-100 border-slate-300'
@@ -644,6 +678,13 @@ export default function AdminDashboard() {
                             </div>
                             {st.status === 'late' && (
                               <div className="flex items-center gap-1 text-[10px] text-red-600 mb-2"><AlertTriangle className="h-3 w-3" /> Doctor hasn't arrived yet</div>
+                            )}
+                            {/* 👇 next scheduled day (only when unavailable today) */}
+                            {showNext && (
+                              <div className={`mb-2 flex items-center gap-1 text-[10px] font-medium ${next ? 'text-indigo-600' : 'text-slate-400 italic'}`}>
+                                <Calendar className="h-3 w-3 flex-shrink-0" />
+                                {next ? `Next: ${next.dayName}, ${next.dateLabel} · ${next.time}` : 'No upcoming schedule'}
+                              </div>
                             )}
                             <div className="pt-2 border-t border-slate-200/60 flex gap-1.5 items-center">
                               {!isPresent ? (
@@ -900,7 +941,6 @@ export default function AdminDashboard() {
                           {filtered.map((s: any) => {
                             const doc = getDoc(s)
                             const isUploading = uploadingStaffId === s.id
-                            // 👇 unified photo source: doctors -> profile_picture, others -> avatar_url
                             const staffPic = doc?.profile_picture || s.avatar_url
                             return (
                               <div key={s.id} className="flex items-center justify-between p-4 bg-slate-50 rounded-lg border border-slate-100 hover:shadow-sm transition-shadow gap-3">
