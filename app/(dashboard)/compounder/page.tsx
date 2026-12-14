@@ -8,8 +8,25 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { LogOut, UserPlus, Users, Phone, XCircle, Clock, Stethoscope, Menu, X, IndianRupee, Globe, Lock, Hourglass, CheckCircle2, DoorOpen, Loader2, AlertTriangle, Ban, CalendarCheck } from "lucide-react"
+import { LogOut, UserPlus, Users, Phone, XCircle, Clock, Stethoscope, Menu, X, IndianRupee, Globe, Lock, Hourglass, CheckCircle2, DoorOpen, Loader2, AlertTriangle, Ban, CalendarCheck, Calendar } from "lucide-react"
 import { toast } from "sonner"
+
+// 👇 date helpers (local, timezone-safe)
+const pad = (n: number) => String(n).padStart(2, "0")
+const localDateKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+const normalizeDate = (val: any) => {
+  if (!val) return ""
+  const s = String(val)
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s
+  const d = new Date(s)
+  if (isNaN(d.getTime())) return s
+  return localDateKey(d)
+}
+const formatTime12 = (t: string) => {
+  if (!t) return ""
+  const [h, m] = t.split(":").map(Number)
+  return `${h % 12 || 12}:${pad(m)} ${h >= 12 ? "PM" : "AM"}`
+}
 
 export default function CompounderDashboard() {
   const router = useRouter()
@@ -36,34 +53,38 @@ export default function CompounderDashboard() {
 
   const getDoctorStatus = (doctorId: string) => {
     if (!nowTime) return { status: 'loading', label: 'Loading...', color: 'slate', icon: '⚪', dot: 'bg-slate-300' }
-
     const manual = dailyStatus[doctorId]
     if (manual === 'arrived') return { status: 'present', label: 'In Chamber (Present)', color: 'green', icon: '🟢', dot: 'bg-green-500' }
     if (manual === 'left') return { status: 'left', label: 'Left for Day', color: 'red', icon: '🔴', dot: 'bg-red-500' }
 
-    const year = nowTime.getFullYear()
-    const month = String(nowTime.getMonth() + 1).padStart(2, "0")
-    const day = String(nowTime.getDate()).padStart(2, "0")
-    const todayStr = `${year}-${month}-${day}`
-
-    const norm = (val: any) => {
-      if (!val) return ""
-      const s = String(val)
-      if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s
-      const d = new Date(s)
-      if (isNaN(d.getTime())) return s
-      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
-    }
-
-    const todayRoster = rosters.find((r: any) => r.doctor_id === doctorId && norm(r.date) === todayStr)
+    const todayStr = localDateKey(nowTime)
+    const todayRoster = rosters.find((r: any) => r.doctor_id === doctorId && normalizeDate(r.date) === todayStr)
     if (!todayRoster) return { status: 'off-duty', label: 'Off Duty Today', color: 'slate', icon: '⚪', dot: 'bg-slate-300' }
 
     const nowMins = nowTime.getHours() * 60 + nowTime.getMinutes()
     const [sh, sm] = todayRoster.start_time.split(':').map(Number)
     const startMins = sh * 60 + sm
-
     if (nowMins < startMins) return { status: 'expected', label: `Expected ${todayRoster.start_time.slice(0, 5)}`, color: 'amber', icon: '🟡', dot: 'bg-amber-400' }
     return { status: 'late', label: 'Late — Not Arrived', color: 'red', icon: '🔴', dot: 'bg-red-500' }
+  }
+
+  // 👇 next upcoming scheduled day for a doctor (strictly after today)
+  const getNextSchedule = (doctorId: string) => {
+    if (!nowTime) return null
+    const todayKey = localDateKey(nowTime)
+    const upcoming = rosters
+      .filter((r: any) => r.doctor_id === doctorId)
+      .map((r: any) => ({ key: normalizeDate(r.date), time: r.start_time }))
+      .filter((e: any) => e.key && e.key > todayKey)
+      .sort((a: any, b: any) => a.key.localeCompare(b.key))
+    if (upcoming.length === 0) return null
+    const next = upcoming[0]
+    const d = new Date(next.key + "T00:00:00")
+    return {
+      dayName: d.toLocaleDateString("en-US", { weekday: "long" }),
+      dateLabel: d.toLocaleDateString("en-US", { day: "numeric", month: "short" }),
+      time: formatTime12(next.time),
+    }
   }
 
   const loadAll = async (supabase: any, cId: string, userId: string) => {
@@ -77,7 +98,7 @@ export default function CompounderDashboard() {
     const docsRes = await docsQuery.order("name");
 
     const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0)
-    const todayStr = `${todayStart.getFullYear()}-${String(todayStart.getMonth() + 1).padStart(2, "0")}-${String(todayStart.getDate()).padStart(2, "0")}`
+    const todayStr = localDateKey(todayStart)
 
     let apptsQuery = supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).in("status", ["waiting", "booked", "in_consultation"]);
     if (allowed) apptsQuery = apptsQuery.in("doctor_id", allowed);
@@ -142,23 +163,13 @@ export default function CompounderDashboard() {
       await loadAll(supabase, profile.clinic_id, user.id)
       if (cancelled) return setLoading(false)
 
-      chAppts = supabase.channel(`appts-live-comp-${user.id}`)
-        .on("postgres_changes", { event: "*", schema: "public", table: "appointments", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadAll(supabase, profile.clinic_id, user.id))
-        .subscribe()
-      chRoster = supabase.channel(`roster-live-comp-${user.id}`)
-        .on("postgres_changes", { event: "*", schema: "public", table: "roster", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadAll(supabase, profile.clinic_id, user.id))
-        .subscribe()
-      chStatus = supabase.channel(`status-live-comp-${user.id}`)
-        .on("postgres_changes", { event: "*", schema: "public", table: "doctor_daily_status", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadAll(supabase, profile.clinic_id, user.id))
-        .subscribe()
-      chClinic = supabase.channel(`clinic-live-comp-${user.id}`)
-        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
-          setClinicSettings({ is_transactional: payload.new.is_transactional !== false, require_booking_fee: payload.new.require_booking_fee !== false })
-        })
-        .subscribe()
-      chAssignments = supabase.channel(`assignments-live-comp-${user.id}`)
-        .on("postgres_changes", { event: "*", schema: "public", table: "compounder_assignments", filter: `compounder_id=eq.${user.id}` }, () => loadAll(supabase, profile.clinic_id, user.id))
-        .subscribe()
+      chAppts = supabase.channel(`appts-live-comp-${user.id}`).on("postgres_changes", { event: "*", schema: "public", table: "appointments", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadAll(supabase, profile.clinic_id, user.id)).subscribe()
+      chRoster = supabase.channel(`roster-live-comp-${user.id}`).on("postgres_changes", { event: "*", schema: "public", table: "roster", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadAll(supabase, profile.clinic_id, user.id)).subscribe()
+      chStatus = supabase.channel(`status-live-comp-${user.id}`).on("postgres_changes", { event: "*", schema: "public", table: "doctor_daily_status", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadAll(supabase, profile.clinic_id, user.id)).subscribe()
+      chClinic = supabase.channel(`clinic-live-comp-${user.id}`).on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
+        setClinicSettings({ is_transactional: payload.new.is_transactional !== false, require_booking_fee: payload.new.require_booking_fee !== false })
+      }).subscribe()
+      chAssignments = supabase.channel(`assignments-live-comp-${user.id}`).on("postgres_changes", { event: "*", schema: "public", table: "compounder_assignments", filter: `compounder_id=eq.${user.id}` }, () => loadAll(supabase, profile.clinic_id, user.id)).subscribe()
 
       clockInterval = setInterval(() => setNowTime(new Date()), 30000)
       setLoading(false)
@@ -180,7 +191,7 @@ export default function CompounderDashboard() {
     setTogglingDoctorId(doctorId)
     const supabase = createClient()
     const currentStatus = dailyStatus[doctorId]
-    const todayStr = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-${String(new Date().getDate()).padStart(2, "0")}`
+    const todayStr = localDateKey(new Date())
     const newStatus = currentStatus === 'arrived' ? 'left' : 'arrived'
     const { error } = await supabase.from("doctor_daily_status").upsert({
       clinic_id: clinicId, doctor_id: doctorId, date: todayStr, status: newStatus, updated_by: compounderUserId
@@ -241,7 +252,7 @@ export default function CompounderDashboard() {
 
   const callPatient = async (appt: any) => {
     const supabase = createClient()
-    const todayStr = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-${String(new Date().getDate()).padStart(2, "0")}`
+    const todayStr = localDateKey(new Date())
     const { data: statusRow } = await supabase.from("doctor_daily_status").select("status").eq("doctor_id", appt.doctor_id).eq("date", todayStr).single()
     if (statusRow?.status !== 'arrived') {
       toast.error("🚫 Doctor is not in chamber. Mark them 'Arrived' first.")
@@ -273,11 +284,7 @@ export default function CompounderDashboard() {
     else toast.success("Patient cancelled")
   }
 
-  const handleLogout = async () => {
-    const supabase = createClient()
-    await supabase.auth.signOut()
-    router.push("/login")
-  }
+  const handleLogout = async () => { const supabase = createClient(); await supabase.auth.signOut(); router.push("/login") }
 
   const bookingApplicable = clinicSettings.is_transactional && clinicSettings.require_booking_fee
   const selectedDoctor = doctors.find((d: any) => d.id === selectedDoctorId)
@@ -413,7 +420,7 @@ export default function CompounderDashboard() {
               <Card><CardContent className="py-10 text-center text-slate-500">No doctors assigned to you.</CardContent></Card>
             ) : (
               <>
-                {/* 👇 Doctor cards: 3 per row, all visible, colored by status */}
+                {/* 👇 Doctor cards: 3 per row, status-colored, with next-schedule info */}
                 <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
                   {doctors.map((doc: any) => {
                     const st = getDoctorStatus(doc.id)
@@ -421,6 +428,8 @@ export default function CompounderDashboard() {
                     const wCount = waitingCountFor(doc.id)
                     const cCount = chamberCountFor(doc.id)
                     const initial = (doc.name || "D").charAt(0).toUpperCase()
+                    const showNext = st.status === 'off-duty' || st.status === 'left'
+                    const next = showNext ? getNextSchedule(doc.id) : null
 
                     const cardBg =
                       st.color === 'green' ? 'bg-green-50 border-green-300' :
@@ -461,42 +470,61 @@ export default function CompounderDashboard() {
                             {cCount > 0 && <span className="text-[10px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded-full">🩺{cCount}</span>}
                           </div>
                         </div>
+
+                        {/* 👇 next scheduled day (only when unavailable today) */}
+                        {showNext && (
+                          <div className={`mt-1.5 pt-1.5 border-t border-black/5 flex items-center gap-1 text-[10px] font-medium ${next ? 'text-indigo-600' : 'text-slate-400 italic'}`}>
+                            <Calendar className="h-3 w-3 flex-shrink-0" />
+                            {next ? `Next: ${next.dayName}, ${next.dateLabel} · ${next.time}` : 'No upcoming schedule'}
+                          </div>
+                        )}
                       </button>
                     )
                   })}
                 </div>
 
                 {/* Selected doctor header */}
-                {selectedDoctor && (
-                  <Card className="border-slate-200">
-                    <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        {selectedDoctor.avatar ? (
-                          <img src={selectedDoctor.avatar} alt={selectedDoctor.name} className="h-12 w-12 rounded-full object-cover border-2 border-purple-100 flex-shrink-0" />
-                        ) : (
-                          <div className="h-12 w-12 rounded-full bg-purple-100 flex items-center justify-center text-purple-700 flex-shrink-0"><Stethoscope className="h-5 w-5" /></div>
-                        )}
-                        <div className="min-w-0">
-                          <p className="font-bold text-slate-900 truncate">{selectedDoctor.name || "Doctor"}</p>
-                          <p className="text-xs text-slate-500 truncate">{selectedDoctor.specialty || "General"}{clinicSettings.is_transactional && selectedDoctor.consultation_fee ? ` • ₹${selectedDoctor.consultation_fee}` : ""}</p>
+                {selectedDoctor && (() => {
+                  const st = getDoctorStatus(selectedDoctor.id)
+                  const showNext = st.status === 'off-duty' || st.status === 'left'
+                  const next = showNext ? getNextSchedule(selectedDoctor.id) : null
+                  return (
+                    <Card className="border-slate-200">
+                      <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          {selectedDoctor.avatar ? (
+                            <img src={selectedDoctor.avatar} alt={selectedDoctor.name} className="h-12 w-12 rounded-full object-cover border-2 border-purple-100 flex-shrink-0" />
+                          ) : (
+                            <div className="h-12 w-12 rounded-full bg-purple-100 flex items-center justify-center text-purple-700 flex-shrink-0"><Stethoscope className="h-5 w-5" /></div>
+                          )}
+                          <div className="min-w-0">
+                            <p className="font-bold text-slate-900 truncate">{selectedDoctor.name || "Doctor"}</p>
+                            <p className="text-xs text-slate-500 truncate">{selectedDoctor.specialty || "General"}{clinicSettings.is_transactional && selectedDoctor.consultation_fee ? ` • ₹${selectedDoctor.consultation_fee}` : ""}</p>
+                            {showNext && (
+                              <p className={`text-[11px] font-medium mt-0.5 flex items-center gap-1 ${next ? 'text-indigo-600' : 'text-slate-400'}`}>
+                                <Calendar className="h-3 w-3" />
+                                {next ? `Next: ${next.dayName}, ${next.dateLabel} · ${next.time}` : 'No upcoming schedule'}
+                              </p>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Badge className={`${getDoctorStatus(selectedDoctor.id).color === 'green' ? 'bg-green-100 text-green-700' : getDoctorStatus(selectedDoctor.id).color === 'red' ? 'bg-red-100 text-red-700' : getDoctorStatus(selectedDoctor.id).color === 'amber' ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'}`}>
-                          {getDoctorStatus(selectedDoctor.id).label}
-                        </Badge>
-                        <Button
-                          size="sm"
-                          onClick={() => toggleDoctorAttendance(selectedDoctor.id)}
-                          disabled={togglingDoctorId === selectedDoctor.id}
-                          className={selectedPresent ? "bg-red-600 hover:bg-red-700 text-white" : "bg-green-600 hover:bg-green-700 text-white"}
-                        >
-                          {togglingDoctorId === selectedDoctor.id ? <Loader2 className="h-4 w-4 animate-spin" /> : selectedPresent ? <><DoorOpen className="h-4 w-4 mr-1" /> Mark Left</> : <><CheckCircle2 className="h-4 w-4 mr-1" /> Mark Arrived</>}
-                        </Button>
-                      </div>
-                    </CardContent>
-                  </Card>
-                )}
+                        <div className="flex items-center gap-2">
+                          <Badge className={`${st.color === 'green' ? 'bg-green-100 text-green-700' : st.color === 'red' ? 'bg-red-100 text-red-700' : st.color === 'amber' ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'}`}>
+                            {st.label}
+                          </Badge>
+                          <Button
+                            size="sm"
+                            onClick={() => toggleDoctorAttendance(selectedDoctor.id)}
+                            disabled={togglingDoctorId === selectedDoctor.id}
+                            className={selectedPresent ? "bg-red-600 hover:bg-red-700 text-white" : "bg-green-600 hover:bg-green-700 text-white"}
+                          >
+                            {togglingDoctorId === selectedDoctor.id ? <Loader2 className="h-4 w-4 animate-spin" /> : selectedPresent ? <><DoorOpen className="h-4 w-4 mr-1" /> Mark Left</> : <><CheckCircle2 className="h-4 w-4 mr-1" /> Mark Arrived</>}
+                          </Button>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  )
+                })()}
 
                 {/* 3-column board */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
