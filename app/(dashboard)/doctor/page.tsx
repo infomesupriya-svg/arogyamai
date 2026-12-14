@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
-import { LogOut, Phone, Stethoscope, Users, CheckCircle, Clock, Menu, X, FileText, Plus, Trash2, Save, Eye, History, Calendar, Search, User, Camera, Upload, DoorOpen, Loader2, IndianRupee, Globe, Lock, Hourglass, Ban, CalendarCheck, XCircle, Edit } from "lucide-react"
+import { LogOut, Phone, Stethoscope, Users, CheckCircle, Clock, Menu, X, FileText, Plus, Trash2, Save, Eye, History, Calendar, Search, User, Camera, Upload, DoorOpen, Loader2, Ban, CalendarCheck, XCircle, Edit, Mail, GraduationCap, Briefcase, Award } from "lucide-react"
 import { toast } from "sonner"
 
 export default function DoctorDashboard() {
@@ -24,7 +24,6 @@ export default function DoctorDashboard() {
   const [outsideCount, setOutsideCount] = useState(0)
   const [completedQueue, setCompletedQueue] = useState<any[]>([])
   const [pastHistory, setPastHistory] = useState<any[]>([])
-  const [activeTab, setActiveTab] = useState<"waiting" | "in-chamber" | "completed">("waiting")
   const [historySearch, setHistorySearch] = useState("")
 
   const [profileForm, setProfileForm] = useState({
@@ -107,9 +106,8 @@ export default function DoctorDashboard() {
 
   const filteredHistory = (() => {
     const q = historySearch.trim().toLowerCase()
-    const all = groupedHistory
-    if (!q) return all
-    return all.filter(p => p.name.toLowerCase().includes(q) || p.phone?.toLowerCase().includes(q))
+    if (!q) return groupedHistory
+    return groupedHistory.filter(p => p.name.toLowerCase().includes(q) || p.phone?.toLowerCase().includes(q))
   })()
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -211,53 +209,54 @@ export default function DoctorDashboard() {
   if (loading) return <div className="flex h-screen items-center justify-center bg-slate-50">Loading...</div>
 
   return (
-    <div className="flex h-screen bg-slate-50">
+    <div className="flex h-screen bg-slate-100">
       {sidebarOpen && <div className="fixed inset-0 bg-black/50 z-40 md:hidden" onClick={() => setSidebarOpen(false)} />}
 
-      <aside className={`fixed md:static inset-y-0 left-0 z-50 w-72 bg-white border-r border-slate-200 flex flex-col transform transition-transform duration-200 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0`}>
-        <div className="p-6 border-b border-slate-200">
-          <div className="flex items-center gap-3">
-            <div className="relative">
+      <aside className={`fixed md:static inset-y-0 left-0 z-50 w-64 bg-slate-900 text-slate-100 flex flex-col transform transition-transform duration-200 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0`}>
+        <div className="p-6 border-b border-slate-800 flex items-center justify-between">
+          <div className="flex items-center gap-3 min-w-0">
+            {/* 👇 circular avatar with purple ring (matches compounder) */}
+            <div className="relative flex-shrink-0">
               {profileForm.profile_picture ? (
-                <img src={profileForm.profile_picture} alt="Profile" className="h-14 w-14 rounded-full object-cover border-2 border-blue-100" />
+                <img src={profileForm.profile_picture} alt="Profile" className="h-10 w-10 rounded-full object-cover border-2 border-purple-500" />
               ) : (
-                <div className="h-14 w-14 rounded-full bg-gradient-to-br from-blue-600 to-blue-700 flex items-center justify-center text-white font-bold text-xl border-2 border-blue-100">
-                  {profileForm.name ? profileForm.name.charAt(0).toUpperCase() : 'D'}
+                <div className="h-10 w-10 rounded-full bg-purple-600 flex items-center justify-center text-white font-bold text-xl">
+                  {(profileForm.name || "D").charAt(0).toUpperCase()}
                 </div>
               )}
-              <button onClick={() => fileInputRef.current?.click()} className="absolute -bottom-1 -right-1 h-6 w-6 rounded-full bg-blue-600 text-white flex items-center justify-center hover:bg-blue-700 shadow-md"><Camera className="h-3 w-3" /></button>
-              {uploadingImage && <div className="absolute inset-0 rounded-full bg-black/50 flex items-center justify-center"><Loader2 className="h-5 w-5 animate-spin text-white" /></div>}
+              <button onClick={() => fileInputRef.current?.click()} className="absolute -bottom-1 -right-1 h-5 w-5 rounded-full bg-purple-600 text-white flex items-center justify-center hover:bg-purple-700 shadow-md" title="Change photo"><Camera className="h-2.5 w-2.5" /></button>
+              {uploadingImage && <div className="absolute inset-0 rounded-full bg-black/50 flex items-center justify-center"><Loader2 className="h-4 w-4 animate-spin text-white" /></div>}
               <input ref={fileInputRef} type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
             </div>
-            <div className="flex-1 min-w-0">
-              <h2 className="font-bold text-slate-900 truncate text-sm">{profileForm.name || "Doctor"}</h2>
-              {profileForm.specialty && <p className="text-xs text-blue-600 font-medium truncate">{profileForm.specialty}</p>}
-              {profileForm.designation && <p className="text-xs text-slate-500 truncate">{profileForm.designation}</p>}
+            <div className="min-w-0">
+              <h1 className="font-bold text-lg truncate">{profileForm.name || "DrClinic"}</h1>
+              <p className="text-xs text-slate-400 truncate">Doctor Portal</p>
             </div>
           </div>
+          <button onClick={() => setSidebarOpen(false)} className="md:hidden text-slate-400 hover:text-white"><X className="h-5 w-5" /></button>
         </div>
         <nav className="flex-1 p-4 space-y-2">
-          <button onClick={() => { setActiveSection("queue"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeSection === "queue" ? "bg-blue-50 text-blue-700 border border-blue-100" : "text-slate-600 hover:bg-slate-100"}`}>
+          <button onClick={() => { setActiveSection("queue"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeSection === "queue" ? "bg-purple-600 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
             <Stethoscope className="h-5 w-5" /> Patient Queue
-            {chamberQueue.length > 0 && <Badge className="ml-auto bg-blue-600 text-white">{chamberQueue.length}</Badge>}
+            {chamberQueue.length > 0 && <Badge className="ml-auto bg-white/20 text-white">{chamberQueue.length}</Badge>}
           </button>
-          <button onClick={() => { setActiveSection("history"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeSection === "history" ? "bg-purple-50 text-purple-700 border border-purple-100" : "text-slate-600 hover:bg-slate-100"}`}>
+          <button onClick={() => { setActiveSection("history"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeSection === "history" ? "bg-purple-600 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
             <History className="h-5 w-5" /> Patient History
-            {groupedHistory.length > 0 && <Badge className="ml-auto bg-purple-600 text-white">{groupedHistory.length}</Badge>}
+            {groupedHistory.length > 0 && <Badge className="ml-auto bg-white/20 text-white">{groupedHistory.length}</Badge>}
           </button>
-          <button onClick={() => { setActiveSection("profile"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeSection === "profile" ? "bg-slate-100 text-slate-900 border border-slate-200" : "text-slate-600 hover:bg-slate-100"}`}>
+          <button onClick={() => { setActiveSection("profile"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeSection === "profile" ? "bg-purple-600 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
             <User className="h-5 w-5" /> Profile
           </button>
         </nav>
-        <div className="p-4 border-t border-slate-200">
-          <Button variant="ghost" onClick={handleLogout} className="w-full justify-start text-slate-500 hover:text-red-600 hover:bg-red-50"><LogOut className="mr-2 h-4 w-4" /> Logout</Button>
+        <div className="p-4 border-t border-slate-800">
+          <Button variant="ghost" onClick={handleLogout} className="w-full justify-start text-slate-400 hover:text-white hover:bg-slate-800"><LogOut className="mr-2 h-4 w-4" /> Logout</Button>
         </div>
       </aside>
 
       <main className="flex-1 overflow-y-auto">
         <header className="bg-white border-b border-slate-200 px-4 md:px-8 py-3 md:py-4 flex justify-between items-center sticky top-0 z-30">
           <div className="flex items-center gap-3">
-            <button onClick={() => setSidebarOpen(true)} className="md:hidden text-slate-700 hover:text-blue-600"><Menu className="h-6 w-6" /></button>
+            <button onClick={() => setSidebarOpen(true)} className="md:hidden text-slate-700 hover:text-purple-600"><Menu className="h-6 w-6" /></button>
             <div>
               <h2 className="text-lg md:text-xl font-bold text-slate-900">{activeSection === "queue" ? "My Chamber" : activeSection === "history" ? "Patient History" : "My Profile"}</h2>
               <p className="text-xs md:text-sm text-slate-500">Welcome back, {profileForm.name || "Doctor"}</p>
@@ -265,8 +264,8 @@ export default function DoctorDashboard() {
           </div>
           {activeSection === "queue" && (
             <div className="flex gap-2 md:gap-3">
+              <div className="text-center px-3 md:px-4 py-2 bg-blue-50 border border-blue-200 rounded-lg"><div className="text-xl md:text-2xl font-bold text-blue-600">{outsideCount}</div><p className="text-[10px] md:text-xs text-slate-500">Waiting</p></div>
               <div className="text-center px-3 md:px-4 py-2 bg-amber-50 border border-amber-200 rounded-lg"><div className="text-xl md:text-2xl font-bold text-amber-600">{chamberQueue.length}</div><p className="text-[10px] md:text-xs text-slate-500">In Chamber</p></div>
-              <div className="text-center px-3 md:px-4 py-2 bg-blue-50 border border-blue-200 rounded-lg"><div className="text-xl md:text-2xl font-bold text-blue-600">{outsideCount}</div><p className="text-[10px] md:text-xs text-slate-500">Outside</p></div>
               <div className="text-center px-3 md:px-4 py-2 bg-green-50 border border-green-200 rounded-lg"><div className="text-xl md:text-2xl font-bold text-green-600">{completedQueue.length}</div><p className="text-[10px] md:text-xs text-slate-500">Done</p></div>
             </div>
           )}
@@ -274,152 +273,74 @@ export default function DoctorDashboard() {
 
         <div className="p-4 md:p-8 max-w-7xl mx-auto">
           {activeSection === "queue" && (
-            <div className="space-y-6">
-              {/* 3-column kanban board */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {/* WAITING */}
-                <div className="bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col">
-                  <div className="px-4 py-2.5 bg-blue-50 border-b border-blue-100 flex items-center justify-between">
-                    <span className="text-sm font-bold text-blue-700 flex items-center gap-1.5"><Clock className="h-4 w-4" /> Waiting</span>
-                    <span className="text-xs font-bold text-blue-700 bg-blue-100 px-2 py-0.5 rounded-full">{outsideCount}</span>
-                  </div>
-                  <div className="p-3 space-y-2 overflow-y-auto max-h-[420px]">
-                    {outsideCount === 0 ? (
-                      <p className="text-center text-xs text-slate-400 py-8">No patients waiting.</p>
-                    ) : (
-                      <p className="text-center text-xs text-slate-500 py-4">Patients will appear here when called by compounder.</p>
-                    )}
-                  </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {/* WAITING */}
+              <div className="bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col">
+                <div className="px-4 py-2.5 bg-blue-50 border-b border-blue-100 flex items-center justify-between">
+                  <span className="text-sm font-bold text-blue-700 flex items-center gap-1.5"><Clock className="h-4 w-4" /> Waiting</span>
+                  <span className="text-xs font-bold text-blue-700 bg-blue-100 px-2 py-0.5 rounded-full">{outsideCount}</span>
                 </div>
-
-                {/* IN CHAMBER */}
-                <div className="bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col">
-                  <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-100 flex items-center justify-between">
-                    <span className="text-sm font-bold text-amber-700 flex items-center gap-1.5"><DoorOpen className="h-4 w-4" /> In Chamber</span>
-                    <span className="text-xs font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">{chamberQueue.length}</span>
-                  </div>
-                  <div className="p-3 space-y-2 overflow-y-auto max-h-[420px]">
-                    {chamberQueue.length === 0 ? (
-                      <p className="text-center text-xs text-slate-400 py-8">Chamber is empty.</p>
-                    ) : chamberQueue.map((appt: any) => (
-                      <div key={appt.id} className="p-3 rounded-lg border border-amber-200 bg-amber-50/60">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0 flex-1">
-                            <p className="font-semibold text-slate-900 text-sm truncate">{appt.patient_name}</p>
-                            <p className="text-[11px] text-slate-500 flex items-center gap-1"><Phone className="h-2.5 w-2.5" /> {appt.patient_phone}</p>
-                          </div>
-                          <span className="text-[10px] font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full flex-shrink-0">🩺 Consulting</span>
-                        </div>
-                        <div className="flex gap-2 mt-2">
-                          <Button size="sm" onClick={() => openPrescription(appt)} className="flex-1 h-7 text-xs bg-green-600 hover:bg-green-700 text-white"><FileText className="h-3 w-3 mr-1" /> Prescription</Button>
-                          <Button size="sm" variant="outline" onClick={() => loadPatientHistory(appt.patient_phone, appt.patient_name)} className="h-7 text-xs"><History className="h-3 w-3" /></Button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* COMPLETED */}
-                <div className="bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col">
-                  <div className="px-4 py-2.5 bg-green-50 border-b border-green-100 flex items-center justify-between">
-                    <span className="text-sm font-bold text-green-700 flex items-center gap-1.5"><CalendarCheck className="h-4 w-4" /> Completed</span>
-                    <span className="text-xs font-bold text-green-700 bg-green-100 px-2 py-0.5 rounded-full">{completedQueue.length}</span>
-                  </div>
-                  <div className="p-3 space-y-2 overflow-y-auto max-h-[420px]">
-                    {completedQueue.length === 0 ? (
-                      <p className="text-center text-xs text-slate-400 py-8">No patients completed yet.</p>
-                    ) : completedQueue.map((appt: any) => (
-                      <div key={appt.id} className="p-3 rounded-lg border border-slate-100 bg-slate-50/40 opacity-90">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="min-w-0 flex-1">
-                            <p className="font-semibold text-slate-700 text-sm truncate">{appt.patient_name}</p>
-                            <p className="text-[11px] text-slate-400 flex items-center gap-1"><Phone className="h-2.5 w-2.5" /> {appt.patient_phone}</p>
-                          </div>
-                          <span className="text-[10px] text-slate-400 flex-shrink-0">{new Date(appt.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                        </div>
-                        {appt.prescription && (
-                          <Button size="sm" variant="outline" onClick={() => viewPatientPrescription(appt)} className="w-full h-6 text-[10px] mt-2 text-purple-600 border-purple-200 hover:bg-purple-50"><Eye className="h-3 w-3 mr-1" /> View Rx</Button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
+                <div className="p-3 space-y-2 overflow-y-auto max-h-[420px]">
+                  {outsideCount === 0 ? (
+                    <p className="text-center text-xs text-slate-400 py-8">No patients waiting.</p>
+                  ) : (
+                    <p className="text-center text-xs text-slate-500 py-6">{outsideCount} patient(s) waiting outside — the compounder will call the next one shortly.</p>
+                  )}
                 </div>
               </div>
 
-              {/* Profile Card */}
-              <Card className="border-slate-200">
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-lg"><User className="h-5 w-5 text-blue-600" /> Doctor Profile</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="flex flex-col md:flex-row gap-6">
-                    {/* Avatar section */}
-                    <div className="flex flex-col items-center gap-3">
-                      <div className="relative">
-                        {profileForm.profile_picture ? (
-                          <img src={profileForm.profile_picture} alt="Profile" className="h-32 w-32 rounded-full object-cover border-4 border-blue-100 shadow-md" />
-                        ) : (
-                          <div className="h-32 w-32 rounded-full bg-gradient-to-br from-blue-600 to-blue-700 flex items-center justify-center text-white font-bold text-4xl border-4 border-blue-100 shadow-md">
-                            {profileForm.name ? profileForm.name.charAt(0).toUpperCase() : 'D'}
-                          </div>
-                        )}
-                        {uploadingImage && <div className="absolute inset-0 rounded-full bg-black/50 flex items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-white" /></div>}
-                        <button onClick={() => fileInputRef.current?.click()} className="absolute -bottom-2 -right-2 h-10 w-10 rounded-full bg-blue-600 text-white flex items-center justify-center hover:bg-blue-700 shadow-lg"><Camera className="h-5 w-5" /></button>
-                        <input ref={fileInputRef} type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
+              {/* IN CHAMBER */}
+              <div className="bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col">
+                <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-100 flex items-center justify-between">
+                  <span className="text-sm font-bold text-amber-700 flex items-center gap-1.5"><DoorOpen className="h-4 w-4" /> In Chamber</span>
+                  <span className="text-xs font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">{chamberQueue.length}</span>
+                </div>
+                <div className="p-3 space-y-2 overflow-y-auto max-h-[420px]">
+                  {chamberQueue.length === 0 ? (
+                    <p className="text-center text-xs text-slate-400 py-8">Chamber is empty.</p>
+                  ) : chamberQueue.map((appt: any) => (
+                    <div key={appt.id} className="p-3 rounded-lg border border-amber-200 bg-amber-50/60">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-slate-900 text-sm truncate">{appt.patient_name}</p>
+                          <p className="text-[11px] text-slate-500 flex items-center gap-1"><Phone className="h-2.5 w-2.5" /> {appt.patient_phone}</p>
+                        </div>
+                        <span className="text-[10px] font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full flex-shrink-0">🩺 Consulting</span>
                       </div>
-                      <div className="flex gap-2">
-                        <Button type="button" variant="outline" size="sm" onClick={() => fileInputRef.current?.click()} disabled={uploadingImage}>
-                          <Upload className="mr-2 h-4 w-4" /> {uploadingImage ? "Uploading..." : "Upload Photo"}
-                        </Button>
-                        {profileForm.profile_picture && (
-                          <Button type="button" variant="outline" size="sm" onClick={removeImage} disabled={uploadingImage}>
-                            <Trash2 className="mr-2 h-4 w-4" /> Remove
-                          </Button>
-                        )}
+                      <div className="flex gap-2 mt-2">
+                        <Button size="sm" onClick={() => openPrescription(appt)} className="flex-1 h-7 text-xs bg-green-600 hover:bg-green-700 text-white"><FileText className="h-3 w-3 mr-1" /> Prescription</Button>
+                        <Button size="sm" variant="outline" onClick={() => loadPatientHistory(appt.patient_phone, appt.patient_name)} className="h-7 text-xs"><History className="h-3 w-3" /></Button>
                       </div>
                     </div>
+                  ))}
+                </div>
+              </div>
 
-                    {/* Details section */}
-                    <div className="flex-1 space-y-4">
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div>
-                          <Label className="text-xs font-medium text-slate-600">Full Name</Label>
-                          <p className="text-sm font-semibold text-slate-900 mt-1">{profileForm.name || "—"}</p>
+              {/* COMPLETED */}
+              <div className="bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col">
+                <div className="px-4 py-2.5 bg-green-50 border-b border-green-100 flex items-center justify-between">
+                  <span className="text-sm font-bold text-green-700 flex items-center gap-1.5"><CalendarCheck className="h-4 w-4" /> Completed</span>
+                  <span className="text-xs font-bold text-green-700 bg-green-100 px-2 py-0.5 rounded-full">{completedQueue.length}</span>
+                </div>
+                <div className="p-3 space-y-2 overflow-y-auto max-h-[420px]">
+                  {completedQueue.length === 0 ? (
+                    <p className="text-center text-xs text-slate-400 py-8">No patients completed yet.</p>
+                  ) : completedQueue.map((appt: any) => (
+                    <div key={appt.id} className="p-3 rounded-lg border border-slate-100 bg-slate-50/40 opacity-90">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-slate-700 text-sm truncate">{appt.patient_name}</p>
+                          <p className="text-[11px] text-slate-400 flex items-center gap-1"><Phone className="h-2.5 w-2.5" /> {appt.patient_phone}</p>
                         </div>
-                        <div>
-                          <Label className="text-xs font-medium text-slate-600">Specialty</Label>
-                          <p className="text-sm font-semibold text-slate-900 mt-1">{profileForm.specialty || "—"}</p>
-                        </div>
-                        <div>
-                          <Label className="text-xs font-medium text-slate-600">Designation</Label>
-                          <p className="text-sm font-semibold text-slate-900 mt-1">{profileForm.designation || "—"}</p>
-                        </div>
-                        <div>
-                          <Label className="text-xs font-medium text-slate-600">Degree</Label>
-                          <p className="text-sm font-semibold text-slate-900 mt-1">{profileForm.degree || "—"}</p>
-                        </div>
-                        <div>
-                          <Label className="text-xs font-medium text-slate-600">Phone</Label>
-                          <p className="text-sm font-semibold text-slate-900 mt-1 flex items-center gap-1"><Phone className="h-3 w-3" /> {profileForm.phone || "—"}</p>
-                        </div>
-                        <div>
-                          <Label className="text-xs font-medium text-slate-600">Email</Label>
-                          <p className="text-sm font-semibold text-slate-900 mt-1">{profileForm.email || "—"}</p>
-                        </div>
+                        <span className="text-[10px] text-slate-400 flex-shrink-0">{new Date(appt.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                       </div>
-                      {profileForm.bio && (
-                        <div>
-                          <Label className="text-xs font-medium text-slate-600">Bio / About</Label>
-                          <p className="text-sm text-slate-700 mt-1 p-3 bg-slate-50 rounded-lg">{profileForm.bio}</p>
-                        </div>
+                      {appt.prescription && (
+                        <Button size="sm" variant="outline" onClick={() => viewPatientPrescription(appt)} className="w-full h-6 text-[10px] mt-2 text-purple-600 border-purple-200 hover:bg-purple-50"><Eye className="h-3 w-3 mr-1" /> View Rx</Button>
                       )}
-                      <Button onClick={() => setActiveSection("profile")} className="bg-blue-600 hover:bg-blue-700">
-                        <Edit className="mr-2 h-4 w-4" /> Edit Profile
-                      </Button>
                     </div>
-                  </div>
-                </CardContent>
-              </Card>
+                  ))}
+                </div>
+              </div>
             </div>
           )}
 
@@ -445,36 +366,68 @@ export default function DoctorDashboard() {
           )}
 
           {activeSection === "profile" && (
-            <div className="max-w-3xl mx-auto space-y-6">
-              <Card>
-                <CardHeader>
-                  <h3 className="text-xl font-bold text-slate-900 flex items-center gap-2"><User className="h-5 w-5 text-blue-600" /> Edit Doctor Profile</h3>
-                  <p className="text-sm text-slate-500">Update your professional details and profile picture</p>
-                </CardHeader>
-                <CardContent className="space-y-6">
-                  <div className="flex items-center gap-5 p-4 bg-slate-50 rounded-lg border border-slate-200">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              {/* 👇 Polished profile summary card */}
+              <Card className="lg:col-span-1 h-fit overflow-hidden border-slate-200">
+                <div className="bg-gradient-to-br from-purple-600 to-purple-700 h-24 relative">
+                  <div className="absolute -bottom-12 left-1/2 -translate-x-1/2">
                     <div className="relative">
                       {profileForm.profile_picture ? (
-                        <img src={profileForm.profile_picture} alt="Profile" className="h-20 w-20 rounded-full object-cover border-4 border-white shadow-md" />
+                        <img src={profileForm.profile_picture} alt="Profile" className="h-24 w-24 rounded-full object-cover border-4 border-white shadow-md" />
                       ) : (
-                        <div className="h-20 w-20 rounded-full bg-gradient-to-br from-blue-600 to-blue-700 flex items-center justify-center text-white font-bold text-2xl border-4 border-white shadow-md">
-                          {profileForm.name ? profileForm.name.charAt(0).toUpperCase() : 'D'}
+                        <div className="h-24 w-24 rounded-full bg-gradient-to-br from-purple-600 to-purple-700 flex items-center justify-center text-white font-bold text-3xl border-4 border-white shadow-md">
+                          {(profileForm.name || "D").charAt(0).toUpperCase()}
                         </div>
                       )}
-                      {uploadingImage && <div className="absolute inset-0 rounded-full bg-black/50 flex items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-white" /></div>}
-                      <button onClick={() => fileInputRef.current?.click()} className="absolute -bottom-1 -right-1 h-7 w-7 rounded-full bg-blue-600 text-white flex items-center justify-center hover:bg-blue-700 shadow-md" title="Change photo"><Camera className="h-3.5 w-3.5" /></button>
+                      {uploadingImage && <div className="absolute inset-0 rounded-full bg-black/50 flex items-center justify-center"><Loader2 className="h-7 w-7 animate-spin text-white" /></div>}
+                      <button onClick={() => fileInputRef.current?.click()} className="absolute -bottom-1 -right-1 h-8 w-8 rounded-full bg-purple-600 text-white flex items-center justify-center hover:bg-purple-700 shadow-md border-2 border-white" title="Change photo"><Camera className="h-4 w-4" /></button>
                       <input ref={fileInputRef} type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
                     </div>
-                    <div className="flex-1">
-                      <h4 className="font-semibold text-slate-900">Profile Picture</h4>
-                      <p className="text-xs text-slate-500 mb-2">Upload a professional photo (max 5MB)</p>
-                      <div className="flex gap-2">
-                        <Button type="button" variant="outline" size="sm" onClick={() => fileInputRef.current?.click()} disabled={uploadingImage}><Upload className="mr-2 h-4 w-4" /> {uploadingImage ? "Uploading..." : "Upload Photo"}</Button>
-                        {profileForm.profile_picture && <Button type="button" variant="outline" size="sm" onClick={removeImage} disabled={uploadingImage}><Trash2 className="mr-2 h-4 w-4" /> Remove</Button>}
-                      </div>
+                  </div>
+                </div>
+                <CardContent className="pt-16 pb-6 text-center">
+                  <h3 className="text-xl font-bold text-slate-900">{profileForm.name || "Doctor"}</h3>
+                  {profileForm.specialty && <p className="text-sm text-purple-600 font-medium mt-0.5">{profileForm.specialty}</p>}
+                  <div className="flex items-center justify-center gap-2 mt-3 flex-wrap">
+                    {profileForm.designation && <Badge variant="outline" className="text-slate-600 border-slate-200 flex items-center gap-1"><Briefcase className="h-3 w-3" /> {profileForm.designation}</Badge>}
+                    {profileForm.degree && <Badge variant="outline" className="text-slate-600 border-slate-200 flex items-center gap-1"><GraduationCap className="h-3 w-3" /> {profileForm.degree}</Badge>}
+                  </div>
+
+                  <div className="mt-6 text-left space-y-3 border-t border-slate-100 pt-5">
+                    <div className="flex items-center gap-3 text-sm">
+                      <span className="h-8 w-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 flex-shrink-0"><Phone className="h-4 w-4" /></span>
+                      <div className="min-w-0"><p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Phone</p><p className="text-slate-800 font-medium truncate">{profileForm.phone || "—"}</p></div>
+                    </div>
+                    <div className="flex items-center gap-3 text-sm">
+                      <span className="h-8 w-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 flex-shrink-0"><Mail className="h-4 w-4" /></span>
+                      <div className="min-w-0"><p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Email</p><p className="text-slate-800 font-medium truncate">{profileForm.email || "—"}</p></div>
+                    </div>
+                    <div className="flex items-center gap-3 text-sm">
+                      <span className="h-8 w-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 flex-shrink-0"><Award className="h-4 w-4" /></span>
+                      <div className="min-w-0"><p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Specialty</p><p className="text-slate-800 font-medium truncate">{profileForm.specialty || "—"}</p></div>
                     </div>
                   </div>
 
+                  {profileForm.bio && (
+                    <div className="mt-4 text-left">
+                      <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold mb-1">About</p>
+                      <p className="text-sm text-slate-600 leading-relaxed bg-slate-50 rounded-lg p-3">{profileForm.bio}</p>
+                    </div>
+                  )}
+
+                  {profileForm.profile_picture && (
+                    <Button type="button" variant="outline" size="sm" onClick={removeImage} disabled={uploadingImage} className="mt-4 text-red-600 border-red-200 hover:bg-red-50"><Trash2 className="mr-2 h-4 w-4" /> Remove Photo</Button>
+                  )}
+                </CardContent>
+              </Card>
+
+              {/* 👇 Edit form */}
+              <Card className="lg:col-span-2 border-slate-200">
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-lg"><Edit className="h-5 w-5 text-purple-600" /> Edit Profile</CardTitle>
+                  <p className="text-sm text-slate-500">Update your professional details</p>
+                </CardHeader>
+                <CardContent className="space-y-5">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div><Label className="text-sm font-medium text-slate-700">Full Name *</Label><Input value={profileForm.name} onChange={e => setProfileForm(prev => ({ ...prev, name: e.target.value }))} className="mt-1" /></div>
                     <div><Label className="text-sm font-medium text-slate-700">Specialty *</Label><Input value={profileForm.specialty} onChange={e => setProfileForm(prev => ({ ...prev, specialty: e.target.value }))} className="mt-1" /></div>
@@ -484,7 +437,7 @@ export default function DoctorDashboard() {
                     <div><Label className="text-sm font-medium text-slate-700">Email</Label><Input type="email" value={profileForm.email} onChange={e => setProfileForm(prev => ({ ...prev, email: e.target.value }))} className="mt-1" /></div>
                   </div>
                   <div><Label className="text-sm font-medium text-slate-700">Bio / About</Label><Textarea value={profileForm.bio} onChange={e => setProfileForm(prev => ({ ...prev, bio: e.target.value }))} rows={4} className="mt-1" /></div>
-                  <div className="flex justify-end pt-4 border-t border-slate-200"><Button onClick={saveProfile} disabled={savingProfile} className="bg-blue-600 hover:bg-blue-700"><Save className="mr-2 h-4 w-4" /> {savingProfile ? "Saving..." : "Save Profile"}</Button></div>
+                  <div className="flex justify-end pt-2 border-t border-slate-100"><Button onClick={saveProfile} disabled={savingProfile} className="bg-purple-600 hover:bg-purple-700"><Save className="mr-2 h-4 w-4" /> {savingProfile ? "Saving..." : "Save Profile"}</Button></div>
                 </CardContent>
               </Card>
             </div>
@@ -500,7 +453,7 @@ export default function DoctorDashboard() {
               <div>
                 <h3 className="text-xl font-bold text-slate-900 flex items-center gap-2"><FileText className="h-5 w-5 text-green-600" /> Write Prescription</h3>
                 <p className="text-sm text-slate-500 mt-1">Patient: {prescriptionModal.patientName}</p>
-                {prescriptionModal.phone && <button onClick={() => loadPatientHistory(prescriptionModal.phone, prescriptionModal.patientName)} className="text-xs text-blue-600 hover:underline mt-1 flex items-center gap-1"><History className="h-3 w-3" /> View Patient History</button>}
+                {prescriptionModal.phone && <button onClick={() => loadPatientHistory(prescriptionModal.phone, prescriptionModal.patientName)} className="text-xs text-purple-600 hover:underline mt-1 flex items-center gap-1"><History className="h-3 w-3" /> View Patient History</button>}
               </div>
               <button onClick={() => setPrescriptionModal({ open: false, apptId: null, patientName: "", phone: "" })} className="text-slate-400 hover:text-slate-600"><X className="h-5 w-5" /></button>
             </div>
@@ -551,7 +504,7 @@ export default function DoctorDashboard() {
       {historyModal.open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
           <div className="bg-white rounded-xl w-full max-w-3xl max-h-[90vh] overflow-y-auto shadow-2xl">
-            <div className="sticky top-0 bg-white border-b border-slate-200 p-6 flex justify-between items-center z-10"><div><h3 className="text-xl font-bold text-slate-900 flex items-center gap-2"><History className="h-5 w-5 text-blue-600" /> Patient History</h3><p className="text-sm text-slate-500 mt-1">{historyModal.patientName} • {historyModal.phone}</p></div><button onClick={() => setHistoryModal({ open: false, phone: "", patientName: "", history: [] })} className="text-slate-400 hover:text-slate-600"><X className="h-5 w-5" /></button></div>
+            <div className="sticky top-0 bg-white border-b border-slate-200 p-6 flex justify-between items-center z-10"><div><h3 className="text-xl font-bold text-slate-900 flex items-center gap-2"><History className="h-5 w-5 text-purple-600" /> Patient History</h3><p className="text-sm text-slate-500 mt-1">{historyModal.patientName} • {historyModal.phone}</p></div><button onClick={() => setHistoryModal({ open: false, phone: "", patientName: "", history: [] })} className="text-slate-400 hover:text-slate-600"><X className="h-5 w-5" /></button></div>
             <div className="p-6">
               {historyModal.history.length === 0 ? (<div className="text-center py-12 text-slate-500"><Calendar className="h-12 w-12 mx-auto mb-3 opacity-20" /><p>No past records found for this patient.</p></div>) : (
                 <div className="space-y-6">
