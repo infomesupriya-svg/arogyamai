@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
-import { LogOut, Phone, Stethoscope, Users, CheckCircle, Clock, Menu, X, FileText, Plus, Trash2, Save, Eye, History, Calendar, Search, User, Camera, Upload, DoorOpen, Loader2, Ban, CalendarCheck, XCircle, Edit, Mail, GraduationCap, Briefcase, Award } from "lucide-react"
+import { LogOut, Phone, Stethoscope, Clock, Menu, X, FileText, Plus, Trash2, Save, Eye, History, Calendar, Search, User, Camera, DoorOpen, Loader2, CalendarCheck, Edit, Mail, GraduationCap, Briefcase } from "lucide-react"
 import { toast } from "sonner"
 
 export default function DoctorDashboard() {
@@ -206,7 +206,7 @@ export default function DoctorDashboard() {
 
   const handleLogout = async () => { const supabase = createClient(); await supabase.auth.signOut(); router.push("/login") }
 
-  if (loading) return <div className="flex h-screen items-center justify-center bg-slate-50">Loading...</div>
+  if (loading) return <div className="flex h-screen items-center justify-center bg-slate-100">Loading...</div>
 
   return (
     <div className="flex h-screen bg-slate-100">
@@ -215,7 +215,6 @@ export default function DoctorDashboard() {
       <aside className={`fixed md:static inset-y-0 left-0 z-50 w-64 bg-slate-900 text-slate-100 flex flex-col transform transition-transform duration-200 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0`}>
         <div className="p-6 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-3 min-w-0">
-            {/* 👇 circular avatar with purple ring (matches compounder) */}
             <div className="relative flex-shrink-0">
               {profileForm.profile_picture ? (
                 <img src={profileForm.profile_picture} alt="Profile" className="h-10 w-10 rounded-full object-cover border-2 border-purple-500" />
@@ -367,7 +366,7 @@ export default function DoctorDashboard() {
 
           {activeSection === "profile" && (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              {/* 👇 Polished profile summary card */}
+              {/* 👇 Clean profile summary card */}
               <Card className="lg:col-span-1 h-fit overflow-hidden border-slate-200">
                 <div className="bg-gradient-to-br from-purple-600 to-purple-700 h-24 relative">
                   <div className="absolute -bottom-12 left-1/2 -translate-x-1/2">
@@ -385,43 +384,66 @@ export default function DoctorDashboard() {
                     </div>
                   </div>
                 </div>
-                <CardContent className="pt-16 pb-6 text-center">
-                  <h3 className="text-xl font-bold text-slate-900">{profileForm.name || "Doctor"}</h3>
-                  {profileForm.specialty && <p className="text-sm text-purple-600 font-medium mt-0.5">{profileForm.specialty}</p>}
-                  <div className="flex items-center justify-center gap-2 mt-3 flex-wrap">
-                    {profileForm.designation && <Badge variant="outline" className="text-slate-600 border-slate-200 flex items-center gap-1"><Briefcase className="h-3 w-3" /> {profileForm.designation}</Badge>}
-                    {profileForm.degree && <Badge variant="outline" className="text-slate-600 border-slate-200 flex items-center gap-1"><GraduationCap className="h-3 w-3" /> {profileForm.degree}</Badge>}
-                  </div>
 
-                  <div className="mt-6 text-left space-y-3 border-t border-slate-100 pt-5">
-                    <div className="flex items-center gap-3 text-sm">
-                      <span className="h-8 w-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 flex-shrink-0"><Phone className="h-4 w-4" /></span>
-                      <div className="min-w-0"><p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Phone</p><p className="text-slate-800 font-medium truncate">{profileForm.phone || "—"}</p></div>
-                    </div>
-                    <div className="flex items-center gap-3 text-sm">
-                      <span className="h-8 w-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 flex-shrink-0"><Mail className="h-4 w-4" /></span>
-                      <div className="min-w-0"><p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Email</p><p className="text-slate-800 font-medium truncate">{profileForm.email || "—"}</p></div>
-                    </div>
-                    <div className="flex items-center gap-3 text-sm">
-                      <span className="h-8 w-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 flex-shrink-0"><Award className="h-4 w-4" /></span>
-                      <div className="min-w-0"><p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Specialty</p><p className="text-slate-800 font-medium truncate">{profileForm.specialty || "—"}</p></div>
-                    </div>
-                  </div>
+                <div className="pt-16 px-5 text-center">
+                  <h3 className="text-xl font-bold text-slate-900 break-words">{profileForm.name || "Doctor"}</h3>
+                  {profileForm.specialty && <p className="text-sm text-purple-600 font-medium mt-1 break-words">{profileForm.specialty}</p>}
+                </div>
 
-                  {profileForm.bio && (
-                    <div className="mt-4 text-left">
-                      <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold mb-1">About</p>
-                      <p className="text-sm text-slate-600 leading-relaxed bg-slate-50 rounded-lg p-3">{profileForm.bio}</p>
+                <div className="px-5 py-5 space-y-0 divide-y divide-slate-100">
+                  {profileForm.designation && (
+                    <div className="flex items-start gap-3 py-3">
+                      <span className="h-9 w-9 rounded-full bg-purple-50 flex items-center justify-center text-purple-600 flex-shrink-0"><Briefcase className="h-4 w-4" /></span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Designation</p>
+                        <p className="text-sm text-slate-800 font-medium mt-0.5 break-words">{profileForm.designation}</p>
+                      </div>
                     </div>
                   )}
-
-                  {profileForm.profile_picture && (
-                    <Button type="button" variant="outline" size="sm" onClick={removeImage} disabled={uploadingImage} className="mt-4 text-red-600 border-red-200 hover:bg-red-50"><Trash2 className="mr-2 h-4 w-4" /> Remove Photo</Button>
+                  {profileForm.degree && (
+                    <div className="flex items-start gap-3 py-3">
+                      <span className="h-9 w-9 rounded-full bg-purple-50 flex items-center justify-center text-purple-600 flex-shrink-0"><GraduationCap className="h-4 w-4" /></span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Degree</p>
+                        <p className="text-sm text-slate-800 font-medium mt-0.5 break-words">{profileForm.degree}</p>
+                      </div>
+                    </div>
                   )}
-                </CardContent>
+                  {profileForm.phone && (
+                    <div className="flex items-start gap-3 py-3">
+                      <span className="h-9 w-9 rounded-full bg-purple-50 flex items-center justify-center text-purple-600 flex-shrink-0"><Phone className="h-4 w-4" /></span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Phone</p>
+                        <p className="text-sm text-slate-800 font-medium mt-0.5 break-words">{profileForm.phone}</p>
+                      </div>
+                    </div>
+                  )}
+                  {profileForm.email && (
+                    <div className="flex items-start gap-3 py-3">
+                      <span className="h-9 w-9 rounded-full bg-purple-50 flex items-center justify-center text-purple-600 flex-shrink-0"><Mail className="h-4 w-4" /></span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Email</p>
+                        <p className="text-sm text-slate-800 font-medium mt-0.5 break-words">{profileForm.email}</p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {profileForm.bio && (
+                  <div className="px-5 pb-5">
+                    <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold mb-2">About</p>
+                    <p className="text-sm text-slate-600 leading-relaxed bg-slate-50 rounded-lg p-3 break-words">{profileForm.bio}</p>
+                  </div>
+                )}
+
+                {profileForm.profile_picture && (
+                  <div className="px-5 pb-5">
+                    <Button type="button" variant="outline" size="sm" onClick={removeImage} disabled={uploadingImage} className="w-full text-red-600 border-red-200 hover:bg-red-50"><Trash2 className="mr-2 h-4 w-4" /> Remove Photo</Button>
+                  </div>
+                )}
               </Card>
 
-              {/* 👇 Edit form */}
+              {/* Edit form */}
               <Card className="lg:col-span-2 border-slate-200">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2 text-lg"><Edit className="h-5 w-5 text-purple-600" /> Edit Profile</CardTitle>
