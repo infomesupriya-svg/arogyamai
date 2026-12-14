@@ -5,8 +5,7 @@ import { createClient } from "@/lib/supabase/client"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Calendar, Clock, ChevronLeft, ChevronRight, Stethoscope, Loader2, X, Check, Copy, AlertTriangle } from "lucide-react"
+import { Calendar, Clock, ChevronLeft, ChevronRight, Stethoscope, Loader2, X, Check, Copy, CheckSquare } from "lucide-react"
 import { toast } from "sonner"
 
 interface RosterManagerProps {
@@ -16,7 +15,6 @@ interface RosterManagerProps {
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 
-// 👇 FIXED: build "YYYY-MM-DD" from LOCAL date parts (no toISOString / no UTC shift)
 const formatDateStr = (date: Date) => {
   const y = date.getFullYear()
   const m = String(date.getMonth() + 1).padStart(2, "0")
@@ -35,7 +33,7 @@ export default function RosterManager({ clinicId }: RosterManagerProps) {
     d.setHours(0, 0, 0, 0)
     return d
   })
-  const [editingCell, setEditingCell] = useState<{ doctorId: string; date: string; dayIndex: number } | null>(null)
+  const [editingCell, setEditingCell] = useState<{ doctorId: string; date: string; dayIndex: number; currentTime: string } | null>(null)
   const [editTime, setEditTime] = useState("")
   const [copyToDays, setCopyToDays] = useState<Set<number>>(new Set())
   const [showCopyOptions, setShowCopyOptions] = useState(false)
@@ -67,7 +65,7 @@ export default function RosterManager({ clinicId }: RosterManagerProps) {
 
   const handleCellClick = (doctorId: string, date: string, dayIndex: number) => {
     const existing = getRosterForCell(doctorId, date)
-    setEditingCell({ doctorId, date, dayIndex })
+    setEditingCell({ doctorId, date, dayIndex, currentTime: existing?.start_time || "" })
     setEditTime(existing?.start_time || "")
     setCopyToDays(new Set())
     setShowCopyOptions(false)
@@ -82,11 +80,25 @@ export default function RosterManager({ clinicId }: RosterManagerProps) {
     })
   }
 
+  const selectAllDays = () => {
+    const allDays = new Set([0, 1, 2, 3, 4, 5, 6].filter(i => i !== editingCell?.dayIndex))
+    setCopyToDays(allDays)
+  }
+
+  const clearAllDays = () => {
+    setCopyToDays(new Set())
+  }
+
   const handleSaveCell = async () => {
-    if (!editingCell || !editTime) { setEditingCell(null); return }
+    if (!editingCell || !editTime) {
+      setEditingCell(null)
+      return
+    }
+
     setSaving(`${editingCell.doctorId}-${editingCell.date}`)
     const supabase = createClient()
 
+    // Save the main cell
     const { error } = await supabase.from("roster").upsert({
       clinic_id: clinicId,
       doctor_id: editingCell.doctorId,
@@ -94,24 +106,38 @@ export default function RosterManager({ clinicId }: RosterManagerProps) {
       start_time: editTime
     }, { onConflict: 'clinic_id,doctor_id,date' })
 
-    if (error) { toast.error("Failed to save: " + error.message); setSaving(null); return }
+    if (error) {
+      toast.error("Failed to save: " + error.message)
+      setSaving(null)
+      return
+    }
 
+    // Copy to selected days if any
     if (copyToDays.size > 0) {
       const copies = []
       for (const dayIdx of copyToDays) {
         const targetDate = new Date(weekStart)
         targetDate.setDate(targetDate.getDate() + dayIdx)
         const dateStr = formatDateStr(targetDate)
+        
         copies.push(supabase.from("roster").upsert({
-          clinic_id: clinicId, doctor_id: editingCell.doctorId, date: dateStr, start_time: editTime
+          clinic_id: clinicId,
+          doctor_id: editingCell.doctorId,
+          date: dateStr,
+          start_time: editTime
         }, { onConflict: 'clinic_id,doctor_id,date' }))
       }
+      
       const results = await Promise.all(copies)
-      if (results.some(r => r.error)) toast.warning("Some copies failed to save")
+      const hasError = results.some(r => r.error)
+      if (hasError) toast.warning("Some copies failed to save")
     }
 
     toast.success("Shift saved" + (copyToDays.size > 0 ? ` + copied to ${copyToDays.size} day(s)` : ""))
-    setSaving(null); setEditingCell(null); setCopyToDays(new Set()); setShowCopyOptions(false)
+    setSaving(null)
+    setEditingCell(null)
+    setCopyToDays(new Set())
+    setShowCopyOptions(false)
     loadData()
   }
 
@@ -120,24 +146,39 @@ export default function RosterManager({ clinicId }: RosterManagerProps) {
     const supabase = createClient()
     const { error } = await supabase.from("roster").delete().eq("id", rosterId)
     if (error) toast.error("Failed to delete")
-    else { toast.success("Shift removed"); setEditingCell(null); loadData() }
+    else {
+      toast.success("Shift removed")
+      setEditingCell(null)
+      loadData()
+    }
   }
 
   const navigateWeek = (direction: number) => {
-    const newWeek = new Date(weekStart); newWeek.setDate(newWeek.getDate() + (direction * 7)); setWeekStart(newWeek)
+    const newWeek = new Date(weekStart)
+    newWeek.setDate(newWeek.getDate() + (direction * 7))
+    setWeekStart(newWeek)
   }
+
   const goToCurrentWeek = () => {
-    const d = new Date(); d.setDate(d.getDate() - d.getDay()); d.setHours(0, 0, 0, 0); setWeekStart(d)
+    const d = new Date()
+    d.setDate(d.getDate() - d.getDay())
+    d.setHours(0, 0, 0, 0)
+    setWeekStart(d)
   }
+
   const isToday = (date: Date) => date.toDateString() === new Date().toDateString()
+  
   const formatTime = (timeStr: string) => {
     if (!timeStr) return ""
     const [hours, minutes] = timeStr.split(':')
-    const h = parseInt(hours, 10); const ampm = h >= 12 ? 'PM' : 'AM'; const h12 = h % 12 || 12
+    const h = parseInt(hours, 10)
+    const ampm = h >= 12 ? 'PM' : 'AM'
+    const h12 = h % 12 || 12
     return `${h12}:${minutes} ${ampm}`
   }
 
-  const weekEnd = new Date(weekStart); weekEnd.setDate(weekEnd.getDate() + 6)
+  const weekEnd = new Date(weekStart)
+  weekEnd.setDate(weekEnd.getDate() + 6)
   const weekLabel = `${weekStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} - ${weekEnd.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`
 
   if (loading) return <div className="flex items-center justify-center py-12 text-slate-500"><Loader2 className="h-6 w-6 animate-spin mr-2" /> Loading roster...</div>
@@ -167,7 +208,9 @@ export default function RosterManager({ clinicId }: RosterManagerProps) {
               <tr className="bg-slate-50 border-b border-slate-200">
                 <th className="p-3 text-left text-xs font-semibold text-slate-600 w-48 sticky left-0 bg-slate-50 z-10">Doctor</th>
                 {DAYS.map((day, idx) => {
-                  const date = new Date(weekStart); date.setDate(date.getDate() + idx); const today = isToday(date)
+                  const date = new Date(weekStart)
+                  date.setDate(date.getDate() + idx)
+                  const today = isToday(date)
                   return (
                     <th key={day} className={`p-3 text-center text-xs font-semibold ${today ? 'text-purple-700 bg-purple-50' : 'text-slate-600'}`}>
                       <div>{DAY_SHORT[idx]}</div>
@@ -190,32 +233,73 @@ export default function RosterManager({ clinicId }: RosterManagerProps) {
                       </div>
                     </td>
                     {DAYS.map((_, idx) => {
-                      const date = new Date(weekStart); date.setDate(date.getDate() + idx)
+                      const date = new Date(weekStart)
+                      date.setDate(date.getDate() + idx)
                       const dateStr = formatDateStr(date)
                       const roster = getRosterForCell(doctor.id, dateStr)
                       const today = isToday(date)
                       const cellKey = `${doctor.id}-${dateStr}`
                       const isEditing = editingCell?.doctorId === doctor.id && editingCell?.date === dateStr
+
                       return (
                         <td key={dateStr} className={`p-1 text-center ${today ? 'bg-purple-50/30' : ''}`}>
                           {isEditing ? (
-                            <div className="flex flex-col gap-1 p-1 bg-white rounded-lg shadow-lg border border-slate-200">
-                              <Input type="time" value={editTime} onChange={e => setEditTime(e.target.value)} className="h-7 text-xs" autoFocus />
-                              <button type="button" onClick={() => setShowCopyOptions(!showCopyOptions)} className="flex items-center justify-center gap-1 text-[10px] text-blue-600 hover:text-blue-800 py-1"><Copy className="h-3 w-3" />{showCopyOptions ? "Hide copy options" : "Copy to other days"}</button>
+                            <div className="flex flex-col gap-1 p-2 bg-white rounded-lg shadow-lg border-2 border-purple-300">
+                              <Input type="time" value={editTime} onChange={e => setEditTime(e.target.value)} className="h-8 text-sm" autoFocus />
+                              
+                              <button type="button" onClick={() => setShowCopyOptions(!showCopyOptions)} className="flex items-center justify-center gap-1 text-xs text-blue-600 hover:text-blue-800 py-1 font-medium">
+                                <Copy className="h-3 w-3" />
+                                {showCopyOptions ? "Hide copy options" : "Copy to other days"}
+                              </button>
+
                               {showCopyOptions && (
-                                <div className="border-t border-slate-100 pt-1">
-                                  <p className="text-[10px] text-slate-500 mb-1">Select days to copy:</p>
-                                  <div className="grid grid-cols-7 gap-0.5">
-                                    {DAYS.map((day, dayIdx) => (
-                                      <button key={day} type="button" onClick={() => toggleCopyDay(dayIdx)} disabled={dayIdx === editingCell.dayIndex} className={`text-[9px] py-1 rounded ${dayIdx === editingCell.dayIndex ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : copyToDays.has(dayIdx) ? 'bg-blue-600 text-white' : 'bg-slate-50 text-slate-600 hover:bg-slate-100'}`}>{DAY_SHORT[dayIdx]}</button>
-                                    ))}
+                                <div className="border-t border-slate-200 pt-2 space-y-2">
+                                  <div className="flex items-center justify-between">
+                                    <p className="text-[10px] font-semibold text-slate-600">Select days to copy:</p>
+                                    <div className="flex gap-1">
+                                      <button type="button" onClick={selectAllDays} className="text-[9px] text-blue-600 hover:underline">All</button>
+                                      <button type="button" onClick={clearAllDays} className="text-[9px] text-slate-500 hover:underline">Clear</button>
+                                    </div>
                                   </div>
-                                  {copyToDays.size > 0 && <p className="text-[10px] text-blue-600 mt-1">Will copy to {copyToDays.size} day(s)</p>}
+                                  <div className="grid grid-cols-7 gap-1">
+                                    {DAYS.map((day, dayIdx) => {
+                                      const isCurrentDay = dayIdx === editingCell.dayIndex
+                                      const isSelected = copyToDays.has(dayIdx)
+                                      return (
+                                        <button
+                                          key={day}
+                                          type="button"
+                                          onClick={() => !isCurrentDay && toggleCopyDay(dayIdx)}
+                                          disabled={isCurrentDay}
+                                          className={`text-[9px] py-1.5 rounded font-medium transition-all ${
+                                            isCurrentDay
+                                              ? 'bg-slate-100 text-slate-400 cursor-not-allowed opacity-50'
+                                              : isSelected
+                                              ? 'bg-blue-600 text-white shadow-sm'
+                                              : 'bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-200'
+                                          }`}
+                                        >
+                                          {DAY_SHORT[dayIdx]}
+                                        </button>
+                                      )
+                                    })}
+                                  </div>
+                                  {copyToDays.size > 0 && (
+                                    <div className="flex items-center gap-1 text-[10px] text-blue-600 font-medium">
+                                      <CheckSquare className="h-3 w-3" />
+                                      Will copy to {copyToDays.size} day{copyToDays.size > 1 ? 's' : ''}
+                                    </div>
+                                  )}
                                 </div>
                               )}
+
                               <div className="flex gap-1 justify-center pt-1">
-                                <button onClick={handleSaveCell} disabled={saving === cellKey} className="h-7 px-3 rounded bg-green-600 text-white flex items-center justify-center hover:bg-green-700 disabled:opacity-50 text-xs gap-1">{saving === cellKey ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />}Save</button>
-                                <button onClick={() => { setEditingCell(null); setShowCopyOptions(false); setCopyToDays(new Set()) }} className="h-7 px-3 rounded bg-slate-300 text-white flex items-center justify-center hover:bg-slate-400 text-xs gap-1"><X className="h-3 w-3" />Cancel</button>
+                                <button onClick={handleSaveCell} disabled={saving === cellKey} className="h-7 px-3 rounded bg-green-600 text-white flex items-center justify-center hover:bg-green-700 disabled:opacity-50 text-xs gap-1 font-medium">
+                                  {saving === cellKey ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />}Save
+                                </button>
+                                <button onClick={() => { setEditingCell(null); setShowCopyOptions(false); setCopyToDays(new Set()) }} className="h-7 px-3 rounded bg-slate-300 text-white flex items-center justify-center hover:bg-slate-400 text-xs gap-1 font-medium">
+                                  <X className="h-3 w-3" />Cancel
+                                </button>
                               </div>
                               {roster && <button onClick={() => handleDeleteCell(roster.id)} className="text-[10px] text-red-600 hover:underline mt-1">Remove existing shift</button>}
                             </div>
