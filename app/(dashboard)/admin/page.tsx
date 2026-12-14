@@ -142,7 +142,7 @@ export default function AdminDashboard() {
         supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).gte("created_at", today.toISOString()).order("created_at", { ascending: false }),
         supabase.from("clinics").select("*").eq("id", cId).single(),
         supabase.from("profiles").select("id, email, role, full_name, phone, avatar_url, doctors(id, name, specialty, degree, designation, consultation_fee, profile_picture)").eq("clinic_id", cId).order("role"),
-        supabase.from("doctors").select("id, name, specialty, consultation_fee").eq("clinic_id", cId).eq("is_active", true).order("name"),
+        supabase.from("doctors").select("id, name, specialty, consultation_fee, profile_picture, user_id").eq("clinic_id", cId).eq("is_active", true).order("name"),
         supabase.from("roster").select("doctor_id, date, start_time").eq("clinic_id", cId),
         supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).eq("booking_fee_paid", true).order("created_at", { ascending: false }).limit(300),
         supabase.from("doctor_daily_status").select("doctor_id, status").eq("clinic_id", cId).eq("date", todayStr)
@@ -166,7 +166,18 @@ export default function AdminDashboard() {
         })
       }
       if (staff) setStaffList(staff)
-      if (docs) setDoctors(docs)
+      
+      // 👇 Merge doctor avatars
+      if (docs) {
+        const userIds = docs.map((d: any) => d.user_id).filter(Boolean)
+        let profileMap: Record<string, string> = {}
+        if (userIds.length > 0) {
+          const { data: profs } = await supabase.from("profiles").select("id, avatar_url").in("id", userIds)
+          ;(profs || []).forEach((p: any) => { profileMap[p.id] = p.avatar_url })
+        }
+        setDoctors(docs.map((d: any) => ({ ...d, avatar: d.profile_picture || profileMap[d.user_id] || null })))
+      }
+      
       if (ros) setRosters(ros)
       if (refunds) setRefundList(refunds)
 
@@ -665,12 +676,22 @@ export default function AdminDashboard() {
                         const labelColor = st.color === 'green' ? 'text-green-700' : st.color === 'amber' ? 'text-amber-700' : st.color === 'red' ? 'text-red-700' : 'text-slate-500'
                         return (
                           <div key={doc.id} className={`p-4 rounded-lg border ${cardBg}`}>
-                            <div className="flex items-start justify-between mb-2">
+                            <div className="flex items-start gap-3 mb-2">
+                              {/* 👇 Doctor photo with status dot */}
+                              <div className="relative flex-shrink-0">
+                                {doc.avatar ? (
+                                  <img src={doc.avatar} alt={doc.name} className="h-12 w-12 rounded-full object-cover border-2 border-white shadow-sm" />
+                                ) : (
+                                  <div className={`h-12 w-12 rounded-full flex items-center justify-center font-bold text-white text-lg border-2 border-white shadow-sm ${st.color === 'green' ? 'bg-green-500' : st.color === 'amber' ? 'bg-amber-500' : st.color === 'red' ? 'bg-red-500' : 'bg-slate-400'}`}>
+                                    {(doc.name || "D").charAt(0).toUpperCase()}
+                                  </div>
+                                )}
+                                <span className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-white ${st.color === 'green' ? 'bg-green-500' : st.color === 'amber' ? 'bg-amber-400' : st.color === 'red' ? 'bg-red-500' : 'bg-slate-400'}`} />
+                              </div>
                               <div className="min-w-0 flex-1">
                                 <p className="font-bold text-slate-900 truncate">{doc.name || "Doctor"}</p>
                                 <p className="text-xs text-slate-500 truncate">{doc.specialty || 'General'}</p>
                               </div>
-                              <span className="text-xl ml-2">{st.icon}</span>
                             </div>
                             <div className="flex items-center justify-between gap-2 mb-2">
                               <span className={`text-xs font-semibold ${labelColor}`}>{st.label}</span>
@@ -679,7 +700,6 @@ export default function AdminDashboard() {
                             {st.status === 'late' && (
                               <div className="flex items-center gap-1 text-[10px] text-red-600 mb-2"><AlertTriangle className="h-3 w-3" /> Doctor hasn't arrived yet</div>
                             )}
-                            {/* 👇 next scheduled day (only when unavailable today) */}
                             {showNext && (
                               <div className={`mb-2 flex items-center gap-1 text-[10px] font-medium ${next ? 'text-indigo-600' : 'text-slate-400 italic'}`}>
                                 <Calendar className="h-3 w-3 flex-shrink-0" />
