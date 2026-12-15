@@ -214,21 +214,21 @@ export default function AdminDashboard() {
       ch1 = supabase.channel(`appts-live-admin-${user.id}`)
         .on("postgres_changes", { event: "*", schema: "public", table: "appointments", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id)).subscribe()
       ch2 = supabase.channel(`clinic-live-admin-${user.id}`)
-        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
-          setEmergency(!!payload.new.emergency_mode)
-          setClinicData(prev => ({
-            ...prev, name: payload.new.name, address: payload.new.address, token_prefix: payload.new.token_prefix,
-            require_booking_fee: payload.new.require_booking_fee !== false, is_transactional: payload.new.is_transactional !== false,
-            admin_theme: payload.new.admin_theme || prev.admin_theme,
-            doctor_theme: payload.new.doctor_theme || prev.doctor_theme,
-            compounder_theme: payload.new.compounder_theme || prev.compounder_theme,
-          }))
-          // 👇 Live-update admin's own theme when superadmin changes it
-          applyTheme(getPalette(payload.new.admin_theme || prev.admin_theme))
-          setThemeAdmin((payload.new.admin_theme || prev.admin_theme) as ThemeKey)
-          setThemeDoctor((payload.new.doctor_theme || prev.doctor_theme) as ThemeKey)
-          setThemeCompounder((payload.new.compounder_theme || prev.compounder_theme) as ThemeKey)
-        }).subscribe()
+  .on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
+    const aTheme = payload.new.admin_theme || "purple"
+    const dTheme = payload.new.doctor_theme || "blue"
+    const cTheme = payload.new.compounder_theme || "purple"
+    setEmergency(!!payload.new.emergency_mode)
+    setClinicData(prev => ({
+      ...prev, name: payload.new.name, address: payload.new.address, token_prefix: payload.new.token_prefix,
+      require_booking_fee: payload.new.require_booking_fee !== false, is_transactional: payload.new.is_transactional !== false,
+      admin_theme: aTheme, doctor_theme: dTheme, compounder_theme: cTheme,
+    }))
+    applyTheme(getPalette(aTheme))
+    setThemeAdmin(aTheme as ThemeKey)
+    setThemeDoctor(dTheme as ThemeKey)
+    setThemeCompounder(cTheme as ThemeKey)
+  }).subscribe()
       ch3 = supabase.channel(`roster-live-admin-${user.id}`)
         .on("postgres_changes", { event: "*", schema: "public", table: "roster", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id)).subscribe()
       ch4 = supabase.channel(`status-live-admin-${user.id}`)
