@@ -19,7 +19,7 @@ export default function DoctorDashboard() {
   const [doctorId, setDoctorId] = useState<string | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [activeSection, setActiveSection] = useState<"queue" | "history" | "profile" | "password">("queue")
-  const [settingsOpen, setSettingsOpen] = useState(true)
+  const [settingsOpen, setSettingsOpen] = useState(false)
 
   const [chamberQueue, setChamberQueue] = useState<any[]>([])
   const [outsideCount, setOutsideCount] = useState(0)
