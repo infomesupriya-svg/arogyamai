@@ -4,17 +4,27 @@ export type ThemeKey =
   | "purple" | "blue" | "emerald" | "rose" | "amber"
   | "indigo" | "teal" | "slate" | "custom";
 
+export type SidebarKey =
+  | "slate" | "zinc" | "neutral" | "stone" | "gray"
+  | "navy" | "plum" | "forest";
+
 export interface ThemePalette {
-  primary: string;        // main bg (e.g. bg-purple-600)
-  primaryHover: string;   // hover state (e.g. bg-purple-700)
-  primaryLight: string;   // light bg (e.g. bg-purple-50)
-  primaryText: string;    // text color (e.g. text-purple-600)
-  primaryBorder: string;  // border (e.g. border-purple-200)
-  primaryRing: string;    // ring (e.g. ring-purple-500)
-  primaryMuted: string;   // muted text (e.g. text-purple-100)
+  primary: string;
+  primaryHover: string;
+  primaryLight: string;
+  primaryText: string;
+  primaryBorder: string;
+  primaryRing: string;
+  primaryMuted: string;
 }
 
-// Curated presets with all shades pre-computed
+export interface SidebarPalette {
+  bg: string;
+  border: string;
+  hover: string;
+  muted: string;
+}
+
 export const THEME_PRESETS: Record<Exclude<ThemeKey, "custom">, ThemePalette> = {
   purple: {
     primary: "#7c3aed", primaryHover: "#6d28d9", primaryLight: "#f5f3ff",
@@ -50,24 +60,28 @@ export const THEME_PRESETS: Record<Exclude<ThemeKey, "custom">, ThemePalette> = 
   },
 };
 
+export const SIDEBAR_PRESETS: Record<SidebarKey, SidebarPalette> = {
+  slate:   { bg: "#0f172a", border: "#1e293b", hover: "#1e293b", muted: "#94a3b8" },
+  zinc:    { bg: "#18181b", border: "#27272a", hover: "#27272a", muted: "#a1a1aa" },
+  neutral: { bg: "#171717", border: "#262626", hover: "#262626", muted: "#a3a3a3" },
+  stone:   { bg: "#1c1917", border: "#292524", hover: "#292524", muted: "#a8a29e" },
+  gray:    { bg: "#111827", border: "#1f2937", hover: "#1f2937", muted: "#9ca3af" },
+  navy:    { bg: "#172554", border: "#1e3a8a", hover: "#1e3a8a", muted: "#93c5fd" },
+  plum:    { bg: "#3b0764", border: "#581c87", hover: "#581c87", muted: "#d8b4fe" },
+  forest:  { bg: "#052e16", border: "#14532d", hover: "#14532d", muted: "#86efac" },
+};
+
 export function getPalette(theme: ThemeKey | string, customHex?: string): ThemePalette {
   if (theme === "custom" && customHex && /^#[0-9a-fA-F]{6}$/.test(customHex)) {
-    // Derive shades from custom hex (simple darken/lighten)
     const hex = customHex;
     return {
-      primary: hex,
-      primaryHover: darken(hex, 15),
-      primaryLight: lighten(hex, 92),
-      primaryText: hex,
-      primaryBorder: lighten(hex, 80),
-      primaryRing: hex,
-      primaryMuted: lighten(hex, 88),
+      primary: hex, primaryHover: darken(hex, 15), primaryLight: lighten(hex, 92),
+      primaryText: hex, primaryBorder: lighten(hex, 80), primaryRing: hex, primaryMuted: lighten(hex, 88),
     };
   }
   return THEME_PRESETS[(theme as Exclude<ThemeKey, "custom">) || "purple"];
 }
 
-// Apply palette as CSS variables on document root
 export function applyTheme(palette: ThemePalette) {
   const root = document.documentElement;
   root.style.setProperty("--theme-primary", palette.primary);
@@ -79,7 +93,15 @@ export function applyTheme(palette: ThemePalette) {
   root.style.setProperty("--theme-primary-muted", palette.primaryMuted);
 }
 
-// Simple hex helpers
+export function applySidebarTheme(key: SidebarKey) {
+  const p = SIDEBAR_PRESETS[key] || SIDEBAR_PRESETS.slate;
+  const root = document.documentElement;
+  root.style.setProperty("--theme-sidebar-bg", p.bg);
+  root.style.setProperty("--theme-sidebar-border", p.border);
+  root.style.setProperty("--theme-sidebar-hover", p.hover);
+  root.style.setProperty("--theme-sidebar-muted", p.muted);
+}
+
 function hexToRgb(hex: string) {
   const h = hex.replace("#", "");
   return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];

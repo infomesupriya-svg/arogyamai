@@ -11,7 +11,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { LogOut, LayoutDashboard, CalendarDays, Users, AlertTriangle, Activity, Clock, Shield, Stethoscope, GraduationCap, Briefcase, Edit, X, Save, Settings, Building2, Menu, XCircle, RotateCcw, Search, Phone, Info, CheckCircle2, DoorOpen, Loader2, Camera, Upload, Trash2, User, MapPin, Calendar, KeyRound, Eye, EyeOff, ChevronDown, ChevronRight, Mail, Palette, Check } from "lucide-react"
 import RosterManager from "@/components/roster-manager"
 import { toast } from "sonner"
-import { THEME_PRESETS, getPalette, applyTheme, type ThemeKey } from "@/lib/theme"
+import { THEME_PRESETS, SIDEBAR_PRESETS, getPalette, applyTheme, applySidebarTheme, type ThemeKey, type SidebarKey } from "@/lib/theme"
 
 const getDoc = (staff: any) => {
   if (!staff.doctors) return null
@@ -54,14 +54,14 @@ export default function AdminDashboard() {
   const [clinicData, setClinicData] = useState({
     name: "", address: "", token_prefix: "A",
     require_booking_fee: true, is_transactional: true,
-    admin_theme: "purple", doctor_theme: "blue", compounder_theme: "purple",
+    admin_theme: "purple", doctor_theme: "blue", compounder_theme: "purple", sidebar_theme: "slate",
   })
   const [savingSettings, setSavingSettings] = useState(false)
 
-  // 👇 Theme picker state
   const [themeAdmin, setThemeAdmin] = useState<ThemeKey>("purple")
   const [themeDoctor, setThemeDoctor] = useState<ThemeKey>("blue")
   const [themeCompounder, setThemeCompounder] = useState<ThemeKey>("purple")
+  const [sidebarTheme, setSidebarTheme] = useState<SidebarKey>("slate")
   const [customAdminHex, setCustomAdminHex] = useState("#7c3aed")
   const [customDoctorHex, setCustomDoctorHex] = useState("#2563eb")
   const [customCompounderHex, setCustomCompounderHex] = useState("#7c3aed")
@@ -174,18 +174,21 @@ export default function AdminDashboard() {
 
       if (clinic) {
         setEmergency(!!clinic.emergency_mode)
+        const aTheme = clinic.admin_theme || "purple"
+        const dTheme = clinic.doctor_theme || "blue"
+        const cTheme = clinic.compounder_theme || "purple"
+        const sTheme = clinic.sidebar_theme || "slate"
         setClinicData({
           name: clinic.name || "", address: clinic.address || "", token_prefix: clinic.token_prefix || "A",
           require_booking_fee: clinic.require_booking_fee !== false, is_transactional: clinic.is_transactional !== false,
-          admin_theme: clinic.admin_theme || "purple",
-          doctor_theme: clinic.doctor_theme || "blue",
-          compounder_theme: clinic.compounder_theme || "purple",
+          admin_theme: aTheme, doctor_theme: dTheme, compounder_theme: cTheme, sidebar_theme: sTheme,
         })
-        setThemeAdmin((clinic.admin_theme || "purple") as ThemeKey)
-        setThemeDoctor((clinic.doctor_theme || "blue") as ThemeKey)
-        setThemeCompounder((clinic.compounder_theme || "purple") as ThemeKey)
-        // 👇 Apply admin's own theme immediately
-        applyTheme(getPalette(clinic.admin_theme || "purple"))
+        setThemeAdmin(aTheme as ThemeKey)
+        setThemeDoctor(dTheme as ThemeKey)
+        setThemeCompounder(cTheme as ThemeKey)
+        setSidebarTheme(sTheme as SidebarKey)
+        applyTheme(getPalette(aTheme))
+        applySidebarTheme(sTheme as SidebarKey)
       }
     } catch (error) { console.error("❌ loadData error:", error) } finally { setLoading(false) }
   }
@@ -214,21 +217,24 @@ export default function AdminDashboard() {
       ch1 = supabase.channel(`appts-live-admin-${user.id}`)
         .on("postgres_changes", { event: "*", schema: "public", table: "appointments", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id)).subscribe()
       ch2 = supabase.channel(`clinic-live-admin-${user.id}`)
-  .on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
-    const aTheme = payload.new.admin_theme || "purple"
-    const dTheme = payload.new.doctor_theme || "blue"
-    const cTheme = payload.new.compounder_theme || "purple"
-    setEmergency(!!payload.new.emergency_mode)
-    setClinicData(prev => ({
-      ...prev, name: payload.new.name, address: payload.new.address, token_prefix: payload.new.token_prefix,
-      require_booking_fee: payload.new.require_booking_fee !== false, is_transactional: payload.new.is_transactional !== false,
-      admin_theme: aTheme, doctor_theme: dTheme, compounder_theme: cTheme,
-    }))
-    applyTheme(getPalette(aTheme))
-    setThemeAdmin(aTheme as ThemeKey)
-    setThemeDoctor(dTheme as ThemeKey)
-    setThemeCompounder(cTheme as ThemeKey)
-  }).subscribe()
+        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
+          const aTheme = payload.new.admin_theme || "purple"
+          const dTheme = payload.new.doctor_theme || "blue"
+          const cTheme = payload.new.compounder_theme || "purple"
+          const sTheme = payload.new.sidebar_theme || "slate"
+          setEmergency(!!payload.new.emergency_mode)
+          setClinicData(prev => ({
+            ...prev, name: payload.new.name, address: payload.new.address, token_prefix: payload.new.token_prefix,
+            require_booking_fee: payload.new.require_booking_fee !== false, is_transactional: payload.new.is_transactional !== false,
+            admin_theme: aTheme, doctor_theme: dTheme, compounder_theme: cTheme, sidebar_theme: sTheme,
+          }))
+          applyTheme(getPalette(aTheme))
+          applySidebarTheme(sTheme as SidebarKey)
+          setThemeAdmin(aTheme as ThemeKey)
+          setThemeDoctor(dTheme as ThemeKey)
+          setThemeCompounder(cTheme as ThemeKey)
+          setSidebarTheme(sTheme as SidebarKey)
+        }).subscribe()
       ch3 = supabase.channel(`roster-live-admin-${user.id}`)
         .on("postgres_changes", { event: "*", schema: "public", table: "roster", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id)).subscribe()
       ch4 = supabase.channel(`status-live-admin-${user.id}`)
@@ -246,21 +252,19 @@ export default function AdminDashboard() {
     }
   }, [])
 
-  // 👇 Save theme colors
   const handleSaveTheme = async () => {
     if (!clinicId) return
     setSavingTheme(true)
     const supabase = createClient()
     const { error } = await supabase.from("clinics").update({
-      admin_theme: themeAdmin,
-      doctor_theme: themeDoctor,
-      compounder_theme: themeCompounder,
+      admin_theme: themeAdmin, doctor_theme: themeDoctor,
+      compounder_theme: themeCompounder, sidebar_theme: sidebarTheme,
     }).eq("id", clinicId)
     if (error) toast.error("Failed to save theme: " + error.message)
     else {
       toast.success("🎨 Theme colors updated")
-      // Apply admin's own theme immediately
       applyTheme(getPalette(themeAdmin))
+      applySidebarTheme(sidebarTheme)
     }
     setSavingTheme(false)
   }
@@ -283,8 +287,7 @@ export default function AdminDashboard() {
       setMyProfile(prev => ({ ...prev, avatar_url: publicUrl }))
       toast.success("Profile picture updated")
     } catch (err: any) { toast.error("Upload failed: " + (err?.message || "Unknown error")) } finally {
-      setUploadingPic(false)
-      if (fileInputRef.current) fileInputRef.current.value = ""
+      setUploadingPic(false); if (fileInputRef.current) fileInputRef.current.value = ""
     }
   }
 
@@ -513,7 +516,7 @@ export default function AdminDashboard() {
   const handleLogout = async () => { const supabase = createClient(); await supabase.auth.signOut(); router.push("/login") }
 
   const getRoleBadge = (role: string) => {
-    if (role === "admin") return <Badge className="bg-[var(--theme-primary-light)] text-[var(--theme-primary-text)]">Admin</Badge>
+    if (role === "admin") return <Badge className="bg-purple-100 text-purple-700">Admin</Badge>
     if (role === "doctor") return <Badge className="bg-blue-100 text-blue-700">Doctor</Badge>
     if (role === "compounder") return <Badge className="bg-emerald-100 text-emerald-700">Compounder</Badge>
     return <Badge>{role}</Badge>
@@ -536,7 +539,6 @@ export default function AdminDashboard() {
 
   if (loading) return <div className="flex h-screen items-center justify-center">Loading...</div>
 
-  // 👇 Theme color picker UI (reusable)
   const ThemePicker = ({ label, value, onChange, customHex, onCustomHexChange }: {
     label: string; value: ThemeKey; onChange: (v: ThemeKey) => void;
     customHex: string; onCustomHexChange: (v: string) => void;
@@ -556,12 +558,8 @@ export default function AdminDashboard() {
             const preset = THEME_PRESETS[key]
             const isActive = value === key
             return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => onChange(key as ThemeKey)}
-                className={`relative flex flex-col items-center gap-1 p-2 rounded-lg border-2 transition-all ${isActive ? 'border-slate-900 bg-white shadow-sm' : 'border-transparent bg-white hover:border-slate-200'}`}
-              >
+              <button key={key} type="button" onClick={() => onChange(key as ThemeKey)}
+                className={`relative flex flex-col items-center gap-1 p-2 rounded-lg border-2 transition-all ${isActive ? 'border-slate-900 bg-white shadow-sm' : 'border-transparent bg-white hover:border-slate-200'}`}>
                 <div className="h-8 w-8 rounded-full border-2 border-white shadow-sm" style={{ backgroundColor: preset.primary }} />
                 <span className="text-[10px] font-medium text-slate-600 capitalize">{key}</span>
                 {isActive && <Check className="absolute top-1 right-1 h-3 w-3 text-slate-900" />}
@@ -580,42 +578,91 @@ export default function AdminDashboard() {
     )
   }
 
+  const SidebarPicker = () => {
+    return (
+      <div className="p-4 bg-slate-50 rounded-lg border border-slate-200">
+        <div className="flex items-center justify-between mb-3">
+          <h4 className="text-sm font-semibold text-slate-900">🎨 Sidebar (Menubar) Theme</h4>
+          <div className="flex items-center gap-2">
+            <div className="h-6 w-6 rounded-full border-2 border-white shadow-sm" style={{ backgroundColor: SIDEBAR_PRESETS[sidebarTheme].bg }} />
+            <span className="text-xs font-mono text-slate-500">{sidebarTheme}</span>
+          </div>
+        </div>
+        <div className="grid grid-cols-4 gap-2">
+          {(Object.keys(SIDEBAR_PRESETS) as SidebarKey[]).map((key) => {
+            const preset = SIDEBAR_PRESETS[key]
+            const isActive = sidebarTheme === key
+            return (
+              <button key={key} type="button" onClick={() => setSidebarTheme(key)}
+                className={`relative flex flex-col items-center gap-1 p-2 rounded-lg border-2 transition-all ${isActive ? 'border-slate-900 bg-white shadow-sm' : 'border-transparent bg-white hover:border-slate-200'}`}>
+                <div className="h-8 w-8 rounded-full border-2 border-white shadow-sm" style={{ backgroundColor: preset.bg }} />
+                <span className="text-[10px] font-medium text-slate-600 capitalize">{key}</span>
+                {isActive && <Check className="absolute top-1 right-1 h-3 w-3 text-slate-900" />}
+              </button>
+            )
+          })}
+        </div>
+        <p className="text-[10px] text-slate-500 mt-2">Always dark. Pick the shade that matches your brand.</p>
+      </div>
+    )
+  }
+
+  const adminPalette = getPalette(clinicData.admin_theme as ThemeKey)
+  const primaryBg = adminPalette.primary
+  const primaryHover = adminPalette.primaryHover
+  const primaryText = adminPalette.primaryText
+  const primaryLight = adminPalette.primaryLight
+  const primaryBorder = adminPalette.primaryBorder
+
   return (
     <div className="flex h-screen bg-slate-100">
       {sidebarOpen && <div className="fixed inset-0 bg-black/50 z-40 md:hidden" onClick={() => setSidebarOpen(false)} />}
 
-      <aside className={`fixed md:static inset-y-0 left-0 z-50 w-64 bg-slate-900 text-slate-100 flex flex-col transform transition-transform duration-200 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0 ${!sidebarVisible ? "md:hidden" : ""}`}>
-        <div className="p-6 border-b border-slate-800 flex items-center justify-between">
+      <aside className={`fixed md:static inset-y-0 left-0 z-50 w-64 flex flex-col transform transition-transform duration-200 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0 ${!sidebarVisible ? "md:hidden" : ""}`}
+        style={{ backgroundColor: 'var(--theme-sidebar-bg)', color: '#e2e8f0' }}>
+        <div className="p-6 flex items-center justify-between" style={{ borderBottom: '1px solid var(--theme-sidebar-border)' }}>
           <div className="flex items-center gap-3">
             {myProfile.avatar_url ? (
-              <img src={myProfile.avatar_url} alt="Admin" className="h-10 w-10 rounded-full object-cover border-2 border-[var(--theme-primary-ring)]" />
+              <img src={myProfile.avatar_url} alt="Admin" className="h-10 w-10 rounded-full object-cover border-2" style={{ borderColor: primaryBg }} />
             ) : (
-              <div className="h-10 w-10 rounded-full bg-[var(--theme-primary)] flex items-center justify-center text-white font-bold text-xl">
+              <div className="h-10 w-10 rounded-full flex items-center justify-center text-white font-bold text-xl" style={{ backgroundColor: primaryBg }}>
                 {(myProfile.full_name || "A").charAt(0).toUpperCase()}
               </div>
             )}
             <div className="min-w-0">
               <h1 className="font-bold text-lg">DrClinic</h1>
-              <p className="text-xs text-slate-400 truncate">Admin Control Room</p>
+              <p className="text-xs truncate" style={{ color: 'var(--theme-sidebar-muted)' }}>Admin Control Room</p>
             </div>
           </div>
-          <button onClick={() => setSidebarOpen(false)} className="md:hidden text-slate-400 hover:text-white"><X className="h-5 w-5" /></button>
+          <button onClick={() => setSidebarOpen(false)} className="md:hidden hover:text-white" style={{ color: 'var(--theme-sidebar-muted)' }}><X className="h-5 w-5" /></button>
         </div>
         <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
           {navItems.map(item => (
-            <button key={item.id} onClick={() => { setActiveTab(item.id as any); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeTab === item.id ? "bg-[var(--theme-primary)] text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+            <button key={item.id} onClick={() => { setActiveTab(item.id as any); setSidebarOpen(false) }}
+              className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeTab === item.id ? "text-white" : "hover:text-white"}`}
+              style={activeTab === item.id ? { backgroundColor: primaryBg } : { color: 'var(--theme-sidebar-muted)', backgroundColor: 'transparent' }}
+              onMouseEnter={(e) => { if (activeTab !== item.id) (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--theme-sidebar-hover)' }}
+              onMouseLeave={(e) => { if (activeTab !== item.id) (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent' }}>
               <item.icon className="h-5 w-5" /> {item.label}
             </button>
           ))}
           <div className="pt-2">
-            <button onClick={() => setSettingsOpen(!settingsOpen)} className={`w-full flex items-center justify-between px-4 py-3 rounded-lg text-sm font-medium transition-colors ${isSettingsActive ? "text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+            <button onClick={() => setSettingsOpen(!settingsOpen)}
+              className="w-full flex items-center justify-between px-4 py-3 rounded-lg text-sm font-medium transition-colors hover:text-white"
+              style={{ color: isSettingsActive ? '#e2e8f0' : 'var(--theme-sidebar-muted)', backgroundColor: isSettingsActive ? primaryBg : 'transparent' }}
+              onMouseEnter={(e) => { if (!isSettingsActive) (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--theme-sidebar-hover)' }}
+              onMouseLeave={(e) => { if (!isSettingsActive) (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent' }}>
               <span className="flex items-center gap-3"><Settings className="h-5 w-5" /> Settings</span>
               {settingsOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
             </button>
             {settingsOpen && (
               <div className="mt-1 space-y-1 pl-3">
                 {settingsChildren.map(child => (
-                  <button key={child.id} onClick={() => { setActiveTab(child.id as any); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeTab === child.id ? "bg-[var(--theme-primary)] text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+                  <button key={child.id} onClick={() => { setActiveTab(child.id as any); setSidebarOpen(false) }}
+                    className="w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors hover:text-white"
+                    style={activeTab === child.id ? { backgroundColor: primaryBg, color: '#fff' } : { color: 'var(--theme-sidebar-muted)', backgroundColor: 'transparent' }}
+                    onMouseEnter={(e) => { if (activeTab !== child.id) (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--theme-sidebar-hover)' }}
+                    onMouseLeave={(e) => { if (activeTab !== child.id) (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent' }}>
                     <child.icon className="h-4 w-4" /> {child.label}
                   </button>
                 ))}
@@ -623,8 +670,11 @@ export default function AdminDashboard() {
             )}
           </div>
         </nav>
-        <div className="p-4 border-t border-slate-800">
-          <Button variant="ghost" onClick={handleLogout} className="w-full justify-start text-slate-400 hover:text-white hover:bg-slate-800">
+        <div className="p-4" style={{ borderTop: '1px solid var(--theme-sidebar-border)' }}>
+          <Button variant="ghost" onClick={handleLogout} className="w-full justify-start hover:text-white"
+            style={{ color: 'var(--theme-sidebar-muted)' }}
+            onMouseEnter={(e) => (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--theme-sidebar-hover)'}
+            onMouseLeave={(e) => (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent'}>
             <LogOut className="mr-2 h-4 w-4" /> Logout
           </Button>
         </div>
@@ -633,7 +683,11 @@ export default function AdminDashboard() {
       <main className="flex-1 overflow-y-auto">
         <header className="bg-white border-b border-slate-200 px-4 md:px-8 py-3 md:py-4 flex justify-between items-center sticky top-0 z-30 shadow-sm">
           <div className="flex items-center gap-3">
-            <button onClick={() => { if (window.innerWidth < 768) setSidebarOpen(!sidebarOpen); else setSidebarVisible(!sidebarVisible) }} className="flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-100 hover:bg-[var(--theme-primary-light)] text-slate-700 hover:text-[var(--theme-primary-text)] border border-slate-200 hover:border-[var(--theme-primary-border)] transition-all">
+            <button onClick={() => { if (window.innerWidth < 768) setSidebarOpen(!sidebarOpen); else setSidebarVisible(!sidebarVisible) }}
+              className="flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-100 border border-slate-200 transition-all"
+              style={{ color: primaryText }}
+              onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.backgroundColor = primaryLight; (e.currentTarget as HTMLButtonElement).style.borderColor = primaryBorder }}
+              onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.backgroundColor = '#f1f5f9'; (e.currentTarget as HTMLButtonElement).style.borderColor = '#e2e8f0' }}>
               <Menu className="h-5 w-5" />
               <span className="text-xs font-semibold hidden sm:inline">{sidebarVisible ? "Hide Menu" : "Show Menu"}</span>
             </button>
@@ -642,7 +696,7 @@ export default function AdminDashboard() {
                 {activeTab === "overview" ? "Clinic Overview" : activeTab === "roster" ? "Roster Management" : activeTab === "staff" ? "Staff Management" : activeTab === "refund" ? "Refund Booking" : activeTab === "profile" ? "My Profile" : activeTab === "clinic" ? "Clinic Settings" : activeTab === "password" ? "Change Password" : "Theme Colors"}
               </h2>
               {clinicData.name && (
-                <p className="text-xs md:text-sm font-semibold flex items-center gap-1 mt-0.5" style={{ color: clinicData.admin_theme ? getPalette(clinicData.admin_theme as ThemeKey).primaryText : '#7c3aed' }}>
+                <p className="text-xs md:text-sm font-semibold flex items-center gap-1 mt-0.5" style={{ color: primaryText }}>
                   <Building2 className="h-3 w-3" /> {clinicData.name}
                 </p>
               )}
@@ -655,7 +709,7 @@ export default function AdminDashboard() {
 
         {clinicData.name && (
           <div className="mx-4 md:mx-8 mt-4 md:mt-6">
-            <div className="rounded-xl p-4 md:p-5 text-white shadow-lg" style={{ background: `linear-gradient(to right, ${getPalette(clinicData.admin_theme as ThemeKey).primary}, ${getPalette(clinicData.admin_theme as ThemeKey).primaryHover})` }}>
+            <div className="rounded-xl p-4 md:p-5 text-white shadow-lg" style={{ background: `linear-gradient(to right, ${primaryBg}, ${primaryHover})` }}>
               <div className="flex items-center justify-between gap-4 flex-wrap">
                 <div className="flex items-center gap-3">
                   <div className="h-12 w-12 rounded-lg bg-white/20 flex items-center justify-center"><Building2 className="h-6 w-6" /></div>
@@ -702,7 +756,7 @@ export default function AdminDashboard() {
 
               <Card>
                 <CardHeader>
-                  <CardTitle className="flex items-center gap-2"><Stethoscope className="h-5 w-5" style={{ color: getPalette(clinicData.admin_theme as ThemeKey).primaryText }} /> Doctor Attendance & Chamber</CardTitle>
+                  <CardTitle className="flex items-center gap-2"><Stethoscope className="h-5 w-5" style={{ color: primaryText }} /> Doctor Attendance & Chamber</CardTitle>
                   <CardDescription>Green = doctor physically present. Past scheduled time without arrival shows <strong className="text-red-600">Late — Not Arrived</strong>.</CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -721,13 +775,10 @@ export default function AdminDashboard() {
                           <div key={doc.id} className={`p-4 rounded-lg border ${cardBg}`}>
                             <div className="flex items-start gap-3 mb-2">
                               <div className="relative flex-shrink-0">
-                                {doc.avatar ? (
-                                  <img src={doc.avatar} alt={doc.name} className="h-12 w-12 rounded-full object-cover border-2 border-white shadow-sm" />
-                                ) : (
+                                {doc.avatar ? <img src={doc.avatar} alt={doc.name} className="h-12 w-12 rounded-full object-cover border-2 border-white shadow-sm" /> :
                                   <div className={`h-12 w-12 rounded-full flex items-center justify-center font-bold text-white text-lg border-2 border-white shadow-sm ${st.color === 'green' ? 'bg-green-500' : st.color === 'amber' ? 'bg-amber-500' : st.color === 'red' ? 'bg-red-500' : 'bg-slate-400'}`}>
                                     {(doc.name || "D").charAt(0).toUpperCase()}
-                                  </div>
-                                )}
+                                  </div>}
                                 <span className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-white ${st.color === 'green' ? 'bg-green-500' : st.color === 'amber' ? 'bg-amber-400' : st.color === 'red' ? 'bg-red-500' : 'bg-slate-400'}`} />
                               </div>
                               <div className="min-w-0 flex-1">
@@ -767,19 +818,19 @@ export default function AdminDashboard() {
               </Card>
 
               <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><Activity className="h-5 w-5" style={{ color: getPalette(clinicData.admin_theme as ThemeKey).primaryText }} /> Live Activity Feed</CardTitle></CardHeader>
+                <CardHeader><CardTitle className="flex items-center gap-2"><Activity className="h-5 w-5" style={{ color: primaryText }} /> Live Activity Feed</CardTitle></CardHeader>
                 <CardContent>
                   {activity.length === 0 ? <p className="text-center text-slate-500 py-8">No activity today.</p> : (
                     <div className="space-y-2 max-h-[400px] overflow-y-auto">
                       {activity.map((a: any) => (
                         <div key={a.id} className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-100 gap-2">
                           <div className="flex items-center gap-3 flex-1 min-w-0">
-                            <div className="h-8 w-8 rounded-full flex items-center justify-center font-bold text-xs flex-shrink-0" style={{ backgroundColor: getPalette(clinicData.admin_theme as ThemeKey).primaryLight, color: getPalette(clinicData.admin_theme as ThemeKey).primaryText }}>{a.token_number || "-"}</div>
+                            <div className="h-8 w-8 rounded-full flex items-center justify-center font-bold text-xs flex-shrink-0" style={{ backgroundColor: primaryLight, color: primaryText }}>{a.token_number || "-"}</div>
                             <div className="flex-1 min-w-0">
                               <p className="font-medium text-slate-900 text-sm truncate">{a.patient_name}</p>
                               <div className="flex items-center gap-2 text-xs text-slate-500 mt-0.5 flex-wrap">
                                 {a.patient_phone && <span className="flex items-center gap-1">📞 {a.patient_phone}</span>}
-                                {a.doctors?.name && <span style={{ color: getPalette(clinicData.admin_theme as ThemeKey).primaryText }}>• 🩺 {a.doctors.name}</span>}
+                                {a.doctors?.name && <span style={{ color: primaryText }}>• 🩺 {a.doctors.name}</span>}
                               </div>
                             </div>
                           </div>
@@ -850,7 +901,9 @@ export default function AdminDashboard() {
                 ] as const).map(tab => {
                   const count = tab.key === "all" ? staffList.length : staffList.filter((s: any) => s.role === tab.key).length
                   return (
-                    <button key={tab.key} onClick={() => setStaffFilter(tab.key)} className={`px-3 md:px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 flex-shrink-0 ${staffFilter === tab.key ? "bg-[var(--theme-primary)] text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}>
+                    <button key={tab.key} onClick={() => setStaffFilter(tab.key)}
+                      className={`px-3 md:px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 flex-shrink-0 ${staffFilter === tab.key ? "text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}
+                      style={staffFilter === tab.key ? { backgroundColor: primaryBg } : undefined}>
                       {tab.label}<span className={`text-xs px-1.5 py-0.5 rounded-full ${staffFilter === tab.key ? "bg-white/20 text-white" : "bg-slate-200 text-slate-600"}`}>{count}</span>
                     </button>
                   )
@@ -858,7 +911,7 @@ export default function AdminDashboard() {
               </div>
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <Card className="lg:col-span-1 h-fit">
-                  <CardHeader><CardTitle className="flex items-center gap-2">{editingId ? <><Edit className="h-5 w-5" style={{ color: getPalette(clinicData.admin_theme as ThemeKey).primaryText }} /> Edit Staff</> : <><Shield className="h-5 w-5" style={{ color: getPalette(clinicData.admin_theme as ThemeKey).primaryText }} /> Add New Staff</>}</CardTitle></CardHeader>
+                  <CardHeader><CardTitle className="flex items-center gap-2">{editingId ? <><Edit className="h-5 w-5" style={{ color: primaryText }} /> Edit Staff</> : <><Shield className="h-5 w-5" style={{ color: primaryText }} /> Add New Staff</>}</CardTitle></CardHeader>
                   <CardContent>
                     <form onSubmit={handleSaveStaff} className="space-y-4">
                       <div><label className="text-xs font-medium text-slate-600">Role {editingId && "(Locked)"}</label><select value={form.role} onChange={e => setForm({ ...form, role: e.target.value, assignedDoctorIds: [] })} disabled={!!editingId} className="w-full border border-slate-200 rounded-md px-3 py-2 text-sm bg-white disabled:bg-slate-100"><option value="doctor">Doctor</option><option value="compounder">Compounder</option><option value="admin">Admin</option></select></div>
@@ -868,7 +921,7 @@ export default function AdminDashboard() {
                       {!editingId && <div><label className="text-xs font-medium text-slate-600">Temporary Password</label><Input type="password" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} placeholder="Min 6 chars" minLength={6} required /></div>}
                       {form.role === "doctor" && (
                         <div className="space-y-4 pt-4 border-t border-slate-100">
-                          <p className="text-xs font-bold uppercase tracking-wide" style={{ color: getPalette(clinicData.admin_theme as ThemeKey).primaryText }}>Medical Profile</p>
+                          <p className="text-xs font-bold uppercase tracking-wide" style={{ color: primaryText }}>Medical Profile</p>
                           <div><label className="text-xs font-medium text-slate-600">Specialty</label><Input value={form.specialty} onChange={e => setForm({ ...form, specialty: e.target.value })} placeholder="e.g. Cardiology" /></div>
                           <div className="grid grid-cols-2 gap-2"><div><label className="text-xs font-medium text-slate-600">Degree</label><Input value={form.degree} onChange={e => setForm({ ...form, degree: e.target.value })} placeholder="MBBS, MD" /></div><div><label className="text-xs font-medium text-slate-600">Designation</label><Input value={form.designation} onChange={e => setForm({ ...form, designation: e.target.value })} placeholder="Consultant" /></div></div>
                           {clinicData.is_transactional && <div><label className="text-xs font-medium text-slate-600">Consultation Fee (₹)</label><Input type="number" value={form.fee} onChange={e => setForm({ ...form, fee: Number(e.target.value) })} /></div>}
@@ -876,12 +929,12 @@ export default function AdminDashboard() {
                       )}
                       {form.role === "compounder" && (
                         <div className="space-y-2 pt-4 border-t border-slate-100">
-                          <p className="text-xs font-bold uppercase tracking-wide" style={{ color: getPalette(clinicData.admin_theme as ThemeKey).primaryText }}>Assign to Doctors</p>
+                          <p className="text-xs font-bold uppercase tracking-wide" style={{ color: primaryText }}>Assign to Doctors</p>
                           <p className="text-xs text-slate-500">Leave empty to allow access to ALL doctors.</p>
                           <div className="max-h-40 overflow-y-auto border border-slate-200 rounded-md p-2 space-y-1 bg-white">
                             {doctors.map((doc: any) => (
                               <label key={doc.id} className="flex items-center gap-2 text-xs cursor-pointer hover:bg-slate-50 p-1 rounded">
-                                <input type="checkbox" checked={form.assignedDoctorIds.includes(doc.id)} onChange={(e) => { if (e.target.checked) setForm({ ...form, assignedDoctorIds: [...form.assignedDoctorIds, doc.id] }); else setForm({ ...form, assignedDoctorIds: form.assignedDoctorIds.filter(id => id !== doc.id) }) }} className="h-3 w-3 accent-[var(--theme-primary)]" />
+                                <input type="checkbox" checked={form.assignedDoctorIds.includes(doc.id)} onChange={(e) => { if (e.target.checked) setForm({ ...form, assignedDoctorIds: [...form.assignedDoctorIds, doc.id] }); else setForm({ ...form, assignedDoctorIds: form.assignedDoctorIds.filter(id => id !== doc.id) }) }} className="h-3 w-3" style={{ accentColor: primaryBg }} />
                                 {doc.name || "Doctor"} {doc.specialty ? `(${doc.specialty})` : ""}
                               </label>
                             ))}
@@ -889,12 +942,12 @@ export default function AdminDashboard() {
                           </div>
                         </div>
                       )}
-                      <div className="flex gap-2">{editingId && <Button type="button" variant="outline" onClick={handleCancelEdit} className="flex-1"><XCircle className="mr-2 h-4 w-4" /> Cancel</Button>}<Button type="submit" className={`flex-1 ${editingId ? "bg-blue-600 hover:bg-blue-700" : "text-white"}`} style={editingId ? undefined : { backgroundColor: getPalette(clinicData.admin_theme as ThemeKey).primary }}>{editingId ? <><XCircle className="mr-2 h-4 w-4" /> Update Staff</> : <><Save className="mr-2 h-4 w-4" /> Create Staff</>}</Button></div>
+                      <div className="flex gap-2">{editingId && <Button type="button" variant="outline" onClick={handleCancelEdit} className="flex-1"><XCircle className="mr-2 h-4 w-4" /> Cancel</Button>}<Button type="submit" className="flex-1 text-white" style={{ backgroundColor: editingId ? '#2563eb' : primaryBg, hover: editingId ? '#1d4ed8' : primaryHover }}>{editingId ? <><XCircle className="mr-2 h-4 w-4" /> Update Staff</> : <><Save className="mr-2 h-4 w-4" /> Create Staff</>}</Button></div>
                     </form>
                   </CardContent>
                 </Card>
                 <Card className="lg:col-span-2">
-                  <CardHeader><CardTitle className="flex items-center gap-2">{staffFilter === "doctor" ? <Stethoscope className="h-5 w-5 text-blue-600" /> : staffFilter === "compounder" ? <Users className="h-5 w-5 text-emerald-600" /> : staffFilter === "admin" ? <Shield className="h-5 w-5" style={{ color: getPalette(clinicData.admin_theme as ThemeKey).primaryText }} /> : <Users className="h-5 w-5" style={{ color: getPalette(clinicData.admin_theme as ThemeKey).primaryText }} />}{staffFilter === "all" ? "All Staff" : `${staffFilter.charAt(0).toUpperCase() + staffFilter.slice(1)}s`}</CardTitle></CardHeader>
+                  <CardHeader><CardTitle className="flex items-center gap-2">{staffFilter === "doctor" ? <Stethoscope className="h-5 w-5 text-blue-600" /> : staffFilter === "compounder" ? <Users className="h-5 w-5 text-emerald-600" /> : staffFilter === "admin" ? <Shield className="h-5 w-5" style={{ color: primaryText }} /> : <Users className="h-5 w-5" style={{ color: primaryText }} />}{staffFilter === "all" ? "All Staff" : `${staffFilter.charAt(0).toUpperCase() + staffFilter.slice(1)}s`}</CardTitle></CardHeader>
                   <CardContent>
                     {(() => {
                       const filtered = staffFilter === "all" ? staffList : staffList.filter((s: any) => s.role === staffFilter)
@@ -909,9 +962,9 @@ export default function AdminDashboard() {
                               <div key={s.id} className="flex items-center justify-between p-4 bg-slate-50 rounded-lg border border-slate-100 hover:shadow-sm transition-shadow gap-3">
                                 <div className="flex items-center gap-3 flex-1 min-w-0">
                                   <div className="relative flex-shrink-0">
-                                    {staffPic ? <img src={staffPic} alt={s.full_name} className="h-11 w-11 rounded-full object-cover border-2 border-white shadow-sm" /> : <div className={`h-11 w-11 rounded-full flex items-center justify-center font-bold text-white ${s.role === 'doctor' ? 'bg-blue-600' : s.role === 'compounder' ? 'bg-emerald-600' : 'bg-[var(--theme-primary)]'}`}>{(s.full_name || doc?.name || s.email).charAt(0).toUpperCase()}</div>}
+                                    {staffPic ? <img src={staffPic} alt={s.full_name} className="h-11 w-11 rounded-full object-cover border-2 border-white shadow-sm" /> : <div className={`h-11 w-11 rounded-full flex items-center justify-center font-bold text-white ${s.role === 'doctor' ? 'bg-blue-600' : s.role === 'compounder' ? 'bg-emerald-600' : ''}`} style={s.role === 'admin' ? { backgroundColor: primaryBg } : undefined}>{(s.full_name || doc?.name || s.email).charAt(0).toUpperCase()}</div>}
                                     {isUploading && <div className="absolute inset-0 rounded-full bg-black/50 flex items-center justify-center"><Loader2 className="h-4 w-4 animate-spin text-white" /></div>}
-                                    <button onClick={() => { setStaffUploadTarget(s.id); staffFileInputRef.current?.click() }} disabled={isUploading} className="absolute -bottom-1 -right-1 h-5 w-5 rounded-full bg-[var(--theme-primary)] text-white flex items-center justify-center hover:bg-[var(--theme-primary-hover)] shadow-md disabled:opacity-50" title="Change photo"><Camera className="h-2.5 w-2.5" /></button>
+                                    <button onClick={() => { setStaffUploadTarget(s.id); staffFileInputRef.current?.click() }} disabled={isUploading} className="absolute -bottom-1 -right-1 h-5 w-5 rounded-full text-white flex items-center justify-center shadow-md disabled:opacity-50" style={{ backgroundColor: primaryBg }} title="Change photo"><Camera className="h-2.5 w-2.5" /></button>
                                   </div>
                                   <div className="flex-1 min-w-0">
                                     <div className="flex items-center gap-2 mb-1 flex-wrap"><p className="font-bold text-slate-900 truncate">{s.full_name || doc?.name || s.email}</p>{staffFilter === "all" && getRoleBadge(s.role)}</div>
@@ -928,7 +981,7 @@ export default function AdminDashboard() {
                                 </div>
                                 <div className="flex items-center gap-1 flex-shrink-0">
                                   {staffPic && <Button variant="ghost" size="sm" onClick={() => removeStaffAvatar(s.id)} className="text-red-500 hover:text-red-700 hover:bg-red-50" title="Remove photo"><Trash2 className="h-4 w-4" /></Button>}
-                                  <Button variant="ghost" size="sm" onClick={() => handleEditClick(s)} className="hover:bg-[var(--theme-primary-light)]" style={{ color: getPalette(clinicData.admin_theme as ThemeKey).primaryText }}><Edit className="h-4 w-4" /></Button>
+                                  <Button variant="ghost" size="sm" onClick={() => handleEditClick(s)} className="hover:bg-slate-100" style={{ color: primaryText }}><Edit className="h-4 w-4" /></Button>
                                 </div>
                               </div>
                             )
@@ -945,13 +998,13 @@ export default function AdminDashboard() {
           {activeTab === "profile" && (
             <div className="max-w-2xl mx-auto">
               <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><User className="h-5 w-5" style={{ color: getPalette(clinicData.admin_theme as ThemeKey).primaryText }} /> My Profile</CardTitle><CardDescription>Your personal details and profile picture.</CardDescription></CardHeader>
+                <CardHeader><CardTitle className="flex items-center gap-2"><User className="h-5 w-5" style={{ color: primaryText }} /> My Profile</CardTitle><CardDescription>Your personal details and profile picture.</CardDescription></CardHeader>
                 <CardContent className="space-y-5">
                   <div className="flex items-center gap-5 p-4 bg-slate-50 rounded-lg border border-slate-200">
                     <div className="relative">
-                      {myProfile.avatar_url ? <img src={myProfile.avatar_url} alt="Profile" className="h-20 w-20 rounded-full object-cover border-4 border-white shadow-md" /> : <div className="h-20 w-20 rounded-full flex items-center justify-center text-white font-bold text-2xl border-4 border-white shadow-md" style={{ background: `linear-gradient(to bottom right, ${getPalette(clinicData.admin_theme as ThemeKey).primary}, ${getPalette(clinicData.admin_theme as ThemeKey).primaryHover})` }}>{(myProfile.full_name || "A").charAt(0).toUpperCase()}</div>}
+                      {myProfile.avatar_url ? <img src={myProfile.avatar_url} alt="Profile" className="h-20 w-20 rounded-full object-cover border-4 border-white shadow-md" /> : <div className="h-20 w-20 rounded-full flex items-center justify-center text-white font-bold text-2xl border-4 border-white shadow-md" style={{ background: `linear-gradient(to bottom right, ${primaryBg}, ${primaryHover})` }}>{(myProfile.full_name || "A").charAt(0).toUpperCase()}</div>}
                       {uploadingPic && <div className="absolute inset-0 rounded-full bg-black/50 flex items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-white" /></div>}
-                      <button onClick={() => fileInputRef.current?.click()} className="absolute -bottom-1 -right-1 h-7 w-7 rounded-full bg-[var(--theme-primary)] text-white flex items-center justify-center hover:bg-[var(--theme-primary-hover)] shadow-md" title="Change photo"><Camera className="h-3.5 w-3.5" /></button>
+                      <button onClick={() => fileInputRef.current?.click()} className="absolute -bottom-1 -right-1 h-7 w-7 rounded-full text-white flex items-center justify-center shadow-md" style={{ backgroundColor: primaryBg }} title="Change photo"><Camera className="h-3.5 w-3.5" /></button>
                       <input ref={fileInputRef} type="file" accept="image/*" onChange={handleAvatarUpload} className="hidden" />
                     </div>
                     <div className="flex-1">
@@ -967,7 +1020,7 @@ export default function AdminDashboard() {
                     <div><label className="text-sm font-medium text-slate-700">Full Name</label><Input value={myProfile.full_name} onChange={e => setMyProfile({ ...myProfile, full_name: e.target.value })} className="mt-1" /></div>
                     <div><label className="text-sm font-medium text-slate-700">Phone</label><Input value={myProfile.phone} onChange={e => setMyProfile({ ...myProfile, phone: e.target.value })} className="mt-1" /></div>
                   </div>
-                  <Button onClick={saveMyProfile} disabled={savingProfile} className="text-white" style={{ backgroundColor: getPalette(clinicData.admin_theme as ThemeKey).primary }}>{savingProfile ? "Saving..." : "Save Profile"}</Button>
+                  <Button onClick={saveMyProfile} disabled={savingProfile} className="text-white" style={{ backgroundColor: primaryBg }}>{savingProfile ? "Saving..." : "Save Profile"}</Button>
                 </CardContent>
               </Card>
             </div>
@@ -976,7 +1029,7 @@ export default function AdminDashboard() {
           {activeTab === "clinic" && (
             <div className="max-w-2xl mx-auto">
               <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><Building2 className="h-5 w-5" style={{ color: getPalette(clinicData.admin_theme as ThemeKey).primaryText }} /> Clinic Settings</CardTitle><CardDescription>Manage your clinic details.</CardDescription></CardHeader>
+                <CardHeader><CardTitle className="flex items-center gap-2"><Building2 className="h-5 w-5" style={{ color: primaryText }} /> Clinic Settings</CardTitle><CardDescription>Manage your clinic details.</CardDescription></CardHeader>
                 <CardContent>
                   <form onSubmit={handleUpdateSettings} className="space-y-6">
                     <div><label className="text-sm font-medium text-slate-700">Clinic Name</label><Input value={clinicData.name} onChange={e => setClinicData({ ...clinicData, name: e.target.value })} placeholder="e.g. Model Chamber, Bankura" required /></div>
@@ -984,11 +1037,11 @@ export default function AdminDashboard() {
                     {clinicData.is_transactional && (
                       <div className="flex items-center justify-between p-4 bg-slate-50 rounded-lg border border-slate-200">
                         <div><p className="text-sm font-medium text-slate-700">Require Booking Fee (₹100)</p><p className="text-xs text-slate-500">OFF = Doctor-fee-only mode.</p></div>
-                        <button type="button" onClick={toggleBookingMode} className={`relative h-7 w-12 rounded-full transition-colors ${clinicData.require_booking_fee ? "bg-[var(--theme-primary)]" : "bg-slate-300"}`}><span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${clinicData.require_booking_fee ? "left-6" : "left-1"}`} /></button>
+                        <button type="button" onClick={toggleBookingMode} className={`relative h-7 w-12 rounded-full transition-colors ${clinicData.require_booking_fee ? "" : "bg-slate-300"}`} style={clinicData.require_booking_fee ? { backgroundColor: primaryBg } : undefined}><span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${clinicData.require_booking_fee ? "left-6" : "left-1"}`} /></button>
                       </div>
                     )}
                     <div><label className="text-sm font-medium text-slate-700">Token Prefix</label><Input value={clinicData.token_prefix} onChange={e => setClinicData({ ...clinicData, token_prefix: e.target.value })} placeholder="A" maxLength={3} /><p className="text-xs text-slate-500 mt-1">The letter used before token numbers (e.g., 'A' makes tokens like A-1, A-2).</p></div>
-                    <Button type="submit" disabled={savingSettings} className="text-white" style={{ backgroundColor: getPalette(clinicData.admin_theme as ThemeKey).primary }}>{savingSettings ? "Saving..." : "Save Settings"}</Button>
+                    <Button type="submit" disabled={savingSettings} className="text-white" style={{ backgroundColor: primaryBg }}>{savingSettings ? "Saving..." : "Save Settings"}</Button>
                   </form>
                 </CardContent>
               </Card>
@@ -998,39 +1051,35 @@ export default function AdminDashboard() {
           {activeTab === "password" && (
             <div className="max-w-2xl mx-auto">
               <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><KeyRound className="h-5 w-5" style={{ color: getPalette(clinicData.admin_theme as ThemeKey).primaryText }} /> Change Password</CardTitle><CardDescription>Update your login password. Minimum 6 characters required.</CardDescription></CardHeader>
+                <CardHeader><CardTitle className="flex items-center gap-2"><KeyRound className="h-5 w-5" style={{ color: primaryText }} /> Change Password</CardTitle><CardDescription>Update your login password. Minimum 6 characters required.</CardDescription></CardHeader>
                 <CardContent>
                   <div className="flex items-center gap-3 p-3 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-600 mb-5"><Mail className="h-4 w-4 text-slate-400 flex-shrink-0" /><span>Account: <strong className="text-slate-800">{currentEmail || "—"}</strong></span></div>
                   <form onSubmit={handleChangePassword} className="space-y-5 max-w-md">
                     <div><label className="text-sm font-medium text-slate-700">New Password *</label><div className="relative mt-1"><Input type={showNewPass ? "text" : "password"} value={passwordForm.newPassword} onChange={e => setPasswordForm({ ...passwordForm, newPassword: e.target.value })} placeholder="Enter new password (min 6 chars)" minLength={6} required className="pr-10" /><button type="button" onClick={() => setShowNewPass(!showNewPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">{showNewPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></div></div>
                     <div><label className="text-sm font-medium text-slate-700">Confirm Password *</label><div className="relative mt-1"><Input type={showConfirmPass ? "text" : "password"} value={passwordForm.confirmPassword} onChange={e => setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })} placeholder="Re-enter new password" minLength={6} required className="pr-10" /><button type="button" onClick={() => setShowConfirmPass(!showConfirmPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">{showConfirmPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></div>{passwordForm.confirmPassword && passwordForm.newPassword !== passwordForm.confirmPassword && <p className="text-xs text-red-600 mt-1.5 flex items-center gap-1"><AlertTriangle className="h-3 w-3" /> Passwords do not match</p>}{passwordForm.confirmPassword && passwordForm.newPassword === passwordForm.confirmPassword && passwordForm.newPassword.length >= 6 && <p className="text-xs text-green-600 mt-1.5 flex items-center gap-1"><CheckCircle2 className="h-3 w-3" /> Passwords match</p>}</div>
                     <div className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-700"><AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" /><span>After changing your password, you will remain logged in. Use the new password the next time you sign in.</span></div>
-                    <div className="flex justify-end pt-2 border-t border-slate-100"><Button type="submit" disabled={changingPassword || passwordForm.newPassword !== passwordForm.confirmPassword || passwordForm.newPassword.length < 6} className="text-white" style={{ backgroundColor: getPalette(clinicData.admin_theme as ThemeKey).primary }}>{changingPassword ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Changing...</> : <><KeyRound className="mr-2 h-4 w-4" /> Change Password</>}</Button></div>
+                    <div className="flex justify-end pt-2 border-t border-slate-100"><Button type="submit" disabled={changingPassword || passwordForm.newPassword !== passwordForm.confirmPassword || passwordForm.newPassword.length < 6} className="text-white" style={{ backgroundColor: primaryBg }}>{changingPassword ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Changing...</> : <><KeyRound className="mr-2 h-4 w-4" /> Change Password</>}</Button></div>
                   </form>
                 </CardContent>
               </Card>
             </div>
           )}
 
-          {/* 👇 THEME sub-tab */}
           {activeTab === "theme" && (
             <div className="max-w-3xl mx-auto space-y-6">
               <Card>
                 <CardHeader>
-                  <CardTitle className="flex items-center gap-2"><Palette className="h-5 w-5" style={{ color: getPalette(clinicData.admin_theme as ThemeKey).primaryText }} /> Dashboard Theme Colors</CardTitle>
+                  <CardTitle className="flex items-center gap-2"><Palette className="h-5 w-5" style={{ color: primaryText }} /> Dashboard Theme Colors</CardTitle>
                   <CardDescription>Choose a color theme for each role's dashboard. Changes apply instantly to your own view and will reflect on doctor/compounder dashboards on their next page load.</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-5">
                   <ThemePicker label="👤 Admin Dashboard Theme" value={themeAdmin} onChange={setThemeAdmin} customHex={customAdminHex} onCustomHexChange={setCustomAdminHex} />
                   <ThemePicker label="🩺 Doctor Dashboard Theme" value={themeDoctor} onChange={setThemeDoctor} customHex={customDoctorHex} onCustomHexChange={setCustomDoctorHex} />
                   <ThemePicker label="💊 Compounder Dashboard Theme" value={themeCompounder} onChange={setThemeCompounder} customHex={customCompounderHex} onCustomHexChange={setCustomCompounderHex} />
-
+                  <SidebarPicker />
                   <div className="flex items-center justify-between pt-4 border-t border-slate-200">
-                    <p className="text-xs text-slate-500">
-                      <Info className="h-3 w-3 inline mr-1" />
-                      Preview: your admin dashboard updates live. Doctor & compounder dashboards update on their next refresh.
-                    </p>
-                    <Button onClick={handleSaveTheme} disabled={savingTheme} className="text-white" style={{ backgroundColor: getPalette(clinicData.admin_theme as ThemeKey).primary }}>
+                    <p className="text-xs text-slate-500"><Info className="h-3 w-3 inline mr-1" /> Preview: your admin dashboard updates live. Doctor & compounder dashboards update on their next refresh.</p>
+                    <Button onClick={handleSaveTheme} disabled={savingTheme} className="text-white" style={{ backgroundColor: primaryBg }}>
                       {savingTheme ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...</> : <><Palette className="mr-2 h-4 w-4" /> Save Theme</>}
                     </Button>
                   </div>

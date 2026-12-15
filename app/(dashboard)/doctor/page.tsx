@@ -11,7 +11,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
 import { LogOut, Phone, Stethoscope, Clock, Menu, X, FileText, Plus, Trash2, Save, Eye, History, Calendar, Search, User, Camera, DoorOpen, Loader2, CalendarCheck, Edit, Mail, GraduationCap, Briefcase, KeyRound, EyeOff, AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Settings } from "lucide-react"
 import { toast } from "sonner"
-import { getPalette, applyTheme } from "@/lib/theme"
+import { getPalette, applyTheme, applySidebarTheme, type SidebarKey } from "@/lib/theme"
 
 export default function DoctorDashboard() {
   const router = useRouter()
@@ -77,9 +77,9 @@ export default function DoctorDashboard() {
       if (!profile || profile.role !== "doctor") { router.replace("/login"); return }
       setClinicId(profile.clinic_id)
 
-      // 👇 Fetch and apply doctor theme
-      const { data: clinic } = await supabase.from("clinics").select("doctor_theme").eq("id", profile.clinic_id).single()
+      const { data: clinic } = await supabase.from("clinics").select("doctor_theme, sidebar_theme").eq("id", profile.clinic_id).single()
       if (clinic?.doctor_theme) applyTheme(getPalette(clinic.doctor_theme))
+      if (clinic?.sidebar_theme) applySidebarTheme(clinic.sidebar_theme as SidebarKey)
 
       const { data: doctor } = await supabase.from("doctors").select("*").eq("user_id", user.id).eq("clinic_id", profile.clinic_id).single()
       if (!doctor) { toast.error("Doctor profile not found."); setLoading(false); return }
@@ -238,8 +238,9 @@ export default function DoctorDashboard() {
     <div className="flex h-screen bg-slate-100">
       {sidebarOpen && <div className="fixed inset-0 bg-black/50 z-40 md:hidden" onClick={() => setSidebarOpen(false)} />}
 
-      <aside className={`fixed md:static inset-y-0 left-0 z-50 w-64 bg-slate-900 text-slate-100 flex flex-col transform transition-transform duration-200 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0`}>
-        <div className="p-6 border-b border-slate-800 flex items-center justify-between">
+      <aside className={`fixed md:static inset-y-0 left-0 z-50 w-64 flex flex-col transform transition-transform duration-200 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0`}
+        style={{ backgroundColor: 'var(--theme-sidebar-bg)', color: '#e2e8f0' }}>
+        <div className="p-6 flex items-center justify-between" style={{ borderBottom: '1px solid var(--theme-sidebar-border)' }}>
           <div className="flex items-center gap-3 min-w-0">
             <div className="relative flex-shrink-0">
               {profileForm.profile_picture ? (
@@ -255,33 +256,49 @@ export default function DoctorDashboard() {
             </div>
             <div className="min-w-0">
               <h1 className="font-bold text-lg truncate">{profileForm.name || "DrClinic"}</h1>
-              <p className="text-xs text-slate-400 truncate">Doctor Portal</p>
+              <p className="text-xs truncate" style={{ color: 'var(--theme-sidebar-muted)' }}>Doctor Portal</p>
             </div>
           </div>
-          <button onClick={() => setSidebarOpen(false)} className="md:hidden text-slate-400 hover:text-white"><X className="h-5 w-5" /></button>
+          <button onClick={() => setSidebarOpen(false)} className="md:hidden hover:text-white" style={{ color: 'var(--theme-sidebar-muted)' }}><X className="h-5 w-5" /></button>
         </div>
 
         <nav className="flex-1 p-4 space-y-1">
-          <button onClick={() => { setActiveSection("queue"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeSection === "queue" ? "bg-[var(--theme-primary)] text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+          <button onClick={() => { setActiveSection("queue"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeSection === "queue" ? "text-white" : "hover:text-white"}`}
+            style={activeSection === "queue" ? { backgroundColor: 'var(--theme-primary)' } : { color: 'var(--theme-sidebar-muted)', backgroundColor: 'transparent' }}
+            onMouseEnter={(e) => { if (activeSection !== "queue") (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--theme-sidebar-hover)' }}
+            onMouseLeave={(e) => { if (activeSection !== "queue") (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent' }}>
             <Stethoscope className="h-5 w-5" /> Patient Queue
             {chamberQueue.length > 0 && <Badge className="ml-auto bg-white/20 text-white">{chamberQueue.length}</Badge>}
           </button>
-          <button onClick={() => { setActiveSection("history"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeSection === "history" ? "bg-[var(--theme-primary)] text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+          <button onClick={() => { setActiveSection("history"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeSection === "history" ? "text-white" : "hover:text-white"}`}
+            style={activeSection === "history" ? { backgroundColor: 'var(--theme-primary)' } : { color: 'var(--theme-sidebar-muted)', backgroundColor: 'transparent' }}
+            onMouseEnter={(e) => { if (activeSection !== "history") (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--theme-sidebar-hover)' }}
+            onMouseLeave={(e) => { if (activeSection !== "history") (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent' }}>
             <History className="h-5 w-5" /> Patient History
             {groupedHistory.length > 0 && <Badge className="ml-auto bg-white/20 text-white">{groupedHistory.length}</Badge>}
           </button>
 
           <div className="pt-2">
-            <button onClick={() => setSettingsOpen(!settingsOpen)} className={`w-full flex items-center justify-between px-4 py-2 rounded-lg text-xs font-semibold uppercase tracking-wide transition-colors ${isSettingsActive ? "text-white" : "text-slate-500 hover:bg-slate-800 hover:text-slate-300"}`}>
+            <button onClick={() => setSettingsOpen(!settingsOpen)}
+              className={`w-full flex items-center justify-between px-4 py-2 rounded-lg text-xs font-semibold uppercase tracking-wide transition-colors hover:text-white ${isSettingsActive ? "text-white" : ""}`}
+              style={{ color: isSettingsActive ? '#e2e8f0' : 'var(--theme-sidebar-muted)', backgroundColor: isSettingsActive ? 'var(--theme-primary)' : 'transparent' }}
+              onMouseEnter={(e) => { if (!isSettingsActive) (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--theme-sidebar-hover)' }}
+              onMouseLeave={(e) => { if (!isSettingsActive) (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent' }}>
               <span className="flex items-center gap-2"><Settings className="h-4 w-4" /> Settings</span>
               {settingsOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
             </button>
             {settingsOpen && (
               <div className="mt-1 space-y-1 pl-2">
-                <button onClick={() => { setActiveSection("profile"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeSection === "profile" ? "bg-[var(--theme-primary)] text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+                <button onClick={() => { setActiveSection("profile"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeSection === "profile" ? "text-white" : "hover:text-white"}`}
+                  style={activeSection === "profile" ? { backgroundColor: 'var(--theme-primary)' } : { color: 'var(--theme-sidebar-muted)', backgroundColor: 'transparent' }}
+                  onMouseEnter={(e) => { if (activeSection !== "profile") (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--theme-sidebar-hover)' }}
+                  onMouseLeave={(e) => { if (activeSection !== "profile") (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent' }}>
                   <User className="h-4 w-4" /> Profile
                 </button>
-                <button onClick={() => { setActiveSection("password"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeSection === "password" ? "bg-[var(--theme-primary)] text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+                <button onClick={() => { setActiveSection("password"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeSection === "password" ? "text-white" : "hover:text-white"}`}
+                  style={activeSection === "password" ? { backgroundColor: 'var(--theme-primary)' } : { color: 'var(--theme-sidebar-muted)', backgroundColor: 'transparent' }}
+                  onMouseEnter={(e) => { if (activeSection !== "password") (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--theme-sidebar-hover)' }}
+                  onMouseLeave={(e) => { if (activeSection !== "password") (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent' }}>
                   <KeyRound className="h-4 w-4" /> Change Password
                 </button>
               </div>
@@ -289,15 +306,20 @@ export default function DoctorDashboard() {
           </div>
         </nav>
 
-        <div className="p-4 border-t border-slate-800">
-          <Button variant="ghost" onClick={handleLogout} className="w-full justify-start text-slate-400 hover:text-white hover:bg-slate-800"><LogOut className="mr-2 h-4 w-4" /> Logout</Button>
+        <div className="p-4" style={{ borderTop: '1px solid var(--theme-sidebar-border)' }}>
+          <Button variant="ghost" onClick={handleLogout} className="w-full justify-start hover:text-white"
+            style={{ color: 'var(--theme-sidebar-muted)' }}
+            onMouseEnter={(e) => (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--theme-sidebar-hover)'}
+            onMouseLeave={(e) => (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent'}>
+            <LogOut className="mr-2 h-4 w-4" /> Logout
+          </Button>
         </div>
       </aside>
 
       <main className="flex-1 overflow-y-auto">
         <header className="bg-white border-b border-slate-200 px-4 md:px-8 py-3 md:py-4 flex justify-between items-center sticky top-0 z-30">
           <div className="flex items-center gap-3">
-            <button onClick={() => setSidebarOpen(true)} className="md:hidden text-slate-700 hover:text-[var(--theme-primary-text)]"><Menu className="h-6 w-6" /></button>
+            <button onClick={() => setSidebarOpen(true)} className="md:hidden hover:text-[var(--theme-primary-text)]"><Menu className="h-6 w-6" /></button>
             <div>
               <h2 className="text-lg md:text-xl font-bold text-slate-900">
                 {activeSection === "queue" ? "My Chamber" : activeSection === "history" ? "Patient History" : activeSection === "profile" ? "My Profile" : "Change Password"}
@@ -419,58 +441,42 @@ export default function DoctorDashboard() {
                     </div>
                   </div>
                 </div>
-
                 <div className="pt-16 px-5 text-center">
                   <h3 className="text-xl font-bold text-slate-900 break-words">{profileForm.name || "Doctor"}</h3>
                   {profileForm.specialty && <p className="text-sm font-medium mt-1 break-words" style={{ color: 'var(--theme-primary-text)' }}>{profileForm.specialty}</p>}
                 </div>
-
                 <div className="px-5 py-5 space-y-0 divide-y divide-slate-100">
                   {profileForm.designation && (
                     <div className="flex items-start gap-3 py-3">
                       <span className="h-9 w-9 rounded-full bg-[var(--theme-primary-light)] flex items-center justify-center flex-shrink-0" style={{ color: 'var(--theme-primary-text)' }}><Briefcase className="h-4 w-4" /></span>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Designation</p>
-                        <p className="text-sm text-slate-800 font-medium mt-0.5 break-words">{profileForm.designation}</p>
-                      </div>
+                      <div className="min-w-0 flex-1"><p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Designation</p><p className="text-sm text-slate-800 font-medium mt-0.5 break-words">{profileForm.designation}</p></div>
                     </div>
                   )}
                   {profileForm.degree && (
                     <div className="flex items-start gap-3 py-3">
                       <span className="h-9 w-9 rounded-full bg-[var(--theme-primary-light)] flex items-center justify-center flex-shrink-0" style={{ color: 'var(--theme-primary-text)' }}><GraduationCap className="h-4 w-4" /></span>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Degree</p>
-                        <p className="text-sm text-slate-800 font-medium mt-0.5 break-words">{profileForm.degree}</p>
-                      </div>
+                      <div className="min-w-0 flex-1"><p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Degree</p><p className="text-sm text-slate-800 font-medium mt-0.5 break-words">{profileForm.degree}</p></div>
                     </div>
                   )}
                   {profileForm.phone && (
                     <div className="flex items-start gap-3 py-3">
                       <span className="h-9 w-9 rounded-full bg-[var(--theme-primary-light)] flex items-center justify-center flex-shrink-0" style={{ color: 'var(--theme-primary-text)' }}><Phone className="h-4 w-4" /></span>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Phone</p>
-                        <p className="text-sm text-slate-800 font-medium mt-0.5 break-words">{profileForm.phone}</p>
-                      </div>
+                      <div className="min-w-0 flex-1"><p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Phone</p><p className="text-sm text-slate-800 font-medium mt-0.5 break-words">{profileForm.phone}</p></div>
                     </div>
                   )}
                   {profileForm.email && (
                     <div className="flex items-start gap-3 py-3">
                       <span className="h-9 w-9 rounded-full bg-[var(--theme-primary-light)] flex items-center justify-center flex-shrink-0" style={{ color: 'var(--theme-primary-text)' }}><Mail className="h-4 w-4" /></span>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Email</p>
-                        <p className="text-sm text-slate-800 font-medium mt-0.5 break-words">{profileForm.email}</p>
-                      </div>
+                      <div className="min-w-0 flex-1"><p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Email</p><p className="text-sm text-slate-800 font-medium mt-0.5 break-words">{profileForm.email}</p></div>
                     </div>
                   )}
                 </div>
-
                 {profileForm.bio && (
                   <div className="px-5 pb-5">
                     <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold mb-2">About</p>
                     <p className="text-sm text-slate-600 leading-relaxed bg-slate-50 rounded-lg p-3 break-words">{profileForm.bio}</p>
                   </div>
                 )}
-
                 {profileForm.profile_picture && (
                   <div className="px-5 pb-5">
                     <Button type="button" variant="outline" size="sm" onClick={removeImage} disabled={uploadingImage} className="w-full text-red-600 border-red-200 hover:bg-red-50"><Trash2 className="mr-2 h-4 w-4" /> Remove Photo</Button>

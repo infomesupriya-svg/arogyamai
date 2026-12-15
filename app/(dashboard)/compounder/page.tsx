@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { LogOut, UserPlus, Users, Phone, XCircle, Clock, Stethoscope, Menu, X, IndianRupee, Globe, Lock, Hourglass, CheckCircle2, DoorOpen, Loader2, AlertTriangle, Ban, CalendarCheck, User, KeyRound, Eye, EyeOff, Mail, ChevronDown, ChevronRight, Settings } from "lucide-react"
 import { toast } from "sonner"
-import { getPalette, applyTheme } from "@/lib/theme"
+import { getPalette, applyTheme, applySidebarTheme, type SidebarKey } from "@/lib/theme"
 
 export default function CompounderDashboard() {
   const router = useRouter()
@@ -172,12 +172,12 @@ export default function CompounderDashboard() {
       })
       setNowTime(new Date())
 
-      // 👇 Fetch and apply compounder theme
-      const { data: clinic } = await supabase.from("clinics").select("compounder_theme").eq("id", profile.clinic_id).single()
-      if (clinic?.compounder_theme) applyTheme(getPalette(clinic.compounder_theme))
-
-      const { data: clinicSettings } = await supabase.from("clinics").select("is_transactional, require_booking_fee").eq("id", profile.clinic_id).single()
-      if (clinicSettings) setClinicSettings({ is_transactional: clinicSettings.is_transactional !== false, require_booking_fee: clinicSettings.require_booking_fee !== false })
+      const { data: clinic } = await supabase.from("clinics").select("is_transactional, require_booking_fee, compounder_theme, sidebar_theme").eq("id", profile.clinic_id).single()
+      if (clinic) {
+        setClinicSettings({ is_transactional: clinic.is_transactional !== false, require_booking_fee: clinic.require_booking_fee !== false })
+        if (clinic.compounder_theme) applyTheme(getPalette(clinic.compounder_theme))
+        if (clinic.sidebar_theme) applySidebarTheme(clinic.sidebar_theme as SidebarKey)
+      }
 
       await loadAll(supabase, profile.clinic_id, user.id)
       if (cancelled) return setLoading(false)
@@ -187,8 +187,8 @@ export default function CompounderDashboard() {
       chStatus = supabase.channel(`status-live-comp-${user.id}`).on("postgres_changes", { event: "*", schema: "public", table: "doctor_daily_status", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadAll(supabase, profile.clinic_id, user.id)).subscribe()
       chClinic = supabase.channel(`clinic-live-comp-${user.id}`).on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
         setClinicSettings({ is_transactional: payload.new.is_transactional !== false, require_booking_fee: payload.new.require_booking_fee !== false })
-        // 👇 Live-update theme if superadmin changes it
         if (payload.new.compounder_theme) applyTheme(getPalette(payload.new.compounder_theme))
+        if (payload.new.sidebar_theme) applySidebarTheme(payload.new.sidebar_theme as SidebarKey)
       }).subscribe()
       chAssignments = supabase.channel(`assignments-live-comp-${user.id}`).on("postgres_changes", { event: "*", schema: "public", table: "compounder_assignments", filter: `compounder_id=eq.${user.id}` }, () => loadAll(supabase, profile.clinic_id, user.id)).subscribe()
 
@@ -243,11 +243,9 @@ export default function CompounderDashboard() {
     if (!clinicId || !compounderUserId) return
     if (!/^[0-9]{10}$/.test(form.phone)) { toast.error("Please enter a valid 10-digit mobile number"); return }
     if (!form.patientName || !form.doctorId) { toast.error("Patient name and Doctor are required"); return }
-
     const supabase = createClient()
     const doc = doctors.find((d: any) => d.id === form.doctorId)
     const bookingApplicable = clinicSettings.is_transactional && clinicSettings.require_booking_fee
-
     const { error } = await supabase.from("appointments").insert({
       clinic_id: clinicId, doctor_id: form.doctorId, patient_name: form.patientName,
       patient_phone: form.phone, patient_alt_phone: form.altPhone || null,
@@ -258,7 +256,6 @@ export default function CompounderDashboard() {
       booking_fee_amount: bookingApplicable ? 100 : 0,
       consultation_fee_amount: doc?.consultation_fee || 0
     })
-
     if (error) toast.error("Failed to add patient: " + error.message)
     else {
       const collected = (bookingApplicable && form.payBooking ? 100 : 0) + (form.payConsult ? (doc?.consultation_fee || 0) : 0)
@@ -355,8 +352,9 @@ export default function CompounderDashboard() {
     <div className="flex h-screen bg-slate-100">
       {sidebarOpen && <div className="fixed inset-0 bg-black/50 z-40 md:hidden" onClick={() => setSidebarOpen(false)} />}
 
-      <aside className={`fixed md:static inset-y-0 left-0 z-50 w-64 bg-slate-900 text-slate-100 flex flex-col transform transition-transform duration-200 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0`}>
-        <div className="p-6 border-b border-slate-800 flex items-center justify-between">
+      <aside className={`fixed md:static inset-y-0 left-0 z-50 w-64 flex flex-col transform transition-transform duration-200 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0`}
+        style={{ backgroundColor: 'var(--theme-sidebar-bg)', color: '#e2e8f0' }}>
+        <div className="p-6 flex items-center justify-between" style={{ borderBottom: '1px solid var(--theme-sidebar-border)' }}>
           <div className="flex items-center gap-3 min-w-0">
             {myProfile.avatar_url ? (
               <img src={myProfile.avatar_url} alt="Compounder" className="h-10 w-10 rounded-full object-cover border-2 border-[var(--theme-primary-ring)] flex-shrink-0" />
@@ -367,28 +365,41 @@ export default function CompounderDashboard() {
             )}
             <div className="min-w-0">
               <h1 className="font-bold text-lg truncate">{myProfile.full_name || "DrClinic"}</h1>
-              <p className="text-xs text-slate-400 truncate">Compounder Portal</p>
+              <p className="text-xs truncate" style={{ color: 'var(--theme-sidebar-muted)' }}>Compounder Portal</p>
             </div>
           </div>
-          <button onClick={() => setSidebarOpen(false)} className="md:hidden text-slate-400 hover:text-white"><X className="h-5 w-5" /></button>
+          <button onClick={() => setSidebarOpen(false)} className="md:hidden hover:text-white" style={{ color: 'var(--theme-sidebar-muted)' }}><X className="h-5 w-5" /></button>
         </div>
 
         <nav className="flex-1 p-4 space-y-1">
-          <button onClick={() => { setActiveSection("queue"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeSection === "queue" ? "bg-[var(--theme-primary)] text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+          <button onClick={() => { setActiveSection("queue"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeSection === "queue" ? "text-white" : "hover:text-white"}`}
+            style={activeSection === "queue" ? { backgroundColor: 'var(--theme-primary)' } : { color: 'var(--theme-sidebar-muted)', backgroundColor: 'transparent' }}
+            onMouseEnter={(e) => { if (activeSection !== "queue") (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--theme-sidebar-hover)' }}
+            onMouseLeave={(e) => { if (activeSection !== "queue") (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent' }}>
             <Users className="h-5 w-5" /> Patient Queue
           </button>
 
           <div className="pt-2">
-            <button onClick={() => setSettingsOpen(!settingsOpen)} className={`w-full flex items-center justify-between px-4 py-2 rounded-lg text-xs font-semibold uppercase tracking-wide transition-colors ${isSettingsActive ? "text-white" : "text-slate-500 hover:bg-slate-800 hover:text-slate-300"}`}>
+            <button onClick={() => setSettingsOpen(!settingsOpen)}
+              className={`w-full flex items-center justify-between px-4 py-2 rounded-lg text-xs font-semibold uppercase tracking-wide transition-colors hover:text-white ${isSettingsActive ? "text-white" : ""}`}
+              style={{ color: isSettingsActive ? '#e2e8f0' : 'var(--theme-sidebar-muted)', backgroundColor: isSettingsActive ? 'var(--theme-primary)' : 'transparent' }}
+              onMouseEnter={(e) => { if (!isSettingsActive) (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--theme-sidebar-hover)' }}
+              onMouseLeave={(e) => { if (!isSettingsActive) (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent' }}>
               <span className="flex items-center gap-2"><Settings className="h-4 w-4" /> Settings</span>
               {settingsOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
             </button>
             {settingsOpen && (
               <div className="mt-1 space-y-1 pl-2">
-                <button onClick={() => { setActiveSection("profile"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeSection === "profile" ? "bg-[var(--theme-primary)] text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+                <button onClick={() => { setActiveSection("profile"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeSection === "profile" ? "text-white" : "hover:text-white"}`}
+                  style={activeSection === "profile" ? { backgroundColor: 'var(--theme-primary)' } : { color: 'var(--theme-sidebar-muted)', backgroundColor: 'transparent' }}
+                  onMouseEnter={(e) => { if (activeSection !== "profile") (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--theme-sidebar-hover)' }}
+                  onMouseLeave={(e) => { if (activeSection !== "profile") (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent' }}>
                   <User className="h-4 w-4" /> Profile
                 </button>
-                <button onClick={() => { setActiveSection("password"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeSection === "password" ? "bg-[var(--theme-primary)] text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+                <button onClick={() => { setActiveSection("password"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeSection === "password" ? "text-white" : "hover:text-white"}`}
+                  style={activeSection === "password" ? { backgroundColor: 'var(--theme-primary)' } : { color: 'var(--theme-sidebar-muted)', backgroundColor: 'transparent' }}
+                  onMouseEnter={(e) => { if (activeSection !== "password") (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--theme-sidebar-hover)' }}
+                  onMouseLeave={(e) => { if (activeSection !== "password") (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent' }}>
                   <KeyRound className="h-4 w-4" /> Change Password
                 </button>
               </div>
@@ -396,8 +407,11 @@ export default function CompounderDashboard() {
           </div>
         </nav>
 
-        <div className="p-4 border-t border-slate-800">
-          <Button variant="ghost" onClick={handleLogout} className="w-full justify-start text-slate-400 hover:text-white hover:bg-slate-800">
+        <div className="p-4" style={{ borderTop: '1px solid var(--theme-sidebar-border)' }}>
+          <Button variant="ghost" onClick={handleLogout} className="w-full justify-start hover:text-white"
+            style={{ color: 'var(--theme-sidebar-muted)' }}
+            onMouseEnter={(e) => (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--theme-sidebar-hover)'}
+            onMouseLeave={(e) => (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent'}>
             <LogOut className="mr-2 h-4 w-4" /> Logout
           </Button>
         </div>
@@ -406,7 +420,7 @@ export default function CompounderDashboard() {
       <main className="flex-1 overflow-y-auto">
         <header className="bg-white border-b border-slate-200 px-4 md:px-8 py-3 md:py-4 flex justify-between items-center sticky top-0 z-30">
           <div className="flex items-center gap-3">
-            <button onClick={() => setSidebarOpen(true)} className="md:hidden text-slate-700 hover:text-[var(--theme-primary-text)]"><Menu className="h-6 w-6" /></button>
+            <button onClick={() => setSidebarOpen(true)} className="md:hidden hover:text-[var(--theme-primary-text)]"><Menu className="h-6 w-6" /></button>
             <div>
               <h2 className="text-lg md:text-xl font-bold text-slate-900">
                 {activeSection === "queue" ? "Patient Queue" : activeSection === "profile" ? "My Profile" : "Change Password"}
@@ -456,7 +470,6 @@ export default function CompounderDashboard() {
                         <span>🟢 Present</span><span>🟡 Expected</span><span>🔴 Late / Left</span><span>⚪ Off Duty</span>
                       </div>
                     </div>
-
                     {clinicSettings.is_transactional && selectedFormDoctor && (
                       <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
                         <p className="text-xs font-semibold text-slate-700 flex items-center gap-1"><IndianRupee className="h-3 w-3" style={{ color: 'var(--theme-primary-text)' }} /> Counter Payment (collected now)</p>
@@ -476,7 +489,6 @@ export default function CompounderDashboard() {
                         </div>
                       </div>
                     )}
-
                     <Button type="submit" className="w-full text-white" style={{ backgroundColor: 'var(--theme-primary)' }}><UserPlus className="mr-2 h-4 w-4" /> Add to Queue</Button>
                   </form>
                 </CardContent>
@@ -496,7 +508,6 @@ export default function CompounderDashboard() {
                         const initial = (doc.name || "D").charAt(0).toUpperCase()
                         const showNext = st.status === 'off-duty' || st.status === 'left'
                         const next = showNext ? getNextSchedule(doc.id) : null
-
                         const cardBg =
                           st.color === 'green' ? 'bg-green-50 border-green-300' :
                           st.color === 'amber' ? 'bg-amber-50 border-amber-300' :
@@ -507,20 +518,12 @@ export default function CompounderDashboard() {
                           st.color === 'amber' ? 'text-amber-700' :
                           st.color === 'red'   ? 'text-red-700' :
                           'text-slate-500'
-
                         return (
-                          <button
-                            key={doc.id}
-                            onClick={() => setSelectedDoctorId(doc.id)}
-                            className={`text-left p-3 rounded-xl border-2 transition-all hover:shadow-sm ${cardBg} ${active ? 'ring-2 ring-[var(--theme-primary-ring)] ring-offset-1' : ''}`}
-                          >
+                          <button key={doc.id} onClick={() => setSelectedDoctorId(doc.id)}
+                            className={`text-left p-3 rounded-xl border-2 transition-all hover:shadow-sm ${cardBg} ${active ? 'ring-2 ring-[var(--theme-primary-ring)] ring-offset-1' : ''}`}>
                             <div className="flex items-center gap-2 mb-1.5">
                               <span className="relative h-9 w-9 rounded-full overflow-hidden bg-white ring-1 ring-black/5 flex-shrink-0">
-                                {doc.avatar ? (
-                                  <img src={doc.avatar} alt={doc.name} className="h-full w-full object-cover" />
-                                ) : (
-                                  <span className="h-full w-full flex items-center justify-center text-xs font-bold text-white bg-slate-400">{initial}</span>
-                                )}
+                                {doc.avatar ? <img src={doc.avatar} alt={doc.name} className="h-full w-full object-cover" /> : <span className="h-full w-full flex items-center justify-center text-xs font-bold text-white bg-slate-400">{initial}</span>}
                                 <span className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-white ${st.dot}`} />
                               </span>
                               <div className="min-w-0 flex-1">
@@ -528,7 +531,6 @@ export default function CompounderDashboard() {
                                 <p className="text-[10px] text-slate-500 truncate leading-tight">{doc.specialty || "General"}</p>
                               </div>
                             </div>
-
                             <div className="flex items-center justify-between gap-1">
                               <span className={`text-[11px] font-semibold ${labelColor}`}>{st.label}</span>
                               <div className="flex items-center gap-1 flex-shrink-0">
@@ -536,7 +538,6 @@ export default function CompounderDashboard() {
                                 {cCount > 0 && <span className="text-[10px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded-full">🩺{cCount}</span>}
                               </div>
                             </div>
-
                             {showNext && (
                               <div className={`mt-1.5 pt-1.5 border-t border-black/5 flex items-center gap-1 text-[10px] font-medium ${next ? 'text-indigo-600' : 'text-slate-400 italic'}`}>
                                 <CalendarCheck className="h-3 w-3 flex-shrink-0" />
@@ -566,12 +567,8 @@ export default function CompounderDashboard() {
                             <Badge className={`${getDoctorStatus(selectedDoctor.id).color === 'green' ? 'bg-green-100 text-green-700' : getDoctorStatus(selectedDoctor.id).color === 'red' ? 'bg-red-100 text-red-700' : getDoctorStatus(selectedDoctor.id).color === 'amber' ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'}`}>
                               {getDoctorStatus(selectedDoctor.id).label}
                             </Badge>
-                            <Button
-                              size="sm"
-                              onClick={() => toggleDoctorAttendance(selectedDoctor.id)}
-                              disabled={togglingDoctorId === selectedDoctor.id}
-                              className={selectedPresent ? "bg-red-600 hover:bg-red-700 text-white" : "bg-green-600 hover:bg-green-700 text-white"}
-                            >
+                            <Button size="sm" onClick={() => toggleDoctorAttendance(selectedDoctor.id)} disabled={togglingDoctorId === selectedDoctor.id}
+                              className={selectedPresent ? "bg-red-600 hover:bg-red-700 text-white" : "bg-green-600 hover:bg-green-700 text-white"}>
                               {togglingDoctorId === selectedDoctor.id ? <Loader2 className="h-4 w-4 animate-spin" /> : selectedPresent ? <><DoorOpen className="h-4 w-4 mr-1" /> Mark Left</> : <><CheckCircle2 className="h-4 w-4 mr-1" /> Mark Arrived</>}
                             </Button>
                           </div>
@@ -586,9 +583,7 @@ export default function CompounderDashboard() {
                           <span className="text-xs font-bold text-blue-700 bg-blue-100 px-2 py-0.5 rounded-full">{doctorWaiting.length}</span>
                         </div>
                         <div className="p-3 space-y-2 overflow-y-auto max-h-[420px]">
-                          {doctorWaiting.length === 0 ? (
-                            <p className="text-center text-xs text-slate-400 py-8">No patients waiting.</p>
-                          ) : doctorWaiting.map((appt: any, i: number) => {
+                          {doctorWaiting.length === 0 ? <p className="text-center text-xs text-slate-400 py-8">No patients waiting.</p> : doctorWaiting.map((appt: any, i: number) => {
                             const step = getPaymentStep(appt)
                             const isNext = nextCallIdByDoctor[appt.doctor_id] === appt.id
                             return (
@@ -631,9 +626,7 @@ export default function CompounderDashboard() {
                           <span className="text-xs font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">{doctorInChamber.length}</span>
                         </div>
                         <div className="p-3 space-y-2 overflow-y-auto max-h-[420px]">
-                          {doctorInChamber.length === 0 ? (
-                            <p className="text-center text-xs text-slate-400 py-8">Chamber is empty.</p>
-                          ) : doctorInChamber.map((appt: any) => (
+                          {doctorInChamber.length === 0 ? <p className="text-center text-xs text-slate-400 py-8">Chamber is empty.</p> : doctorInChamber.map((appt: any) => (
                             <div key={appt.id} className="p-3 rounded-lg border border-amber-200 bg-amber-50/60">
                               <div className="flex items-start justify-between gap-2">
                                 <div className="min-w-0">
@@ -654,9 +647,7 @@ export default function CompounderDashboard() {
                           <span className="text-xs font-bold text-green-700 bg-green-100 px-2 py-0.5 rounded-full">{doctorCompleted.length}</span>
                         </div>
                         <div className="p-3 space-y-2 overflow-y-auto max-h-[420px]">
-                          {doctorCompleted.length === 0 ? (
-                            <p className="text-center text-xs text-slate-400 py-8">No patients completed yet.</p>
-                          ) : doctorCompleted.map((appt: any) => (
+                          {doctorCompleted.length === 0 ? <p className="text-center text-xs text-slate-400 py-8">No patients completed yet.</p> : doctorCompleted.map((appt: any) => (
                             <div key={appt.id} className="p-3 rounded-lg border border-slate-100 bg-slate-50/40 opacity-90">
                               <div className="flex items-center justify-between gap-2">
                                 <div className="min-w-0">
@@ -699,24 +690,16 @@ export default function CompounderDashboard() {
                       <p className="text-xs text-slate-500 mb-2">Shown in the sidebar.</p>
                     </div>
                   </div>
-
                   <div className="space-y-0 divide-y divide-slate-100">
                     <div className="flex items-start gap-3 py-3">
                       <span className="h-9 w-9 rounded-full bg-[var(--theme-primary-light)] flex items-center justify-center flex-shrink-0" style={{ color: 'var(--theme-primary-text)' }}><Mail className="h-4 w-4" /></span>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Email</p>
-                        <p className="text-sm text-slate-800 font-medium mt-0.5 break-words">{myProfile.email || "—"}</p>
-                      </div>
+                      <div className="min-w-0 flex-1"><p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Email</p><p className="text-sm text-slate-800 font-medium mt-0.5 break-words">{myProfile.email || "—"}</p></div>
                     </div>
                     <div className="flex items-start gap-3 py-3">
                       <span className="h-9 w-9 rounded-full bg-[var(--theme-primary-light)] flex items-center justify-center flex-shrink-0" style={{ color: 'var(--theme-primary-text)' }}><Phone className="h-4 w-4" /></span>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Phone</p>
-                        <p className="text-sm text-slate-800 font-medium mt-0.5 break-words">{myProfile.phone || "—"}</p>
-                      </div>
+                      <div className="min-w-0 flex-1"><p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Phone</p><p className="text-sm text-slate-800 font-medium mt-0.5 break-words">{myProfile.phone || "—"}</p></div>
                     </div>
                   </div>
-
                   <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-600">
                     <p className="font-semibold text-slate-700">Note:</p>
                     <p className="mt-1">Contact your clinic admin to update your name, phone number, or profile picture.</p>
