@@ -942,7 +942,7 @@ export default function AdminDashboard() {
                           </div>
                         </div>
                       )}
-                      <div className="flex gap-2">{editingId && <Button type="button" variant="outline" onClick={handleCancelEdit} className="flex-1"><XCircle className="mr-2 h-4 w-4" /> Cancel</Button>}<Button type="submit" className="flex-1 text-white" style={{ backgroundColor: editingId ? '#2563eb' : primaryBg, hover: editingId ? '#1d4ed8' : primaryHover }}>{editingId ? <><XCircle className="mr-2 h-4 w-4" /> Update Staff</> : <><Save className="mr-2 h-4 w-4" /> Create Staff</>}</Button></div>
+                      <div className="flex gap-2">{editingId && <Button type="button" variant="outline" onClick={handleCancelEdit} className="flex-1"><XCircle className="mr-2 h-4 w-4" /> Cancel</Button>}<Button type="submit" className="flex-1 text-white" style={{ backgroundColor: editingId ? '#2563eb' : primaryBg }}>{editingId ? <><XCircle className="mr-2 h-4 w-4" /> Update Staff</> : <><Save className="mr-2 h-4 w-4" /> Create Staff</>}</Button></div>
                     </form>
                   </CardContent>
                 </Card>
