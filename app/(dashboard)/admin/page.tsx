@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { LogOut, LayoutDashboard, CalendarDays, Users, AlertTriangle, Activity, Clock, Shield, Stethoscope, GraduationCap, Briefcase, Edit, X, Save, Settings, Building2, Menu, XCircle, RotateCcw, Search, Phone, Info, CheckCircle2, DoorOpen, Loader2, Camera, Upload, Trash2, User, MapPin, Calendar } from "lucide-react"
+import { LogOut, LayoutDashboard, CalendarDays, Users, AlertTriangle, Activity, Clock, Shield, Stethoscope, GraduationCap, Briefcase, Edit, X, Save, Settings, Building2, Menu, XCircle, RotateCcw, Search, Phone, Info, CheckCircle2, DoorOpen, Loader2, Camera, Upload, Trash2, User, MapPin, Calendar, KeyRound, Eye, EyeOff, ChevronDown, ChevronRight, Mail } from "lucide-react"
 import RosterManager from "@/components/roster-manager"
 import { toast } from "sonner"
 
@@ -17,7 +17,6 @@ const getDoc = (staff: any) => {
   return Array.isArray(staff.doctors) ? staff.doctors[0] : staff.doctors
 }
 
-// 👇 date helpers (local, timezone-safe)
 const pad = (n: number) => String(n).padStart(2, "0")
 const localDateKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 const normalizeDate = (val: any) => {
@@ -36,7 +35,8 @@ const formatTime12 = (t: string) => {
 
 export default function AdminDashboard() {
   const router = useRouter()
-  const [activeTab, setActiveTab] = useState<"overview" | "roster" | "staff" | "refund" | "settings">("overview")
+  const [activeTab, setActiveTab] = useState<"overview" | "roster" | "staff" | "refund" | "profile" | "clinic" | "password">("overview")
+  const [settingsOpen, setSettingsOpen] = useState(false) // 👇 collapsed by default
   const [clinicId, setClinicId] = useState<string | null>(null)
   const [emergency, setEmergency] = useState(false)
   const [stats, setStats] = useState({ total: 0, completed: 0, waiting: 0, withDoctor: 0 })
@@ -48,6 +48,7 @@ export default function AdminDashboard() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [sidebarVisible, setSidebarVisible] = useState(true)
   const [currentUserId, setCurrentUserId] = useState<string | null>(null)
+  const [currentEmail, setCurrentEmail] = useState("")
 
   const [clinicData, setClinicData] = useState({
     name: "", address: "", token_prefix: "A",
@@ -63,6 +64,12 @@ export default function AdminDashboard() {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const staffFileInputRef = useRef<HTMLInputElement>(null)
   const [staffUploadTarget, setStaffUploadTarget] = useState<string | null>(null)
+
+  // 👇 Password change state
+  const [passwordForm, setPasswordForm] = useState({ newPassword: "", confirmPassword: "" })
+  const [changingPassword, setChangingPassword] = useState(false)
+  const [showNewPass, setShowNewPass] = useState(false)
+  const [showConfirmPass, setShowConfirmPass] = useState(false)
 
   const [doctors, setDoctors] = useState<any[]>([])
   const [rosters, setRosters] = useState<any[]>([])
@@ -83,37 +90,19 @@ export default function AdminDashboard() {
 
   const getDoctorStatus = (doctorId: string) => {
     if (!nowTime) return { status: 'loading', label: 'Loading...', color: 'slate', icon: '⚪' }
-
     const manual = dailyStatus[doctorId]
     if (manual === 'arrived') return { status: 'present', label: 'In Chamber (Present)', color: 'green', icon: '🟢' }
     if (manual === 'left') return { status: 'left', label: 'Left for Day', color: 'red', icon: '🔴' }
-
-    const year = nowTime.getFullYear()
-    const month = String(nowTime.getMonth() + 1).padStart(2, '0')
-    const day = String(nowTime.getDate()).padStart(2, '0')
-    const todayStr = `${year}-${month}-${day}`
-
-    const todayRoster = rosters.find((r: any) => {
-      const rosterDate = r.date ? new Date(r.date) : null
-      if (!rosterDate) return false
-      const rosterYear = rosterDate.getFullYear()
-      const rosterMonth = String(rosterDate.getMonth() + 1).padStart(2, '0')
-      const rosterDay = String(rosterDate.getDate()).padStart(2, '0')
-      const rosterDateStr = `${rosterYear}-${rosterMonth}-${rosterDay}`
-      return r.doctor_id === doctorId && rosterDateStr === todayStr
-    })
-
+    const todayStr = localDateKey(nowTime)
+    const todayRoster = rosters.find((r: any) => r.doctor_id === doctorId && normalizeDate(r.date) === todayStr)
     if (!todayRoster) return { status: 'off-duty', label: 'Off Duty Today', color: 'slate', icon: '⚪' }
-
     const nowMins = nowTime.getHours() * 60 + nowTime.getMinutes()
     const [sh, sm] = todayRoster.start_time.split(':').map(Number)
     const startMins = sh * 60 + sm
-
     if (nowMins < startMins) return { status: 'expected', label: `Expected ${todayRoster.start_time.slice(0, 5)}`, color: 'amber', icon: '🟡' }
     return { status: 'late', label: 'Late — Not Arrived', color: 'red', icon: '🔴' }
   }
 
-  // 👇 next upcoming scheduled day for a doctor (strictly after today)
   const getNextSchedule = (doctorId: string) => {
     if (!nowTime) return null
     const todayKey = localDateKey(nowTime)
@@ -166,8 +155,6 @@ export default function AdminDashboard() {
         })
       }
       if (staff) setStaffList(staff)
-      
-      // 👇 Merge doctor avatars
       if (docs) {
         const userIds = docs.map((d: any) => d.user_id).filter(Boolean)
         let profileMap: Record<string, string> = {}
@@ -177,7 +164,6 @@ export default function AdminDashboard() {
         }
         setDoctors(docs.map((d: any) => ({ ...d, avatar: d.profile_picture || profileMap[d.user_id] || null })))
       }
-      
       if (ros) setRosters(ros)
       if (refunds) setRefundList(refunds)
 
@@ -214,7 +200,7 @@ export default function AdminDashboard() {
       if (!user || cancelled) return
 
       const { data: profile, error } = await supabase.from("profiles")
-        .select("clinic_id, role, platform_admin, full_name, phone, avatar_url")
+        .select("clinic_id, role, platform_admin, full_name, phone, avatar_url, email")
         .eq("id", user.id).single()
 
       if (error || !profile) { setLoading(false); return }
@@ -223,6 +209,7 @@ export default function AdminDashboard() {
       if (!profile.clinic_id) { setLoading(false); return }
 
       setCurrentUserId(user.id)
+      setCurrentEmail(profile.email || "")
       setMyProfile({ full_name: profile.full_name || "", phone: profile.phone || "", avatar_url: profile.avatar_url || "" })
       setClinicId(profile.clinic_id)
       setNowTime(new Date())
@@ -293,7 +280,6 @@ export default function AdminDashboard() {
     else { setMyProfile(prev => ({ ...prev, avatar_url: "" })); toast.success("Picture removed") }
   }
 
-  // 👇 Staff avatar: doctors -> doctors.profile_picture, others -> profiles.avatar_url
   const handleStaffAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file || !staffUploadTarget) return
@@ -307,7 +293,6 @@ export default function AdminDashboard() {
       const { error: upErr } = await supabase.storage.from('doctor-profiles').upload(path, file, { upsert: true })
       if (upErr) throw upErr
       const { data: { publicUrl } } = supabase.storage.from('doctor-profiles').getPublicUrl(path)
-
       const staff = staffList.find((s: any) => s.id === staffUploadTarget)
       const doc = getDoc(staff)
       if (staff?.role === 'doctor' && doc?.id) {
@@ -357,12 +342,25 @@ export default function AdminDashboard() {
     setSavingProfile(false)
   }
 
+  // 👇 Change password handler
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (passwordForm.newPassword !== passwordForm.confirmPassword) { toast.error("Passwords do not match"); return }
+    if (passwordForm.newPassword.length < 6) { toast.error("Password must be at least 6 characters"); return }
+    setChangingPassword(true)
+    const supabase = createClient()
+    const { error } = await supabase.auth.updateUser({ password: passwordForm.newPassword })
+    if (error) toast.error("Failed to change password: " + (error.message || "Unknown error"))
+    else { toast.success("✅ Password changed successfully"); setPasswordForm({ newPassword: "", confirmPassword: "" }) }
+    setChangingPassword(false)
+  }
+
   const toggleDoctorAttendance = async (doctorId: string) => {
     if (!clinicId) return
     setTogglingDoctorId(doctorId)
     const supabase = createClient()
     const currentStatus = dailyStatus[doctorId]
-    const todayStr = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-${String(new Date().getDate()).padStart(2, "0")}`
+    const todayStr = localDateKey(new Date())
     const newStatus = currentStatus === 'arrived' ? 'left' : 'arrived'
     const { error } = await supabase.from("doctor_daily_status").upsert({
       clinic_id: clinicId, doctor_id: doctorId, date: todayStr, status: newStatus
@@ -535,8 +533,14 @@ export default function AdminDashboard() {
     { id: "roster", label: "Roster", icon: CalendarDays },
     { id: "staff", label: "Staff", icon: Users },
     ...(clinicData.is_transactional ? [{ id: "refund", label: "Refund Booking", icon: RotateCcw }] : []),
-    { id: "settings", label: "Settings", icon: Settings },
   ] as const
+
+  const settingsChildren = [
+    { id: "profile", label: "Profile", icon: User },
+    { id: "clinic", label: "Clinic", icon: Building2 },
+    { id: "password", label: "Change Password", icon: KeyRound },
+  ] as const
+  const isSettingsActive = activeTab === "profile" || activeTab === "clinic" || activeTab === "password"
 
   if (loading) return <div className="flex h-screen items-center justify-center">Loading...</div>
 
@@ -548,9 +552,9 @@ export default function AdminDashboard() {
         <div className="p-6 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-3">
             {myProfile.avatar_url ? (
-              <img src={myProfile.avatar_url} alt="Admin" className="h-10 w-10 rounded-lg object-cover border-2 border-purple-500" />
+              <img src={myProfile.avatar_url} alt="Admin" className="h-10 w-10 rounded-full object-cover border-2 border-purple-500" />
             ) : (
-              <div className="h-10 w-10 rounded-lg bg-purple-600 flex items-center justify-center text-white font-bold text-xl">
+              <div className="h-10 w-10 rounded-full bg-purple-600 flex items-center justify-center text-white font-bold text-xl">
                 {(myProfile.full_name || "A").charAt(0).toUpperCase()}
               </div>
             )}
@@ -561,12 +565,36 @@ export default function AdminDashboard() {
           </div>
           <button onClick={() => setSidebarOpen(false)} className="md:hidden text-slate-400 hover:text-white"><X className="h-5 w-5" /></button>
         </div>
-        <nav className="flex-1 p-4 space-y-2">
+        <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
           {navItems.map(item => (
             <button key={item.id} onClick={() => { setActiveTab(item.id as any); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeTab === item.id ? "bg-purple-600 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
               <item.icon className="h-5 w-5" /> {item.label}
             </button>
           ))}
+
+          {/* 👇 Settings submenu */}
+          <div className="pt-2">
+            <button
+              onClick={() => setSettingsOpen(!settingsOpen)}
+              className={`w-full flex items-center justify-between px-4 py-3 rounded-lg text-sm font-medium transition-colors ${isSettingsActive ? "text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}
+            >
+              <span className="flex items-center gap-3"><Settings className="h-5 w-5" /> Settings</span>
+              {settingsOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+            </button>
+            {settingsOpen && (
+              <div className="mt-1 space-y-1 pl-3">
+                {settingsChildren.map(child => (
+                  <button
+                    key={child.id}
+                    onClick={() => { setActiveTab(child.id as any); setSidebarOpen(false) }}
+                    className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeTab === child.id ? "bg-purple-600 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}
+                  >
+                    <child.icon className="h-4 w-4" /> {child.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </nav>
         <div className="p-4 border-t border-slate-800">
           <Button variant="ghost" onClick={handleLogout} className="w-full justify-start text-slate-400 hover:text-white hover:bg-slate-800">
@@ -584,7 +612,7 @@ export default function AdminDashboard() {
             </button>
             <div>
               <h2 className="text-lg md:text-xl font-bold text-slate-900">
-                {activeTab === "overview" ? "Clinic Overview" : activeTab === "roster" ? "Roster Management" : activeTab === "staff" ? "Staff Management" : activeTab === "refund" ? "Refund Booking" : "Clinic Settings"}
+                {activeTab === "overview" ? "Clinic Overview" : activeTab === "roster" ? "Roster Management" : activeTab === "staff" ? "Staff Management" : activeTab === "refund" ? "Refund Booking" : activeTab === "profile" ? "My Profile" : activeTab === "clinic" ? "Clinic Settings" : "Change Password"}
               </h2>
               {clinicData.name && (
                 <p className="text-xs md:text-sm text-purple-600 font-semibold flex items-center gap-1 mt-0.5">
@@ -677,7 +705,6 @@ export default function AdminDashboard() {
                         return (
                           <div key={doc.id} className={`p-4 rounded-lg border ${cardBg}`}>
                             <div className="flex items-start gap-3 mb-2">
-                              {/* 👇 Doctor photo with status dot */}
                               <div className="relative flex-shrink-0">
                                 {doc.avatar ? (
                                   <img src={doc.avatar} alt={doc.name} className="h-12 w-12 rounded-full object-cover border-2 border-white shadow-sm" />
@@ -768,19 +795,16 @@ export default function AdminDashboard() {
                 <Card><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-amber-600">{pendingRefundCount}</div><p className="text-xs text-slate-500 mt-1">Pending Refunds</p></CardContent></Card>
                 <Card><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-green-600">{refundedCount}</div><p className="text-xs text-slate-500 mt-1">Refunded</p></CardContent></Card>
               </div>
-
               {!clinicData.require_booking_fee && (
                 <div className="flex items-center gap-2 p-3 bg-blue-50 border border-blue-200 rounded-lg text-xs text-blue-700 max-w-md">
                   <Info className="h-4 w-4 flex-shrink-0" />
                   Booking fee collection is currently OFF (doctor-fee-only mode). New patients have no booking fee to refund.
                 </div>
               )}
-
               <div className="flex items-center gap-2 p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-600 max-w-md">
                 <Info className="h-4 w-4 flex-shrink-0" />
                 Only the <strong>&nbsp;booking fee&nbsp;</strong> is refundable. Consultation fees are non-refundable.
               </div>
-
               <Card>
                 <CardContent className="p-4">
                   <div className="relative max-w-md">
@@ -789,7 +813,6 @@ export default function AdminDashboard() {
                   </div>
                 </CardContent>
               </Card>
-
               {filteredRefunds.length === 0 ? (
                 <Card className="border-dashed">
                   <CardContent className="flex flex-col items-center justify-center py-16 text-center">
@@ -1025,8 +1048,9 @@ export default function AdminDashboard() {
             </div>
           )}
 
-          {activeTab === "settings" && (
-            <div className="max-w-2xl mx-auto space-y-6">
+          {/* 👇 PROFILE sub-tab */}
+          {activeTab === "profile" && (
+            <div className="max-w-2xl mx-auto">
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2"><User className="h-5 w-5 text-purple-600" /> My Profile</CardTitle>
@@ -1079,7 +1103,12 @@ export default function AdminDashboard() {
                   </Button>
                 </CardContent>
               </Card>
+            </div>
+          )}
 
+          {/* 👇 CLINIC sub-tab */}
+          {activeTab === "clinic" && (
+            <div className="max-w-2xl mx-auto">
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2"><Building2 className="h-5 w-5 text-purple-600" /> Clinic Settings</CardTitle>
@@ -1095,7 +1124,6 @@ export default function AdminDashboard() {
                       <label className="text-sm font-medium text-slate-700">Address</label>
                       <Textarea value={clinicData.address} onChange={e => setClinicData({ ...clinicData, address: e.target.value })} placeholder="Full address for prescriptions and receipts" rows={3} />
                     </div>
-
                     {clinicData.is_transactional && (
                       <div className="flex items-center justify-between p-4 bg-slate-50 rounded-lg border border-slate-200">
                         <div>
@@ -1107,7 +1135,6 @@ export default function AdminDashboard() {
                         </button>
                       </div>
                     )}
-
                     <div>
                       <label className="text-sm font-medium text-slate-700">Token Prefix</label>
                       <Input value={clinicData.token_prefix} onChange={e => setClinicData({ ...clinicData, token_prefix: e.target.value })} placeholder="A" maxLength={3} />
@@ -1121,10 +1148,62 @@ export default function AdminDashboard() {
               </Card>
             </div>
           )}
+
+          {/* 👇 CHANGE PASSWORD sub-tab */}
+          {activeTab === "password" && (
+            <div className="max-w-2xl mx-auto">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2"><KeyRound className="h-5 w-5 text-purple-600" /> Change Password</CardTitle>
+                  <CardDescription>Update your login password. Minimum 6 characters required.</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="flex items-center gap-3 p-3 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-600 mb-5">
+                    <Mail className="h-4 w-4 text-slate-400 flex-shrink-0" />
+                    <span>Account: <strong className="text-slate-800">{currentEmail || "—"}</strong></span>
+                  </div>
+                  <form onSubmit={handleChangePassword} className="space-y-5 max-w-md">
+                    <div>
+                      <label className="text-sm font-medium text-slate-700">New Password *</label>
+                      <div className="relative mt-1">
+                        <Input type={showNewPass ? "text" : "password"} value={passwordForm.newPassword} onChange={e => setPasswordForm({ ...passwordForm, newPassword: e.target.value })} placeholder="Enter new password (min 6 chars)" minLength={6} required className="pr-10" />
+                        <button type="button" onClick={() => setShowNewPass(!showNewPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+                          {showNewPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                    </div>
+                    <div>
+                      <label className="text-sm font-medium text-slate-700">Confirm Password *</label>
+                      <div className="relative mt-1">
+                        <Input type={showConfirmPass ? "text" : "password"} value={passwordForm.confirmPassword} onChange={e => setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })} placeholder="Re-enter new password" minLength={6} required className="pr-10" />
+                        <button type="button" onClick={() => setShowConfirmPass(!showConfirmPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+                          {showConfirmPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                      {passwordForm.confirmPassword && passwordForm.newPassword !== passwordForm.confirmPassword && (
+                        <p className="text-xs text-red-600 mt-1.5 flex items-center gap-1"><AlertTriangle className="h-3 w-3" /> Passwords do not match</p>
+                      )}
+                      {passwordForm.confirmPassword && passwordForm.newPassword === passwordForm.confirmPassword && passwordForm.newPassword.length >= 6 && (
+                        <p className="text-xs text-green-600 mt-1.5 flex items-center gap-1"><CheckCircle2 className="h-3 w-3" /> Passwords match</p>
+                      )}
+                    </div>
+                    <div className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-700">
+                      <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" />
+                      <span>After changing your password, you will remain logged in. Use the new password the next time you sign in.</span>
+                    </div>
+                    <div className="flex justify-end pt-2 border-t border-slate-100">
+                      <Button type="submit" disabled={changingPassword || passwordForm.newPassword !== passwordForm.confirmPassword || passwordForm.newPassword.length < 6} className="bg-purple-600 hover:bg-purple-700">
+                        {changingPassword ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Changing...</> : <><KeyRound className="mr-2 h-4 w-4" /> Change Password</>}
+                      </Button>
+                    </div>
+                  </form>
+                </CardContent>
+              </Card>
+            </div>
+          )}
         </div>
       </main>
 
-      {/* Hidden file input for staff avatar upload */}
       <input ref={staffFileInputRef} type="file" accept="image/*" onChange={handleStaffAvatarUpload} className="hidden" />
     </div>
   )
