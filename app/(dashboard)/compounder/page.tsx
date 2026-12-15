@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { LogOut, UserPlus, Users, Phone, XCircle, Clock, Stethoscope, Menu, X, IndianRupee, Globe, Lock, Hourglass, CheckCircle2, DoorOpen, Loader2, AlertTriangle, Ban, CalendarCheck, User, KeyRound, Eye, EyeOff, Mail } from "lucide-react"
+import { LogOut, UserPlus, Users, Phone, XCircle, Clock, Stethoscope, Menu, X, IndianRupee, Globe, Lock, Hourglass, CheckCircle2, DoorOpen, Loader2, AlertTriangle, Ban, CalendarCheck, User, KeyRound, Eye, EyeOff, Mail, ChevronDown, ChevronRight, Settings } from "lucide-react"
 import { toast } from "sonner"
 
 export default function CompounderDashboard() {
@@ -29,7 +29,8 @@ export default function CompounderDashboard() {
   const [togglingDoctorId, setTogglingDoctorId] = useState<string | null>(null)
   const [allowedDoctorIds, setAllowedDoctorIds] = useState<string[] | null>(null)
   const [selectedDoctorId, setSelectedDoctorId] = useState<string | null>(null)
-  const [activeSection, setActiveSection] = useState<"queue" | "profile">("queue")
+  const [activeSection, setActiveSection] = useState<"queue" | "profile" | "password">("queue")
+  const [settingsOpen, setSettingsOpen] = useState(false) // 👇 collapsed by default
 
   // 👇 Password change state
   const [passwordForm, setPasswordForm] = useState({ newPassword: "", confirmPassword: "" })
@@ -366,6 +367,8 @@ export default function CompounderDashboard() {
   const waitingCountFor = (doctorId: string) => queue.filter((a: any) => a.doctor_id === doctorId).length
   const chamberCountFor = (doctorId: string) => inConsult.filter((a: any) => a.doctor_id === doctorId).length
 
+  const isSettingsActive = activeSection === "profile" || activeSection === "password"
+
   if (loading) return <div className="flex h-screen items-center justify-center">Loading...</div>
 
   return (
@@ -389,14 +392,36 @@ export default function CompounderDashboard() {
           </div>
           <button onClick={() => setSidebarOpen(false)} className="md:hidden text-slate-400 hover:text-white"><X className="h-5 w-5" /></button>
         </div>
-        <nav className="flex-1 p-4 space-y-2">
+
+        <nav className="flex-1 p-4 space-y-1">
+          {/* Patient Queue */}
           <button onClick={() => { setActiveSection("queue"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeSection === "queue" ? "bg-purple-600 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
             <Users className="h-5 w-5" /> Patient Queue
           </button>
-          <button onClick={() => { setActiveSection("profile"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeSection === "profile" ? "bg-purple-600 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
-            <User className="h-5 w-5" /> Profile
-          </button>
+
+          {/* 👇 Settings submenu */}
+          <div className="pt-2">
+            <button
+              onClick={() => setSettingsOpen(!settingsOpen)}
+              className={`w-full flex items-center justify-between px-4 py-2 rounded-lg text-xs font-semibold uppercase tracking-wide transition-colors ${isSettingsActive ? "text-white" : "text-slate-500 hover:bg-slate-800 hover:text-slate-300"}`}
+            >
+              <span className="flex items-center gap-2"><Settings className="h-4 w-4" /> Settings</span>
+              {settingsOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+            </button>
+
+            {settingsOpen && (
+              <div className="mt-1 space-y-1 pl-2">
+                <button onClick={() => { setActiveSection("profile"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeSection === "profile" ? "bg-purple-600 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+                  <User className="h-4 w-4" /> Profile
+                </button>
+                <button onClick={() => { setActiveSection("password"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeSection === "password" ? "bg-purple-600 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+                  <KeyRound className="h-4 w-4" /> Change Password
+                </button>
+              </div>
+            )}
+          </div>
         </nav>
+
         <div className="p-4 border-t border-slate-800">
           <Button variant="ghost" onClick={handleLogout} className="w-full justify-start text-slate-400 hover:text-white hover:bg-slate-800">
             <LogOut className="mr-2 h-4 w-4" /> Logout
@@ -409,8 +434,14 @@ export default function CompounderDashboard() {
           <div className="flex items-center gap-3">
             <button onClick={() => setSidebarOpen(true)} className="md:hidden text-slate-700 hover:text-purple-600"><Menu className="h-6 w-6" /></button>
             <div>
-              <h2 className="text-lg md:text-xl font-bold text-slate-900">{activeSection === "queue" ? "Patient Queue" : "My Profile"}</h2>
-              <p className="text-xs md:text-sm text-slate-500">{activeSection === "queue" ? "Welcome back, " + (myProfile.full_name || "Compounder") : "Manage your account"}</p>
+              <h2 className="text-lg md:text-xl font-bold text-slate-900">
+                {activeSection === "queue" ? "Patient Queue" : activeSection === "profile" ? "My Profile" : "Change Password"}
+              </h2>
+              <p className="text-xs md:text-sm text-slate-500">
+                {activeSection === "queue" ? "Welcome back, " + (myProfile.full_name || "Compounder") :
+                 activeSection === "profile" ? "View your account details" :
+                 "Update your login password"}
+              </p>
             </div>
           </div>
           {activeSection === "queue" && (
@@ -673,57 +704,72 @@ export default function CompounderDashboard() {
             </div>
           )}
 
-          {/* 👇 PROFILE SECTION */}
+          {/* 👇 PROFILE sub-tab */}
           {activeSection === "profile" && (
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              {/* Profile summary card */}
-              <Card className="lg:col-span-1 h-fit overflow-hidden border-slate-200">
-                <div className="bg-gradient-to-br from-purple-600 to-purple-700 h-24 relative">
-                  <div className="absolute -bottom-12 left-1/2 -translate-x-1/2">
+            <div className="max-w-2xl mx-auto">
+              <Card className="border-slate-200">
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2"><User className="h-5 w-5 text-purple-600" /> My Profile</CardTitle>
+                  <p className="text-sm text-slate-500">Your personal details.</p>
+                </CardHeader>
+                <CardContent className="space-y-5">
+                  <div className="flex items-center gap-5 p-4 bg-slate-50 rounded-lg border border-slate-200">
                     <div className="relative">
                       {myProfile.avatar_url ? (
-                        <img src={myProfile.avatar_url} alt="Profile" className="h-24 w-24 rounded-full object-cover border-4 border-white shadow-md" />
+                        <img src={myProfile.avatar_url} alt="Profile" className="h-20 w-20 rounded-full object-cover border-4 border-white shadow-md" />
                       ) : (
-                        <div className="h-24 w-24 rounded-full bg-gradient-to-br from-purple-600 to-purple-700 flex items-center justify-center text-white font-bold text-3xl border-4 border-white shadow-md">
+                        <div className="h-20 w-20 rounded-full bg-gradient-to-br from-purple-600 to-purple-700 flex items-center justify-center text-white font-bold text-2xl border-4 border-white shadow-md">
                           {(myProfile.full_name || "C").charAt(0).toUpperCase()}
                         </div>
                       )}
                     </div>
-                  </div>
-                </div>
-
-                <div className="pt-16 px-5 text-center">
-                  <h3 className="text-xl font-bold text-slate-900 break-words">{myProfile.full_name || "Compounder"}</h3>
-                  <p className="text-sm text-purple-600 font-medium mt-1">Compounder</p>
-                </div>
-
-                <div className="px-5 py-5 space-y-0 divide-y divide-slate-100">
-                  <div className="flex items-start gap-3 py-3">
-                    <span className="h-9 w-9 rounded-full bg-purple-50 flex items-center justify-center text-purple-600 flex-shrink-0"><Mail className="h-4 w-4" /></span>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Email</p>
-                      <p className="text-sm text-slate-800 font-medium mt-0.5 break-words">{myProfile.email || "—"}</p>
+                    <div className="flex-1">
+                      <h4 className="font-semibold text-slate-900">Profile Picture</h4>
+                      <p className="text-xs text-slate-500 mb-2">Shown in the sidebar.</p>
                     </div>
                   </div>
-                  <div className="flex items-start gap-3 py-3">
-                    <span className="h-9 w-9 rounded-full bg-purple-50 flex items-center justify-center text-purple-600 flex-shrink-0"><Phone className="h-4 w-4" /></span>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Phone</p>
-                      <p className="text-sm text-slate-800 font-medium mt-0.5 break-words">{myProfile.phone || "—"}</p>
+
+                  <div className="space-y-0 divide-y divide-slate-100">
+                    <div className="flex items-start gap-3 py-3">
+                      <span className="h-9 w-9 rounded-full bg-purple-50 flex items-center justify-center text-purple-600 flex-shrink-0"><Mail className="h-4 w-4" /></span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Email</p>
+                        <p className="text-sm text-slate-800 font-medium mt-0.5 break-words">{myProfile.email || "—"}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-3 py-3">
+                      <span className="h-9 w-9 rounded-full bg-purple-50 flex items-center justify-center text-purple-600 flex-shrink-0"><Phone className="h-4 w-4" /></span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Phone</p>
+                        <p className="text-sm text-slate-800 font-medium mt-0.5 break-words">{myProfile.phone || "—"}</p>
+                      </div>
                     </div>
                   </div>
-                </div>
+
+                  <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-600">
+                    <p className="font-semibold text-slate-700">Note:</p>
+                    <p className="mt-1">Contact your clinic admin to update your name, phone number, or profile picture.</p>
+                  </div>
+                </CardContent>
               </Card>
+            </div>
+          )}
 
-              {/* Change Password card */}
-              <Card className="lg:col-span-2 border-slate-200">
+          {/* 👇 CHANGE PASSWORD sub-tab */}
+          {activeSection === "password" && (
+            <div className="max-w-2xl mx-auto">
+              <Card className="border-slate-200">
                 <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-lg">
+                  <CardTitle className="flex items-center gap-2">
                     <KeyRound className="h-5 w-5 text-purple-600" /> Change Password
                   </CardTitle>
-                  <p className="text-sm text-slate-500">Update your login password. Minimum 6 characters.</p>
+                  <p className="text-sm text-slate-500">Update your login password. Minimum 6 characters required.</p>
                 </CardHeader>
                 <CardContent>
+                  <div className="flex items-center gap-3 p-3 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-600 mb-5">
+                    <Mail className="h-4 w-4 text-slate-400 flex-shrink-0" />
+                    <span>Account: <strong className="text-slate-800">{myProfile.email || "—"}</strong></span>
+                  </div>
                   <form onSubmit={handleChangePassword} className="space-y-5 max-w-md">
                     <div>
                       <Label className="text-sm font-medium text-slate-700">New Password *</Label>
@@ -760,20 +806,24 @@ export default function CompounderDashboard() {
                         </button>
                       </div>
                       {passwordForm.confirmPassword && passwordForm.newPassword !== passwordForm.confirmPassword && (
-                        <p className="text-xs text-red-600 mt-1 flex items-center gap-1"><AlertTriangle className="h-3 w-3" /> Passwords do not match</p>
+                        <p className="text-xs text-red-600 mt-1.5 flex items-center gap-1"><AlertTriangle className="h-3 w-3" /> Passwords do not match</p>
                       )}
                       {passwordForm.confirmPassword && passwordForm.newPassword === passwordForm.confirmPassword && passwordForm.newPassword.length >= 6 && (
-                        <p className="text-xs text-green-600 mt-1 flex items-center gap-1"><CheckCircle2 className="h-3 w-3" /> Passwords match</p>
+                        <p className="text-xs text-green-600 mt-1.5 flex items-center gap-1"><CheckCircle2 className="h-3 w-3" /> Passwords match</p>
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-700">
-                      <AlertTriangle className="h-4 w-4 flex-shrink-0" />
-                      <span>After changing your password, you will remain logged in. Use the new password next time you sign in.</span>
+                    <div className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-700">
+                      <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" />
+                      <span>After changing your password, you will remain logged in. Use the new password the next time you sign in.</span>
                     </div>
 
                     <div className="flex justify-end pt-2 border-t border-slate-100">
-                      <Button type="submit" disabled={changingPassword || passwordForm.newPassword !== passwordForm.confirmPassword || passwordForm.newPassword.length < 6} className="bg-purple-600 hover:bg-purple-700">
+                      <Button
+                        type="submit"
+                        disabled={changingPassword || passwordForm.newPassword !== passwordForm.confirmPassword || passwordForm.newPassword.length < 6}
+                        className="bg-purple-600 hover:bg-purple-700"
+                      >
                         {changingPassword ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Changing...</> : <><KeyRound className="mr-2 h-4 w-4" /> Change Password</>}
                       </Button>
                     </div>
