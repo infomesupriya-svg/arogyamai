@@ -12,6 +12,7 @@ import { LogOut, LayoutDashboard, CalendarDays, Users, AlertTriangle, Activity, 
 import RosterManager from "@/components/roster-manager"
 import { toast } from "sonner"
 import { THEME_PRESETS, SIDEBAR_PRESETS, getPalette, applyTheme, applySidebarTheme, type ThemeKey, type SidebarKey } from "@/lib/theme"
+import DarkModeToggle from "@/components/dark-mode-toggle"
 
 const getDoc = (staff: any) => {
   if (!staff.doctors) return null
@@ -547,12 +548,12 @@ export default function AdminDashboard() {
   }) => {
     const preview = getPalette(value, customHex)
     return (
-      <div className="p-4 bg-slate-50 rounded-lg border border-slate-200">
+      <div className="p-4 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-default)]">
         <div className="flex items-center justify-between mb-3">
-          <h4 className="text-sm font-semibold text-slate-900">{label}</h4>
+          <h4 className="text-sm font-semibold text-[var(--text-primary)]">{label}</h4>
           <div className="flex items-center gap-2">
             <div className="h-6 w-6 rounded-full border-2 border-white shadow-sm" style={{ backgroundColor: preview.primary }} />
-            <span className="text-xs font-mono text-slate-500">{preview.primary}</span>
+            <span className="text-xs font-mono text-[var(--text-secondary)]">{preview.primary}</span>
           </div>
         </div>
         <div className="grid grid-cols-4 gap-2">
@@ -561,18 +562,18 @@ export default function AdminDashboard() {
             const isActive = value === key
             return (
               <button key={key} type="button" onClick={() => onChange(key as ThemeKey)}
-                className={`relative flex flex-col items-center gap-1 p-2 rounded-lg border-2 transition-all ${isActive ? 'border-slate-900 bg-white shadow-sm' : 'border-transparent bg-white hover:border-slate-200'}`}>
+                className={`relative flex flex-col items-center gap-1 p-2 rounded-lg border-2 transition-all ${isActive ? 'border-slate-900 bg-[var(--bg-surface)] shadow-sm' : 'border-transparent bg-[var(--bg-surface)] hover:border-[var(--border-default)]'}`}>
                 <div className="h-8 w-8 rounded-full border-2 border-white shadow-sm" style={{ backgroundColor: preset.primary }} />
                 <span className="text-[10px] font-medium text-slate-600 capitalize">{key}</span>
-                {isActive && <Check className="absolute top-1 right-1 h-3 w-3 text-slate-900" />}
+                {isActive && <Check className="absolute top-1 right-1 h-3 w-3 text-[var(--text-primary)]" />}
               </button>
             )
           })}
         </div>
-        <div className="mt-3 pt-3 border-t border-slate-200">
-          <label className="text-[10px] uppercase tracking-wide text-slate-500 font-semibold">Custom hex (optional)</label>
+        <div className="mt-3 pt-3 border-t border-[var(--border-default)]">
+          <label className="text-[10px] uppercase tracking-wide text-[var(--text-secondary)] font-semibold">Custom hex (optional)</label>
           <div className="flex items-center gap-2 mt-1">
-            <input type="color" value={customHex} onChange={e => { onCustomHexChange(e.target.value); onChange("custom") }} className="h-8 w-12 rounded border border-slate-200 cursor-pointer" />
+            <input type="color" value={customHex} onChange={e => { onCustomHexChange(e.target.value); onChange("custom") }} className="h-8 w-12 rounded border border-[var(--border-default)] cursor-pointer" />
             <Input value={customHex} onChange={e => { onCustomHexChange(e.target.value); onChange("custom") }} placeholder="#7c3aed" className="h-8 font-mono text-xs" maxLength={7} />
           </div>
         </div>
@@ -581,12 +582,12 @@ export default function AdminDashboard() {
   }
 
   const SidebarPicker = ({ label, value, onChange }: { label: string; value: SidebarKey; onChange: (v: SidebarKey) => void }) => (
-    <div className="p-4 bg-slate-50 rounded-lg border border-slate-200">
+    <div className="p-4 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-default)]">
       <div className="flex items-center justify-between mb-3">
-        <h4 className="text-sm font-semibold text-slate-900">{label}</h4>
+        <h4 className="text-sm font-semibold text-[var(--text-primary)]">{label}</h4>
         <div className="flex items-center gap-2">
           <div className="h-6 w-6 rounded-full border-2 border-white shadow-sm" style={{ backgroundColor: SIDEBAR_PRESETS[value].bg }} />
-          <span className="text-xs font-mono text-slate-500">{SIDEBAR_PRESETS[value].label}</span>
+          <span className="text-xs font-mono text-[var(--text-secondary)]">{SIDEBAR_PRESETS[value].label}</span>
         </div>
       </div>
       <div className="grid grid-cols-4 gap-2">
@@ -595,15 +596,15 @@ export default function AdminDashboard() {
           const isActive = value === key
           return (
             <button key={key} type="button" onClick={() => onChange(key)}
-              className={`relative flex flex-col items-center gap-1 p-2 rounded-lg border-2 transition-all ${isActive ? 'border-slate-900 bg-white shadow-sm' : 'border-transparent bg-white hover:border-slate-200'}`}>
+              className={`relative flex flex-col items-center gap-1 p-2 rounded-lg border-2 transition-all ${isActive ? 'border-slate-900 bg-[var(--bg-surface)] shadow-sm' : 'border-transparent bg-[var(--bg-surface)] hover:border-[var(--border-default)]'}`}>
               <div className="h-8 w-8 rounded-full border-2 border-white shadow-sm" style={{ backgroundColor: preset.bg }} />
               <span className="text-[10px] font-medium text-slate-600">{preset.label}</span>
-              {isActive && <Check className="absolute top-1 right-1 h-3 w-3 text-slate-900" />}
+              {isActive && <Check className="absolute top-1 right-1 h-3 w-3 text-[var(--text-primary)]" />}
             </button>
           )
         })}
       </div>
-      <p className="text-[10px] text-slate-500 mt-2">Always dark. Pick the shade that matches your brand.</p>
+      <p className="text-[10px] text-[var(--text-secondary)] mt-2">Always dark. Pick the shade that matches your brand.</p>
     </div>
   )
 
@@ -615,7 +616,7 @@ export default function AdminDashboard() {
   const primaryBorder = adminPalette.primaryBorder
 
   return (
-    <div className="flex h-screen bg-slate-100">
+    <div className="flex h-screen bg-[var(--bg-page)]">
       {sidebarOpen && <div className="fixed inset-0 bg-black/50 z-40 md:hidden" onClick={() => setSidebarOpen(false)} />}
 
       <aside className={`fixed md:static inset-y-0 left-0 z-50 w-64 flex flex-col transform transition-transform duration-200 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0 ${!sidebarVisible ? "md:hidden" : ""}`}
@@ -681,45 +682,46 @@ export default function AdminDashboard() {
       </aside>
 
       <main className="flex-1 overflow-y-auto">
-        <header className="bg-white border-b border-slate-200 px-4 md:px-8 py-3 md:py-4 flex justify-between items-center sticky top-0 z-30 shadow-sm">
-          <div className="flex items-center gap-3">
-            <button onClick={() => { if (window.innerWidth < 768) setSidebarOpen(!sidebarOpen); else setSidebarVisible(!sidebarVisible) }}
-              className="flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-100 border border-slate-200 transition-all"
-              style={{ color: primaryText }}
-              onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.backgroundColor = primaryLight; (e.currentTarget as HTMLButtonElement).style.borderColor = primaryBorder }}
-              onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.backgroundColor = '#f1f5f9'; (e.currentTarget as HTMLButtonElement).style.borderColor = '#e2e8f0' }}>
-              <Menu className="h-5 w-5" />
-              <span className="text-xs font-semibold hidden sm:inline">{sidebarVisible ? "Hide Menu" : "Show Menu"}</span>
-            </button>
-            <div>
-              <h2 className="text-lg md:text-xl font-bold text-slate-900">
-                {activeTab === "overview" ? "Clinic Overview" : activeTab === "roster" ? "Roster Management" : activeTab === "staff" ? "Staff Management" : activeTab === "refund" ? "Refund Booking" : activeTab === "profile" ? "My Profile" : activeTab === "clinic" ? "Clinic Settings" : activeTab === "password" ? "Change Password" : "Theme Colors"}
-              </h2>
-              {clinicData.name && (
-                <p className="text-xs md:text-sm font-semibold flex items-center gap-1 mt-0.5" style={{ color: primaryText }}>
-                  <Building2 className="h-3 w-3" /> {clinicData.name}
-                </p>
-              )}
-            </div>
-          </div>
-          <div className="flex items-center gap-2 md:gap-3">
-            {emergency && <Badge className="bg-red-100 text-red-700 border border-red-200 px-2 md:px-3 py-1 animate-pulse text-xs md:text-sm">🚨 EMERGENCY</Badge>}
-          </div>
-        </header>
+        <header className="bg-[var(--bg-surface)] border-b border-[var(--border-default)] px-4 md:px-8 py-3 md:py-4 flex justify-between items-center sticky top-0 z-30 shadow-sm">
+  <div className="flex items-center gap-3">
+    <button onClick={() => { if (window.innerWidth < 768) setSidebarOpen(!sidebarOpen); else setSidebarVisible(!sidebarVisible) }}
+      className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-default)] transition-all"
+      style={{ color: primaryText }}
+      onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.backgroundColor = primaryLight; (e.currentTarget as HTMLButtonElement).style.borderColor = primaryBorder }}
+      onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--bg-subtle)'; (e.currentTarget as HTMLButtonElement).style.borderColor = 'var(--border-default)' }}>
+      <Menu className="h-5 w-5" />
+      <span className="text-xs font-semibold hidden sm:inline">{sidebarVisible ? "Hide Menu" : "Show Menu"}</span>
+    </button>
+    <div>
+      <h2 className="text-lg md:text-xl font-bold text-[var(--text-primary)]">
+        {activeTab === "overview" ? "Clinic Overview" : activeTab === "roster" ? "Roster Management" : activeTab === "staff" ? "Staff Management" : activeTab === "refund" ? "Refund Booking" : activeTab === "profile" ? "My Profile" : activeTab === "clinic" ? "Clinic Settings" : activeTab === "password" ? "Change Password" : "Theme Colors"}
+      </h2>
+      {clinicData.name && (
+        <p className="text-xs md:text-sm font-semibold flex items-center gap-1 mt-0.5" style={{ color: primaryText }}>
+          <Building2 className="h-3 w-3" /> {clinicData.name}
+        </p>
+      )}
+    </div>
+  </div>
+  <div className="flex items-center gap-2 md:gap-3">
+    {emergency && <Badge className="bg-red-100 text-red-700 border border-red-200 px-2 md:px-3 py-1 animate-pulse text-xs md:text-sm">🚨 EMERGENCY</Badge>}
+    <DarkModeToggle />
+  </div>
+</header>
 
         {clinicData.name && (
           <div className="mx-4 md:mx-8 mt-4 md:mt-6">
             <div className="rounded-xl p-4 md:p-5 text-white shadow-lg" style={{ background: `linear-gradient(to right, ${primaryBg}, ${primaryHover})` }}>
               <div className="flex items-center justify-between gap-4 flex-wrap">
                 <div className="flex items-center gap-3">
-                  <div className="h-12 w-12 rounded-lg bg-white/20 flex items-center justify-center"><Building2 className="h-6 w-6" /></div>
+                  <div className="h-12 w-12 rounded-lg bg-[var(--bg-surface)]/20 flex items-center justify-center"><Building2 className="h-6 w-6" /></div>
                   <div>
                     <h3 className="text-lg md:text-xl font-bold">{clinicData.name}</h3>
                     {clinicData.address && <p className="text-xs md:text-sm text-white/80 flex items-center gap-1 mt-0.5"><MapPin className="h-3 w-3" /> {clinicData.address}</p>}
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Badge className={clinicData.is_transactional ? "bg-green-500 text-white" : "bg-slate-500 text-white"}>
+                  <Badge className={clinicData.is_transactional ? "bg-green-500 text-white" : "bg-[var(--bg-subtle)]0 text-white"}>
                     {clinicData.is_transactional ? "💰 Transactions ON" : "🔒 Privacy Mode"}
                   </Badge>
                   {clinicData.is_transactional && !clinicData.require_booking_fee && <Badge className="bg-blue-500 text-white">Doctor-Fee Only</Badge>}
@@ -738,7 +740,7 @@ export default function AdminDashboard() {
                     <AlertTriangle className={`h-8 w-8 ${emergency ? "text-red-600" : "text-green-600"}`} />
                     <div>
                       <p className={`font-bold ${emergency ? "text-red-700" : "text-green-700"}`}>{emergency ? "Queue is PAUSED" : "Clinic operating normally"}</p>
-                      <p className="text-sm text-slate-500">{emergency ? "Compounder cannot add or call patients." : "You can pause the whole queue instantly."}</p>
+                      <p className="text-sm text-[var(--text-secondary)]">{emergency ? "Compounder cannot add or call patients." : "You can pause the whole queue instantly."}</p>
                     </div>
                   </div>
                   <Button onClick={toggleEmergency} className={emergency ? "bg-green-600 hover:bg-green-700" : "bg-red-600 hover:bg-red-700"}>
@@ -748,10 +750,10 @@ export default function AdminDashboard() {
               </Card>
 
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
-                <Card><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-slate-900">{stats.total}</div><p className="text-xs text-slate-500 mt-1">Total Today</p></CardContent></Card>
-                <Card><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-blue-600">{stats.waiting}</div><p className="text-xs text-slate-500 mt-1">Waiting</p></CardContent></Card>
-                <Card><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-orange-600">{stats.withDoctor}</div><p className="text-xs text-slate-500 mt-1">In Consult</p></CardContent></Card>
-                <Card><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-green-600">{stats.completed}</div><p className="text-xs text-slate-500 mt-1">Completed</p></CardContent></Card>
+                <Card><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-[var(--text-primary)]">{stats.total}</div><p className="text-xs text-[var(--text-secondary)] mt-1">Total Today</p></CardContent></Card>
+                <Card><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-blue-600">{stats.waiting}</div><p className="text-xs text-[var(--text-secondary)] mt-1">Waiting</p></CardContent></Card>
+                <Card><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-orange-600">{stats.withDoctor}</div><p className="text-xs text-[var(--text-secondary)] mt-1">In Consult</p></CardContent></Card>
+                <Card><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-green-600">{stats.completed}</div><p className="text-xs text-[var(--text-secondary)] mt-1">Completed</p></CardContent></Card>
               </div>
 
               <Card>
@@ -760,7 +762,7 @@ export default function AdminDashboard() {
                   <CardDescription>Green = doctor physically present. Past scheduled time without arrival shows <strong className="text-red-600">Late — Not Arrived</strong>.</CardDescription>
                 </CardHeader>
                 <CardContent>
-                  {doctors.length === 0 ? <p className="text-center text-slate-500 py-8">No doctors in the clinic.</p> : (
+                  {doctors.length === 0 ? <p className="text-center text-[var(--text-secondary)] py-8">No doctors in the clinic.</p> : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                       {doctors.map((doc: any) => {
                         const st = getDoctorStatus(doc.id)
@@ -769,8 +771,8 @@ export default function AdminDashboard() {
                         const isToggling = togglingDoctorId === doc.id
                         const showNext = st.status === 'off-duty' || st.status === 'left'
                         const next = showNext ? getNextSchedule(doc.id) : null
-                        const cardBg = st.status === 'present' ? 'bg-green-50 border-green-200' : st.status === 'late' ? 'bg-red-50 border-red-200' : st.status === 'left' ? 'bg-slate-100 border-slate-300' : st.status === 'expected' ? 'bg-amber-50 border-amber-200' : 'bg-slate-50 border-slate-200'
-                        const labelColor = st.color === 'green' ? 'text-green-700' : st.color === 'amber' ? 'text-amber-700' : st.color === 'red' ? 'text-red-700' : 'text-slate-500'
+                        const cardBg = st.status === 'present' ? 'bg-green-50 border-green-200' : st.status === 'late' ? 'bg-red-50 border-red-200' : st.status === 'left' ? 'bg-[var(--bg-page)] border-slate-300' : st.status === 'expected' ? 'bg-amber-50 border-amber-200' : 'bg-[var(--bg-subtle)] border-[var(--border-default)]'
+                        const labelColor = st.color === 'green' ? 'text-green-700' : st.color === 'amber' ? 'text-amber-700' : st.color === 'red' ? 'text-red-700' : 'text-[var(--text-secondary)]'
                         return (
                           <div key={doc.id} className={`p-4 rounded-lg border ${cardBg}`}>
                             <div className="flex items-start gap-3 mb-2">
@@ -782,22 +784,22 @@ export default function AdminDashboard() {
                                 <span className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-white ${st.color === 'green' ? 'bg-green-500' : st.color === 'amber' ? 'bg-amber-400' : st.color === 'red' ? 'bg-red-500' : 'bg-slate-400'}`} />
                               </div>
                               <div className="min-w-0 flex-1">
-                                <p className="font-bold text-slate-900 truncate">{doc.name || "Doctor"}</p>
-                                <p className="text-xs text-slate-500 truncate">{doc.specialty || 'General'}</p>
+                                <p className="font-bold text-[var(--text-primary)] truncate">{doc.name || "Doctor"}</p>
+                                <p className="text-xs text-[var(--text-secondary)] truncate">{doc.specialty || 'General'}</p>
                               </div>
                             </div>
                             <div className="flex items-center justify-between gap-2 mb-2">
                               <span className={`text-xs font-semibold ${labelColor}`}>{st.label}</span>
-                              {clinicData.is_transactional && <span className="text-xs text-slate-400">₹{doc.consultation_fee}</span>}
+                              {clinicData.is_transactional && <span className="text-xs text-[var(--text-tertiary)]">₹{doc.consultation_fee}</span>}
                             </div>
                             {st.status === 'late' && <div className="flex items-center gap-1 text-[10px] text-red-600 mb-2"><AlertTriangle className="h-3 w-3" /> Doctor hasn't arrived yet</div>}
                             {showNext && (
-                              <div className={`mb-2 flex items-center gap-1 text-[10px] font-medium ${next ? 'text-indigo-600' : 'text-slate-400 italic'}`}>
+                              <div className={`mb-2 flex items-center gap-1 text-[10px] font-medium ${next ? 'text-indigo-600' : 'text-[var(--text-tertiary)] italic'}`}>
                                 <Calendar className="h-3 w-3 flex-shrink-0" />
                                 {next ? `Next: ${next.dayName}, ${next.dateLabel} · ${next.time}` : 'No upcoming schedule'}
                               </div>
                             )}
-                            <div className="pt-2 border-t border-slate-200/60 flex gap-1.5 items-center">
+                            <div className="pt-2 border-t border-[var(--border-default)]/60 flex gap-1.5 items-center">
                               {!isPresent ? (
                                 <Button size="sm" onClick={() => toggleDoctorAttendance(doc.id)} disabled={isToggling} className="flex-1 h-7 text-xs bg-green-600 hover:bg-green-700 text-white">
                                   {isToggling ? <Loader2 className="h-3 w-3 animate-spin" /> : <><CheckCircle2 className="h-3 w-3 mr-1" /> Mark Arrived</>}
@@ -820,22 +822,22 @@ export default function AdminDashboard() {
               <Card>
                 <CardHeader><CardTitle className="flex items-center gap-2"><Activity className="h-5 w-5" style={{ color: primaryText }} /> Live Activity Feed</CardTitle></CardHeader>
                 <CardContent>
-                  {activity.length === 0 ? <p className="text-center text-slate-500 py-8">No activity today.</p> : (
+                  {activity.length === 0 ? <p className="text-center text-[var(--text-secondary)] py-8">No activity today.</p> : (
                     <div className="space-y-2 max-h-[400px] overflow-y-auto">
                       {activity.map((a: any) => (
-                        <div key={a.id} className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-100 gap-2">
+                        <div key={a.id} className="flex items-center justify-between p-3 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-subtle)] gap-2">
                           <div className="flex items-center gap-3 flex-1 min-w-0">
                             <div className="h-8 w-8 rounded-full flex items-center justify-center font-bold text-xs flex-shrink-0" style={{ backgroundColor: primaryLight, color: primaryText }}>{a.token_number || "-"}</div>
                             <div className="flex-1 min-w-0">
-                              <p className="font-medium text-slate-900 text-sm truncate">{a.patient_name}</p>
-                              <div className="flex items-center gap-2 text-xs text-slate-500 mt-0.5 flex-wrap">
+                              <p className="font-medium text-[var(--text-primary)] text-sm truncate">{a.patient_name}</p>
+                              <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)] mt-0.5 flex-wrap">
                                 {a.patient_phone && <span className="flex items-center gap-1">📞 {a.patient_phone}</span>}
                                 {a.doctors?.name && <span style={{ color: primaryText }}>• 🩺 {a.doctors.name}</span>}
                               </div>
                             </div>
                           </div>
                           <div className="flex items-center gap-2 flex-shrink-0">
-                            <span className="text-xs text-slate-400 hidden sm:flex items-center gap-1"><Clock className="h-3 w-3" /> {new Date(a.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                            <span className="text-xs text-[var(--text-tertiary)] hidden sm:flex items-center gap-1"><Clock className="h-3 w-3" /> {new Date(a.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                             <Badge variant={a.status === 'completed' ? 'default' : 'secondary'} className={a.status === 'completed' ? 'bg-green-100 text-green-700' : ''}>{a.status}</Badge>
                           </div>
                         </div>
@@ -852,14 +854,14 @@ export default function AdminDashboard() {
           {activeTab === "refund" && clinicData.is_transactional && (
             <div className="space-y-6">
               <div className="grid grid-cols-2 gap-3 md:gap-4 max-w-md">
-                <Card><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-amber-600">{pendingRefundCount}</div><p className="text-xs text-slate-500 mt-1">Pending Refunds</p></CardContent></Card>
-                <Card><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-green-600">{refundedCount}</div><p className="text-xs text-slate-500 mt-1">Refunded</p></CardContent></Card>
+                <Card><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-amber-600">{pendingRefundCount}</div><p className="text-xs text-[var(--text-secondary)] mt-1">Pending Refunds</p></CardContent></Card>
+                <Card><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-green-600">{refundedCount}</div><p className="text-xs text-[var(--text-secondary)] mt-1">Refunded</p></CardContent></Card>
               </div>
               {!clinicData.require_booking_fee && <div className="flex items-center gap-2 p-3 bg-blue-50 border border-blue-200 rounded-lg text-xs text-blue-700 max-w-md"><Info className="h-4 w-4 flex-shrink-0" /> Booking fee collection is currently OFF (doctor-fee-only mode).</div>}
-              <div className="flex items-center gap-2 p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-600 max-w-md"><Info className="h-4 w-4 flex-shrink-0" /> Only the <strong>&nbsp;booking fee&nbsp;</strong> is refundable.</div>
-              <Card><CardContent className="p-4"><div className="relative max-w-md"><Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" /><Input value={refundSearch} onChange={e => setRefundSearch(e.target.value)} placeholder="Search by patient name or contact number..." className="pl-9 h-10 text-sm" /></div></CardContent></Card>
+              <div className="flex items-center gap-2 p-3 bg-[var(--bg-subtle)] border border-[var(--border-default)] rounded-lg text-xs text-slate-600 max-w-md"><Info className="h-4 w-4 flex-shrink-0" /> Only the <strong>&nbsp;booking fee&nbsp;</strong> is refundable.</div>
+              <Card><CardContent className="p-4"><div className="relative max-w-md"><Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-tertiary)]" /><Input value={refundSearch} onChange={e => setRefundSearch(e.target.value)} placeholder="Search by patient name or contact number..." className="pl-9 h-10 text-sm" /></div></CardContent></Card>
               {filteredRefunds.length === 0 ? (
-                <Card className="border-dashed"><CardContent className="flex flex-col items-center justify-center py-16 text-center"><RotateCcw className="h-12 w-12 text-slate-300 mb-3" /><h3 className="text-lg font-semibold text-slate-900">{refundSearch ? "No bookings match your search" : "No paid bookings found"}</h3><p className="text-slate-500 mt-1">{refundSearch ? "Try a different name or number." : "Bookings with a paid booking fee will appear here for refunds."}</p></CardContent></Card>
+                <Card className="border-dashed"><CardContent className="flex flex-col items-center justify-center py-16 text-center"><RotateCcw className="h-12 w-12 text-slate-300 mb-3" /><h3 className="text-lg font-semibold text-[var(--text-primary)]">{refundSearch ? "No bookings match your search" : "No paid bookings found"}</h3><p className="text-[var(--text-secondary)] mt-1">{refundSearch ? "Try a different name or number." : "Bookings with a paid booking fee will appear here for refunds."}</p></CardContent></Card>
               ) : (
                 <div className="space-y-3">
                   {filteredRefunds.map((appt: any) => {
@@ -871,8 +873,8 @@ export default function AdminDashboard() {
                             <div className="flex items-center gap-4 flex-1 min-w-0">
                               <div className={`h-12 w-12 rounded-full flex items-center justify-center font-bold text-lg flex-shrink-0 ${bookingRefunded ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}`}>{appt.token_number || "-"}</div>
                               <div className="flex-1 min-w-0">
-                                <div className="flex items-center gap-2 flex-wrap"><p className="font-bold text-slate-900 truncate">{appt.patient_name}</p>{bookingRefunded && <Badge className="bg-green-100 text-green-700">Refunded</Badge>}</div>
-                                <div className="flex items-center gap-3 text-xs text-slate-500 mt-1 flex-wrap"><span className="flex items-center gap-1"><Phone className="h-3 w-3" /> {appt.patient_phone}</span>{appt.doctors?.name && <span>🩺 {appt.doctors.name}</span>}<span>{new Date(appt.created_at).toLocaleDateString()}</span></div>
+                                <div className="flex items-center gap-2 flex-wrap"><p className="font-bold text-[var(--text-primary)] truncate">{appt.patient_name}</p>{bookingRefunded && <Badge className="bg-green-100 text-green-700">Refunded</Badge>}</div>
+                                <div className="flex items-center gap-3 text-xs text-[var(--text-secondary)] mt-1 flex-wrap"><span className="flex items-center gap-1"><Phone className="h-3 w-3" /> {appt.patient_phone}</span>{appt.doctors?.name && <span>🩺 {appt.doctors.name}</span>}<span>{new Date(appt.created_at).toLocaleDateString()}</span></div>
                                 <div className="mt-2"><Badge className={bookingRefunded ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}>Booking Fee ₹{appt.booking_fee_amount || 100}: {bookingRefunded ? "Refunded" : "Paid"}</Badge></div>
                               </div>
                             </div>
@@ -895,16 +897,16 @@ export default function AdminDashboard() {
 
           {activeTab === "staff" && (
             <div className="space-y-6">
-              <div className="flex gap-2 bg-white p-1.5 rounded-xl border border-slate-200 overflow-x-auto">
+              <div className="flex gap-2 bg-[var(--bg-surface)] p-1.5 rounded-xl border border-[var(--border-default)] overflow-x-auto">
                 {([
                   { key: "all", label: "All Staff" }, { key: "doctor", label: "Doctors" }, { key: "compounder", label: "Compounders" }, { key: "admin", label: "Admins" },
                 ] as const).map(tab => {
                   const count = tab.key === "all" ? staffList.length : staffList.filter((s: any) => s.role === tab.key).length
                   return (
                     <button key={tab.key} onClick={() => setStaffFilter(tab.key)}
-                      className={`px-3 md:px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 flex-shrink-0 ${staffFilter === tab.key ? "text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}
+                      className={`px-3 md:px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 flex-shrink-0 ${staffFilter === tab.key ? "text-white shadow-sm" : "text-slate-600 hover:bg-[var(--bg-page)]"}`}
                       style={staffFilter === tab.key ? { backgroundColor: primaryBg } : undefined}>
-                      {tab.label}<span className={`text-xs px-1.5 py-0.5 rounded-full ${staffFilter === tab.key ? "bg-white/20 text-white" : "bg-slate-200 text-slate-600"}`}>{count}</span>
+                      {tab.label}<span className={`text-xs px-1.5 py-0.5 rounded-full ${staffFilter === tab.key ? "bg-[var(--bg-surface)]/20 text-white" : "bg-slate-200 text-slate-600"}`}>{count}</span>
                     </button>
                   )
                 })}
@@ -914,13 +916,13 @@ export default function AdminDashboard() {
                   <CardHeader><CardTitle className="flex items-center gap-2">{editingId ? <><Edit className="h-5 w-5" style={{ color: primaryText }} /> Edit Staff</> : <><Shield className="h-5 w-5" style={{ color: primaryText }} /> Add New Staff</>}</CardTitle></CardHeader>
                   <CardContent>
                     <form onSubmit={handleSaveStaff} className="space-y-4">
-                      <div><label className="text-xs font-medium text-slate-600">Role {editingId && "(Locked)"}</label><select value={form.role} onChange={e => setForm({ ...form, role: e.target.value, assignedDoctorIds: [] })} disabled={!!editingId} className="w-full border border-slate-200 rounded-md px-3 py-2 text-sm bg-white disabled:bg-slate-100"><option value="doctor">Doctor</option><option value="compounder">Compounder</option><option value="admin">Admin</option></select></div>
+                      <div><label className="text-xs font-medium text-slate-600">Role {editingId && "(Locked)"}</label><select value={form.role} onChange={e => setForm({ ...form, role: e.target.value, assignedDoctorIds: [] })} disabled={!!editingId} className="w-full border border-[var(--border-default)] rounded-md px-3 py-2 text-sm bg-[var(--bg-surface)] disabled:bg-[var(--bg-page)]"><option value="doctor">Doctor</option><option value="compounder">Compounder</option><option value="admin">Admin</option></select></div>
                       <div><label className="text-xs font-medium text-slate-600">Full Name</label><Input value={form.fullName} onChange={e => setForm({ ...form, fullName: e.target.value })} placeholder={form.role === 'doctor' ? "Dr. John Doe" : "Jane Smith"} required /></div>
-                      <div><label className="text-xs font-medium text-slate-600">Email (Login)</label><Input type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="staff@drclinic.in" required disabled={!!editingId} className="disabled:bg-slate-100" /></div>
+                      <div><label className="text-xs font-medium text-slate-600">Email (Login)</label><Input type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="staff@drclinic.in" required disabled={!!editingId} className="disabled:bg-[var(--bg-page)]" /></div>
                       <div><label className="text-xs font-medium text-slate-600">Phone Number</label><Input value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} placeholder="+91 98765 43210" /></div>
                       {!editingId && <div><label className="text-xs font-medium text-slate-600">Temporary Password</label><Input type="password" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} placeholder="Min 6 chars" minLength={6} required /></div>}
                       {form.role === "doctor" && (
-                        <div className="space-y-4 pt-4 border-t border-slate-100">
+                        <div className="space-y-4 pt-4 border-t border-[var(--border-subtle)]">
                           <p className="text-xs font-bold uppercase tracking-wide" style={{ color: primaryText }}>Medical Profile</p>
                           <div><label className="text-xs font-medium text-slate-600">Specialty</label><Input value={form.specialty} onChange={e => setForm({ ...form, specialty: e.target.value })} placeholder="e.g. Cardiology" /></div>
                           <div className="grid grid-cols-2 gap-2"><div><label className="text-xs font-medium text-slate-600">Degree</label><Input value={form.degree} onChange={e => setForm({ ...form, degree: e.target.value })} placeholder="MBBS, MD" /></div><div><label className="text-xs font-medium text-slate-600">Designation</label><Input value={form.designation} onChange={e => setForm({ ...form, designation: e.target.value })} placeholder="Consultant" /></div></div>
@@ -928,17 +930,17 @@ export default function AdminDashboard() {
                         </div>
                       )}
                       {form.role === "compounder" && (
-                        <div className="space-y-2 pt-4 border-t border-slate-100">
+                        <div className="space-y-2 pt-4 border-t border-[var(--border-subtle)]">
                           <p className="text-xs font-bold uppercase tracking-wide" style={{ color: primaryText }}>Assign to Doctors</p>
-                          <p className="text-xs text-slate-500">Leave empty to allow access to ALL doctors.</p>
-                          <div className="max-h-40 overflow-y-auto border border-slate-200 rounded-md p-2 space-y-1 bg-white">
+                          <p className="text-xs text-[var(--text-secondary)]">Leave empty to allow access to ALL doctors.</p>
+                          <div className="max-h-40 overflow-y-auto border border-[var(--border-default)] rounded-md p-2 space-y-1 bg-[var(--bg-surface)]">
                             {doctors.map((doc: any) => (
-                              <label key={doc.id} className="flex items-center gap-2 text-xs cursor-pointer hover:bg-slate-50 p-1 rounded">
+                              <label key={doc.id} className="flex items-center gap-2 text-xs cursor-pointer hover:bg-[var(--bg-subtle)] p-1 rounded">
                                 <input type="checkbox" checked={form.assignedDoctorIds.includes(doc.id)} onChange={(e) => { if (e.target.checked) setForm({ ...form, assignedDoctorIds: [...form.assignedDoctorIds, doc.id] }); else setForm({ ...form, assignedDoctorIds: form.assignedDoctorIds.filter(id => id !== doc.id) }) }} className="h-3 w-3" style={{ accentColor: primaryBg }} />
                                 {doc.name || "Doctor"} {doc.specialty ? `(${doc.specialty})` : ""}
                               </label>
                             ))}
-                            {doctors.length === 0 && <p className="text-xs text-slate-400 p-1">No active doctors found.</p>}
+                            {doctors.length === 0 && <p className="text-xs text-[var(--text-tertiary)] p-1">No active doctors found.</p>}
                           </div>
                         </div>
                       )}
@@ -951,7 +953,7 @@ export default function AdminDashboard() {
                   <CardContent>
                     {(() => {
                       const filtered = staffFilter === "all" ? staffList : staffList.filter((s: any) => s.role === staffFilter)
-                      if (filtered.length === 0) return <p className="text-slate-500 text-sm py-8 text-center">No {staffFilter === "all" ? "staff" : staffFilter + "s"} found.</p>
+                      if (filtered.length === 0) return <p className="text-[var(--text-secondary)] text-sm py-8 text-center">No {staffFilter === "all" ? "staff" : staffFilter + "s"} found.</p>
                       return (
                         <div className="space-y-3">
                           {filtered.map((s: any) => {
@@ -959,7 +961,7 @@ export default function AdminDashboard() {
                             const isUploading = uploadingStaffId === s.id
                             const staffPic = doc?.profile_picture || s.avatar_url
                             return (
-                              <div key={s.id} className="flex items-center justify-between p-4 bg-slate-50 rounded-lg border border-slate-100 hover:shadow-sm transition-shadow gap-3">
+                              <div key={s.id} className="flex items-center justify-between p-4 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-subtle)] hover:shadow-sm transition-shadow gap-3">
                                 <div className="flex items-center gap-3 flex-1 min-w-0">
                                   <div className="relative flex-shrink-0">
                                     {staffPic ? <img src={staffPic} alt={s.full_name} className="h-11 w-11 rounded-full object-cover border-2 border-white shadow-sm" /> : <div className={`h-11 w-11 rounded-full flex items-center justify-center font-bold text-white ${s.role === 'doctor' ? 'bg-blue-600' : s.role === 'compounder' ? 'bg-emerald-600' : ''}`} style={s.role === 'admin' ? { backgroundColor: primaryBg } : undefined}>{(s.full_name || doc?.name || s.email).charAt(0).toUpperCase()}</div>}
@@ -967,21 +969,21 @@ export default function AdminDashboard() {
                                     <button onClick={() => { setStaffUploadTarget(s.id); staffFileInputRef.current?.click() }} disabled={isUploading} className="absolute -bottom-1 -right-1 h-5 w-5 rounded-full text-white flex items-center justify-center shadow-md disabled:opacity-50" style={{ backgroundColor: primaryBg }} title="Change photo"><Camera className="h-2.5 w-2.5" /></button>
                                   </div>
                                   <div className="flex-1 min-w-0">
-                                    <div className="flex items-center gap-2 mb-1 flex-wrap"><p className="font-bold text-slate-900 truncate">{s.full_name || doc?.name || s.email}</p>{staffFilter === "all" && getRoleBadge(s.role)}</div>
-                                    <p className="text-sm text-slate-500 truncate">{s.email} {s.phone && `• 📞 ${s.phone}`}</p>
+                                    <div className="flex items-center gap-2 mb-1 flex-wrap"><p className="font-bold text-[var(--text-primary)] truncate">{s.full_name || doc?.name || s.email}</p>{staffFilter === "all" && getRoleBadge(s.role)}</div>
+                                    <p className="text-sm text-[var(--text-secondary)] truncate">{s.email} {s.phone && `• 📞 ${s.phone}`}</p>
                                     {s.role === 'doctor' && doc && (
                                       <div className="flex flex-wrap gap-2 mt-2 text-xs">
                                         {doc.specialty && <Badge variant="outline" className="text-blue-600 border-blue-200">{doc.specialty}</Badge>}
-                                        {doc.degree && <Badge variant="outline" className="text-slate-600 border-slate-200 flex items-center gap-1"><GraduationCap className="h-3 w-3" /> {doc.degree}</Badge>}
-                                        {doc.designation && <Badge variant="outline" className="text-slate-600 border-slate-200 flex items-center gap-1"><Briefcase className="h-3 w-3" /> {doc.designation}</Badge>}
-                                        {clinicData.is_transactional && <span className="text-slate-500 self-center font-semibold">Fee: ₹{doc.consultation_fee}</span>}
+                                        {doc.degree && <Badge variant="outline" className="text-slate-600 border-[var(--border-default)] flex items-center gap-1"><GraduationCap className="h-3 w-3" /> {doc.degree}</Badge>}
+                                        {doc.designation && <Badge variant="outline" className="text-slate-600 border-[var(--border-default)] flex items-center gap-1"><Briefcase className="h-3 w-3" /> {doc.designation}</Badge>}
+                                        {clinicData.is_transactional && <span className="text-[var(--text-secondary)] self-center font-semibold">Fee: ₹{doc.consultation_fee}</span>}
                                       </div>
                                     )}
                                   </div>
                                 </div>
                                 <div className="flex items-center gap-1 flex-shrink-0">
                                   {staffPic && <Button variant="ghost" size="sm" onClick={() => removeStaffAvatar(s.id)} className="text-red-500 hover:text-red-700 hover:bg-red-50" title="Remove photo"><Trash2 className="h-4 w-4" /></Button>}
-                                  <Button variant="ghost" size="sm" onClick={() => handleEditClick(s)} className="hover:bg-slate-100" style={{ color: primaryText }}><Edit className="h-4 w-4" /></Button>
+                                  <Button variant="ghost" size="sm" onClick={() => handleEditClick(s)} className="hover:bg-[var(--bg-page)]" style={{ color: primaryText }}><Edit className="h-4 w-4" /></Button>
                                 </div>
                               </div>
                             )
@@ -1000,7 +1002,7 @@ export default function AdminDashboard() {
               <Card>
                 <CardHeader><CardTitle className="flex items-center gap-2"><User className="h-5 w-5" style={{ color: primaryText }} /> My Profile</CardTitle><CardDescription>Your personal details and profile picture.</CardDescription></CardHeader>
                 <CardContent className="space-y-5">
-                  <div className="flex items-center gap-5 p-4 bg-slate-50 rounded-lg border border-slate-200">
+                  <div className="flex items-center gap-5 p-4 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-default)]">
                     <div className="relative">
                       {myProfile.avatar_url ? <img src={myProfile.avatar_url} alt="Profile" className="h-20 w-20 rounded-full object-cover border-4 border-white shadow-md" /> : <div className="h-20 w-20 rounded-full flex items-center justify-center text-white font-bold text-2xl border-4 border-white shadow-md" style={{ background: `linear-gradient(to bottom right, ${primaryBg}, ${primaryHover})` }}>{(myProfile.full_name || "A").charAt(0).toUpperCase()}</div>}
                       {uploadingPic && <div className="absolute inset-0 rounded-full bg-black/50 flex items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-white" /></div>}
@@ -1008,8 +1010,8 @@ export default function AdminDashboard() {
                       <input ref={fileInputRef} type="file" accept="image/*" onChange={handleAvatarUpload} className="hidden" />
                     </div>
                     <div className="flex-1">
-                      <h4 className="font-semibold text-slate-900">Profile Picture</h4>
-                      <p className="text-xs text-slate-500 mb-2">Upload a photo (max 5MB). Shown in the sidebar.</p>
+                      <h4 className="font-semibold text-[var(--text-primary)]">Profile Picture</h4>
+                      <p className="text-xs text-[var(--text-secondary)] mb-2">Upload a photo (max 5MB). Shown in the sidebar.</p>
                       <div className="flex gap-2">
                         <Button type="button" variant="outline" size="sm" onClick={() => fileInputRef.current?.click()} disabled={uploadingPic}><Upload className="mr-2 h-4 w-4" /> {uploadingPic ? "Uploading..." : "Upload"}</Button>
                         {myProfile.avatar_url && <Button type="button" variant="outline" size="sm" onClick={removeAvatar} disabled={uploadingPic}><Trash2 className="mr-2 h-4 w-4" /> Remove</Button>}
@@ -1035,12 +1037,12 @@ export default function AdminDashboard() {
                     <div><label className="text-sm font-medium text-slate-700">Clinic Name</label><Input value={clinicData.name} onChange={e => setClinicData({ ...clinicData, name: e.target.value })} placeholder="e.g. Model Chamber, Bankura" required /></div>
                     <div><label className="text-sm font-medium text-slate-700">Address</label><Textarea value={clinicData.address} onChange={e => setClinicData({ ...clinicData, address: e.target.value })} placeholder="Full address for prescriptions and receipts" rows={3} /></div>
                     {clinicData.is_transactional && (
-                      <div className="flex items-center justify-between p-4 bg-slate-50 rounded-lg border border-slate-200">
-                        <div><p className="text-sm font-medium text-slate-700">Require Booking Fee (₹100)</p><p className="text-xs text-slate-500">OFF = Doctor-fee-only mode.</p></div>
-                        <button type="button" onClick={toggleBookingMode} className={`relative h-7 w-12 rounded-full transition-colors ${clinicData.require_booking_fee ? "" : "bg-slate-300"}`} style={clinicData.require_booking_fee ? { backgroundColor: primaryBg } : undefined}><span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${clinicData.require_booking_fee ? "left-6" : "left-1"}`} /></button>
+                      <div className="flex items-center justify-between p-4 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-default)]">
+                        <div><p className="text-sm font-medium text-slate-700">Require Booking Fee (₹100)</p><p className="text-xs text-[var(--text-secondary)]">OFF = Doctor-fee-only mode.</p></div>
+                        <button type="button" onClick={toggleBookingMode} className={`relative h-7 w-12 rounded-full transition-colors ${clinicData.require_booking_fee ? "" : "bg-slate-300"}`} style={clinicData.require_booking_fee ? { backgroundColor: primaryBg } : undefined}><span className={`absolute top-1 h-5 w-5 rounded-full bg-[var(--bg-surface)] transition-all ${clinicData.require_booking_fee ? "left-6" : "left-1"}`} /></button>
                       </div>
                     )}
-                    <div><label className="text-sm font-medium text-slate-700">Token Prefix</label><Input value={clinicData.token_prefix} onChange={e => setClinicData({ ...clinicData, token_prefix: e.target.value })} placeholder="A" maxLength={3} /><p className="text-xs text-slate-500 mt-1">The letter used before token numbers (e.g., 'A' makes tokens like A-1, A-2).</p></div>
+                    <div><label className="text-sm font-medium text-slate-700">Token Prefix</label><Input value={clinicData.token_prefix} onChange={e => setClinicData({ ...clinicData, token_prefix: e.target.value })} placeholder="A" maxLength={3} /><p className="text-xs text-[var(--text-secondary)] mt-1">The letter used before token numbers (e.g., 'A' makes tokens like A-1, A-2).</p></div>
                     <Button type="submit" disabled={savingSettings} className="text-white" style={{ backgroundColor: primaryBg }}>{savingSettings ? "Saving..." : "Save Settings"}</Button>
                   </form>
                 </CardContent>
@@ -1053,12 +1055,12 @@ export default function AdminDashboard() {
               <Card>
                 <CardHeader><CardTitle className="flex items-center gap-2"><KeyRound className="h-5 w-5" style={{ color: primaryText }} /> Change Password</CardTitle><CardDescription>Update your login password. Minimum 6 characters required.</CardDescription></CardHeader>
                 <CardContent>
-                  <div className="flex items-center gap-3 p-3 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-600 mb-5"><Mail className="h-4 w-4 text-slate-400 flex-shrink-0" /><span>Account: <strong className="text-slate-800">{currentEmail || "—"}</strong></span></div>
+                  <div className="flex items-center gap-3 p-3 bg-[var(--bg-subtle)] border border-[var(--border-default)] rounded-lg text-sm text-slate-600 mb-5"><Mail className="h-4 w-4 text-[var(--text-tertiary)] flex-shrink-0" /><span>Account: <strong className="text-slate-800">{currentEmail || "—"}</strong></span></div>
                   <form onSubmit={handleChangePassword} className="space-y-5 max-w-md">
-                    <div><label className="text-sm font-medium text-slate-700">New Password *</label><div className="relative mt-1"><Input type={showNewPass ? "text" : "password"} value={passwordForm.newPassword} onChange={e => setPasswordForm({ ...passwordForm, newPassword: e.target.value })} placeholder="Enter new password (min 6 chars)" minLength={6} required className="pr-10" /><button type="button" onClick={() => setShowNewPass(!showNewPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">{showNewPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></div></div>
-                    <div><label className="text-sm font-medium text-slate-700">Confirm Password *</label><div className="relative mt-1"><Input type={showConfirmPass ? "text" : "password"} value={passwordForm.confirmPassword} onChange={e => setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })} placeholder="Re-enter new password" minLength={6} required className="pr-10" /><button type="button" onClick={() => setShowConfirmPass(!showConfirmPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">{showConfirmPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></div>{passwordForm.confirmPassword && passwordForm.newPassword !== passwordForm.confirmPassword && <p className="text-xs text-red-600 mt-1.5 flex items-center gap-1"><AlertTriangle className="h-3 w-3" /> Passwords do not match</p>}{passwordForm.confirmPassword && passwordForm.newPassword === passwordForm.confirmPassword && passwordForm.newPassword.length >= 6 && <p className="text-xs text-green-600 mt-1.5 flex items-center gap-1"><CheckCircle2 className="h-3 w-3" /> Passwords match</p>}</div>
+                    <div><label className="text-sm font-medium text-slate-700">New Password *</label><div className="relative mt-1"><Input type={showNewPass ? "text" : "password"} value={passwordForm.newPassword} onChange={e => setPasswordForm({ ...passwordForm, newPassword: e.target.value })} placeholder="Enter new password (min 6 chars)" minLength={6} required className="pr-10" /><button type="button" onClick={() => setShowNewPass(!showNewPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] hover:text-slate-600">{showNewPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></div></div>
+                    <div><label className="text-sm font-medium text-slate-700">Confirm Password *</label><div className="relative mt-1"><Input type={showConfirmPass ? "text" : "password"} value={passwordForm.confirmPassword} onChange={e => setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })} placeholder="Re-enter new password" minLength={6} required className="pr-10" /><button type="button" onClick={() => setShowConfirmPass(!showConfirmPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] hover:text-slate-600">{showConfirmPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></div>{passwordForm.confirmPassword && passwordForm.newPassword !== passwordForm.confirmPassword && <p className="text-xs text-red-600 mt-1.5 flex items-center gap-1"><AlertTriangle className="h-3 w-3" /> Passwords do not match</p>}{passwordForm.confirmPassword && passwordForm.newPassword === passwordForm.confirmPassword && passwordForm.newPassword.length >= 6 && <p className="text-xs text-green-600 mt-1.5 flex items-center gap-1"><CheckCircle2 className="h-3 w-3" /> Passwords match</p>}</div>
                     <div className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-700"><AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" /><span>After changing your password, you will remain logged in. Use the new password the next time you sign in.</span></div>
-                    <div className="flex justify-end pt-2 border-t border-slate-100"><Button type="submit" disabled={changingPassword || passwordForm.newPassword !== passwordForm.confirmPassword || passwordForm.newPassword.length < 6} className="text-white" style={{ backgroundColor: primaryBg }}>{changingPassword ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Changing...</> : <><KeyRound className="mr-2 h-4 w-4" /> Change Password</>}</Button></div>
+                    <div className="flex justify-end pt-2 border-t border-[var(--border-subtle)]"><Button type="submit" disabled={changingPassword || passwordForm.newPassword !== passwordForm.confirmPassword || passwordForm.newPassword.length < 6} className="text-white" style={{ backgroundColor: primaryBg }}>{changingPassword ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Changing...</> : <><KeyRound className="mr-2 h-4 w-4" /> Change Password</>}</Button></div>
                   </form>
                 </CardContent>
               </Card>
@@ -1085,8 +1087,8 @@ export default function AdminDashboard() {
                     <ThemePicker label="💊 Compounder Dashboard" value={themeCompounder} onChange={setThemeCompounder} customHex={customCompounderHex} onCustomHexChange={setCustomCompounderHex} />
                     <SidebarPicker label="🎨 Compounder Sidebar" value={sidebarCompounder} onChange={setSidebarCompounder} />
                   </div>
-                  <div className="flex items-center justify-between pt-4 border-t border-slate-200">
-                    <p className="text-xs text-slate-500"><Info className="h-3 w-3 inline mr-1" /> Changes apply to your dashboard instantly and to all others on save.</p>
+                  <div className="flex items-center justify-between pt-4 border-t border-[var(--border-default)]">
+                    <p className="text-xs text-[var(--text-secondary)]"><Info className="h-3 w-3 inline mr-1" /> Changes apply to your dashboard instantly and to all others on save.</p>
                     <Button onClick={handleSaveTheme} disabled={savingTheme} className="text-white" style={{ backgroundColor: primaryBg }}>
                       {savingTheme ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...</> : <><Palette className="mr-2 h-4 w-4" /> Save Theme</>}
                     </Button>

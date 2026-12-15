@@ -191,7 +191,7 @@ export default function RosterManager({ clinicId }: RosterManagerProps) {
             <div className="flex items-center gap-3">
               <Button variant="outline" size="sm" onClick={() => navigateWeek(-1)}><ChevronLeft className="h-4 w-4" /></Button>
               <div className="text-center">
-                <h3 className="font-bold text-slate-900">{weekLabel}</h3>
+                <h3 className="font-bold text-[var(--text-primary)]">{weekLabel}</h3>
                 <p className="text-xs text-slate-500">Weekly Doctor Schedule</p>
               </div>
               <Button variant="outline" size="sm" onClick={() => navigateWeek(1)}><ChevronRight className="h-4 w-4" /></Button>
@@ -205,8 +205,8 @@ export default function RosterManager({ clinicId }: RosterManagerProps) {
         <div className="overflow-x-auto">
           <table className="w-full min-w-[900px]">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200">
-                <th className="p-3 text-left text-xs font-semibold text-slate-600 w-48 sticky left-0 bg-slate-50 z-10">Doctor</th>
+              <tr className="bg-[var(--bg-subtle)] border-b border-[var(--border-default)]">
+                <th className="p-3 text-left text-xs font-semibold text-slate-600 w-48 sticky left-0 bg-[var(--bg-subtle)] z-10">Doctor</th>
                 {DAYS.map((day, idx) => {
                   const date = new Date(weekStart)
                   date.setDate(date.getDate() + idx)
@@ -214,7 +214,7 @@ export default function RosterManager({ clinicId }: RosterManagerProps) {
                   return (
                     <th key={day} className={`p-3 text-center text-xs font-semibold ${today ? 'text-purple-700 bg-purple-50' : 'text-slate-600'}`}>
                       <div>{DAY_SHORT[idx]}</div>
-                      <div className={`text-[10px] font-normal mt-0.5 ${today ? 'text-purple-600' : 'text-slate-400'}`}>{date.getDate()}/{date.getMonth() + 1}</div>
+                      <div className={`text-[10px] font-normal mt-0.5 ${today ? 'text-purple-600' : 'text-[var(--text-tertiary)]'}`}>{date.getDate()}/{date.getMonth() + 1}</div>
                     </th>
                   )
                 })}
@@ -225,11 +225,11 @@ export default function RosterManager({ clinicId }: RosterManagerProps) {
                 <tr><td colSpan={8} className="p-8 text-center text-slate-500"><Stethoscope className="h-8 w-8 mx-auto mb-2 opacity-30" />No active doctors in this clinic.</td></tr>
               ) : (
                 doctors.map((doctor: any) => (
-                  <tr key={doctor.id} className="border-b border-slate-100 hover:bg-slate-50/50">
-                    <td className="p-3 sticky left-0 bg-white z-10">
+                  <tr key={doctor.id} className="border-b border-[var(--border-subtle)] hover:bg-[var(--bg-subtle)]/50">
+                    <td className="p-3 sticky left-0 bg-[var(--bg-surface)] z-10">
                       <div className="flex items-center gap-2">
                         <div className="h-8 w-8 rounded-full bg-blue-100 flex items-center justify-center text-blue-700 flex-shrink-0"><Stethoscope className="h-4 w-4" /></div>
-                        <div className="min-w-0"><p className="font-semibold text-slate-900 text-sm truncate">{doctor.name}</p><p className="text-[10px] text-slate-500 truncate">{doctor.specialty || "General"}</p></div>
+                        <div className="min-w-0"><p className="font-semibold text-[var(--text-primary)] text-sm truncate">{doctor.name}</p><p className="text-[10px] text-slate-500 truncate">{doctor.specialty || "General"}</p></div>
                       </div>
                     </td>
                     {DAYS.map((_, idx) => {
@@ -244,7 +244,7 @@ export default function RosterManager({ clinicId }: RosterManagerProps) {
                       return (
                         <td key={dateStr} className={`p-1 text-center ${today ? 'bg-purple-50/30' : ''}`}>
                           {isEditing ? (
-                            <div className="flex flex-col gap-1 p-2 bg-white rounded-lg shadow-lg border-2 border-purple-300">
+                            <div className="flex flex-col gap-1 p-2 bg-[var(--bg-surface)] rounded-lg shadow-lg border-2 border-purple-300">
                               <Input type="time" value={editTime} onChange={e => setEditTime(e.target.value)} className="h-8 text-sm" autoFocus />
                               
                               <button type="button" onClick={() => setShowCopyOptions(!showCopyOptions)} className="flex items-center justify-center gap-1 text-xs text-blue-600 hover:text-blue-800 py-1 font-medium">
@@ -253,7 +253,7 @@ export default function RosterManager({ clinicId }: RosterManagerProps) {
                               </button>
 
                               {showCopyOptions && (
-                                <div className="border-t border-slate-200 pt-2 space-y-2">
+                                <div className="border-t border-[var(--border-default)] pt-2 space-y-2">
                                   <div className="flex items-center justify-between">
                                     <p className="text-[10px] font-semibold text-slate-600">Select days to copy:</p>
                                     <div className="flex gap-1">
@@ -273,10 +273,10 @@ export default function RosterManager({ clinicId }: RosterManagerProps) {
                                           disabled={isCurrentDay}
                                           className={`text-[9px] py-1.5 rounded font-medium transition-all ${
                                             isCurrentDay
-                                              ? 'bg-slate-100 text-slate-400 cursor-not-allowed opacity-50'
+                                              ? 'bg-[var(--bg-page)] text-[var(--text-tertiary)] cursor-not-allowed opacity-50'
                                               : isSelected
                                               ? 'bg-blue-600 text-white shadow-sm'
-                                              : 'bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-200'
+                                              : 'bg-[var(--bg-subtle)] text-slate-600 hover:bg-[var(--bg-page)] border border-[var(--border-default)]'
                                           }`}
                                         >
                                           {DAY_SHORT[dayIdx]}
@@ -309,7 +309,7 @@ export default function RosterManager({ clinicId }: RosterManagerProps) {
                               <span className={`text-xs font-bold ${today ? 'text-purple-700' : 'text-green-700'}`}>{formatTime(roster.start_time)}</span>
                             </button>
                           ) : (
-                            <button onClick={() => handleCellClick(doctor.id, dateStr, idx)} className={`w-full h-full min-h-[48px] rounded-md border-2 border-dashed flex items-center justify-center transition-all ${today ? 'border-purple-300 hover:bg-purple-50' : 'border-slate-200 hover:bg-slate-100 hover:border-slate-300'}`}>
+                            <button onClick={() => handleCellClick(doctor.id, dateStr, idx)} className={`w-full h-full min-h-[48px] rounded-md border-2 border-dashed flex items-center justify-center transition-all ${today ? 'border-purple-300 hover:bg-purple-50' : 'border-[var(--border-default)] hover:bg-[var(--bg-page)] hover:border-slate-300'}`}>
                               <span className="text-slate-300 text-lg">+</span>
                             </button>
                           )}
@@ -325,7 +325,7 @@ export default function RosterManager({ clinicId }: RosterManagerProps) {
       </Card>
 
       <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600">
-        <div className="flex items-center gap-1.5"><div className="w-4 h-4 rounded border-2 border-dashed border-slate-200"></div><span>No shift</span></div>
+        <div className="flex items-center gap-1.5"><div className="w-4 h-4 rounded border-2 border-dashed border-[var(--border-default)]"></div><span>No shift</span></div>
         <div className="flex items-center gap-1.5"><div className="w-4 h-4 rounded border-2 border-green-200 bg-green-50"></div><span>Scheduled</span></div>
         <div className="flex items-center gap-1.5"><div className="w-4 h-4 rounded border-2 border-purple-300 bg-purple-50"></div><span>Today</span></div>
       </div>

@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label"
 import { LogOut, UserPlus, Users, Phone, XCircle, Clock, Stethoscope, Menu, X, IndianRupee, Globe, Lock, Hourglass, CheckCircle2, DoorOpen, Loader2, AlertTriangle, Ban, CalendarCheck, User, KeyRound, Eye, EyeOff, Mail, ChevronDown, ChevronRight, Settings } from "lucide-react"
 import { toast } from "sonner"
 import { getPalette, applyTheme, applySidebarTheme, type SidebarKey } from "@/lib/theme"
+import DarkModeToggle from "@/components/dark-mode-toggle"
 
 export default function CompounderDashboard() {
   const router = useRouter()
@@ -346,10 +347,10 @@ export default function CompounderDashboard() {
 
   const isSettingsActive = activeSection === "profile" || activeSection === "password"
 
-  if (loading) return <div className="flex h-screen items-center justify-center">Loading...</div>
+  if (loading) return <div className="flex h-screen items-center justify-center bg-[var(--bg-page)]">Loading...</div>
 
   return (
-    <div className="flex h-screen bg-slate-100">
+    <div className="flex h-screen bg-[var(--bg-page)]">
       {sidebarOpen && <div className="fixed inset-0 bg-black/50 z-40 md:hidden" onClick={() => setSidebarOpen(false)} />}
 
       <aside className={`fixed md:static inset-y-0 left-0 z-50 w-64 flex flex-col transform transition-transform duration-200 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0`}
@@ -364,7 +365,7 @@ export default function CompounderDashboard() {
               </div>
             )}
             <div className="min-w-0">
-              <h1 className="font-bold text-lg truncate">{myProfile.full_name || "DrClinic"}</h1>
+              <h1 className="font-bold text-lg truncate">DrClinic</h1>
               <p className="text-xs truncate" style={{ color: 'var(--theme-sidebar-muted)' }}>Compounder Portal</p>
             </div>
           </div>
@@ -418,44 +419,47 @@ export default function CompounderDashboard() {
       </aside>
 
       <main className="flex-1 overflow-y-auto">
-        <header className="bg-white border-b border-slate-200 px-4 md:px-8 py-3 md:py-4 flex justify-between items-center sticky top-0 z-30">
+        <header className="bg-[var(--bg-surface)] border-b border-[var(--border-default)] px-4 md:px-8 py-3 md:py-4 flex justify-between items-center sticky top-0 z-30">
           <div className="flex items-center gap-3">
             <button onClick={() => setSidebarOpen(true)} className="md:hidden hover:text-[var(--theme-primary-text)]"><Menu className="h-6 w-6" /></button>
             <div>
-              <h2 className="text-lg md:text-xl font-bold text-slate-900">
+              <h2 className="text-lg md:text-xl font-bold text-[var(--text-primary)]">
                 {activeSection === "queue" ? "Patient Queue" : activeSection === "profile" ? "My Profile" : "Change Password"}
               </h2>
-              <p className="text-xs md:text-sm text-slate-500">
+              <p className="text-xs md:text-sm text-[var(--text-secondary)]">
                 {activeSection === "queue" ? "Welcome back, " + (myProfile.full_name || "Compounder") :
                  activeSection === "profile" ? "View your account details" :
                  "Update your login password"}
               </p>
             </div>
           </div>
-          {activeSection === "queue" && (
-            <div className="flex items-center gap-2">
-              <Badge className="bg-blue-100 text-blue-700">{queue.length} Waiting</Badge>
-              <Badge className="bg-amber-100 text-amber-700">{inConsult.length} In Chamber</Badge>
-              <Badge className="bg-green-100 text-green-700">{completedList.length} Done</Badge>
-            </div>
-          )}
+          <div className="flex items-center gap-2">
+            {activeSection === "queue" && (
+              <>
+                <Badge className="bg-blue-100 text-blue-700">{queue.length} Waiting</Badge>
+                <Badge className="bg-amber-100 text-amber-700">{inConsult.length} In Chamber</Badge>
+                <Badge className="bg-green-100 text-green-700">{completedList.length} Done</Badge>
+              </>
+            )}
+            <DarkModeToggle />
+          </div>
         </header>
 
         <div className="p-4 md:p-8 max-w-7xl mx-auto">
           {activeSection === "queue" && (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 md:gap-8">
-              <Card className="lg:col-span-1 h-fit">
+              <Card className="lg:col-span-1 h-fit bg-[var(--bg-surface)] border-[var(--border-default)]">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2"><UserPlus className="h-5 w-5" style={{ color: 'var(--theme-primary-text)' }} /> Add Patient</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <form onSubmit={handleAddPatient} className="space-y-4">
-                    <div><Label className="text-xs">Patient Name *</Label><Input value={form.patientName} onChange={e => setForm({ ...form, patientName: e.target.value })} required placeholder="Full Name" /></div>
-                    <div><Label className="text-xs">Mobile Number * (10-digit)</Label><Input type="tel" inputMode="numeric" maxLength={10} value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value.replace(/\D/g, "") })} required placeholder="9876543210" /></div>
-                    <div><Label className="text-xs">Alternative Number (Optional)</Label><Input type="tel" inputMode="numeric" maxLength={10} value={form.altPhone} onChange={e => setForm({ ...form, altPhone: e.target.value.replace(/\D/g, "") })} placeholder="9876543210" /></div>
+                    <div><Label className="text-xs text-[var(--text-primary)]">Patient Name *</Label><Input value={form.patientName} onChange={e => setForm({ ...form, patientName: e.target.value })} required placeholder="Full Name" /></div>
+                    <div><Label className="text-xs text-[var(--text-primary)]">Mobile Number * (10-digit)</Label><Input type="tel" inputMode="numeric" maxLength={10} value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value.replace(/\D/g, "") })} required placeholder="9876543210" /></div>
+                    <div><Label className="text-xs text-[var(--text-primary)]">Alternative Number (Optional)</Label><Input type="tel" inputMode="numeric" maxLength={10} value={form.altPhone} onChange={e => setForm({ ...form, altPhone: e.target.value.replace(/\D/g, "") })} placeholder="9876543210" /></div>
                     <div>
-                      <Label className="text-xs">Select Doctor *</Label>
-                      <select value={form.doctorId} onChange={e => setForm({ ...form, doctorId: e.target.value })} required className="w-full border border-slate-200 rounded-md px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary-ring)]">
+                      <Label className="text-xs text-[var(--text-primary)]">Select Doctor *</Label>
+                      <select value={form.doctorId} onChange={e => setForm({ ...form, doctorId: e.target.value })} required className="w-full border border-[var(--border-default)] rounded-md px-3 py-2 text-sm bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary-ring)]">
                         <option value="" disabled>Choose a doctor</option>
                         {doctors.map((doc: any) => {
                           const st = getDoctorStatus(doc.id)
@@ -466,25 +470,25 @@ export default function CompounderDashboard() {
                           return <option key={doc.id} value={doc.id}>{dot} {doc.name || "Doctor"} — {statusLabel}{feeLabel}</option>
                         })}
                       </select>
-                      <div className="flex flex-wrap gap-2 mt-2 text-[10px] text-slate-500">
+                      <div className="flex flex-wrap gap-2 mt-2 text-[10px] text-[var(--text-secondary)]">
                         <span>🟢 Present</span><span>🟡 Expected</span><span>🔴 Late / Left</span><span>⚪ Off Duty</span>
                       </div>
                     </div>
                     {clinicSettings.is_transactional && selectedFormDoctor && (
-                      <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
-                        <p className="text-xs font-semibold text-slate-700 flex items-center gap-1"><IndianRupee className="h-3 w-3" style={{ color: 'var(--theme-primary-text)' }} /> Counter Payment (collected now)</p>
+                      <div className="p-3 bg-[var(--bg-subtle)] border border-[var(--border-default)] rounded-lg space-y-2">
+                        <p className="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1"><IndianRupee className="h-3 w-3" style={{ color: 'var(--theme-primary-text)' }} /> Counter Payment (collected now)</p>
                         {bookingApplicable && (
-                          <label className="flex items-center justify-between p-2.5 bg-white rounded-md border border-slate-200 cursor-pointer">
-                            <span className="text-xs font-medium text-slate-700">Booking Fee</span>
-                            <span className="flex items-center gap-2"><span className="text-xs font-bold text-slate-900">₹100</span><input type="checkbox" checked={form.payBooking} onChange={e => setForm({ ...form, payBooking: e.target.checked })} className="h-4 w-4" /></span>
+                          <label className="flex items-center justify-between p-2.5 bg-[var(--bg-surface)] rounded-md border border-[var(--border-default)] cursor-pointer">
+                            <span className="text-xs font-medium text-[var(--text-primary)]">Booking Fee</span>
+                            <span className="flex items-center gap-2"><span className="text-xs font-bold text-[var(--text-primary)]">₹100</span><input type="checkbox" checked={form.payBooking} onChange={e => setForm({ ...form, payBooking: e.target.checked })} className="h-4 w-4" /></span>
                           </label>
                         )}
-                        <label className="flex items-center justify-between p-2.5 bg-white rounded-md border border-slate-200 cursor-pointer">
-                          <span className="text-xs font-medium text-slate-700">Consultation Fee</span>
-                          <span className="flex items-center gap-2"><span className="text-xs font-bold text-slate-900">₹{selectedFormDoctor.consultation_fee || 0}</span><input type="checkbox" checked={form.payConsult} onChange={e => setForm({ ...form, payConsult: e.target.checked })} className="h-4 w-4" /></span>
+                        <label className="flex items-center justify-between p-2.5 bg-[var(--bg-surface)] rounded-md border border-[var(--border-default)] cursor-pointer">
+                          <span className="text-xs font-medium text-[var(--text-primary)]">Consultation Fee</span>
+                          <span className="flex items-center gap-2"><span className="text-xs font-bold text-[var(--text-primary)]">₹{selectedFormDoctor.consultation_fee || 0}</span><input type="checkbox" checked={form.payConsult} onChange={e => setForm({ ...form, payConsult: e.target.checked })} className="h-4 w-4" /></span>
                         </label>
-                        <div className="flex items-center justify-between pt-1 border-t border-slate-200">
-                          <span className="text-xs font-semibold text-slate-600">Collected now</span>
+                        <div className="flex items-center justify-between pt-1 border-t border-[var(--border-subtle)]">
+                          <span className="text-xs font-semibold text-[var(--text-secondary)]">Collected now</span>
                           <span className="text-sm font-bold" style={{ color: 'var(--theme-primary-text)' }}>₹{collectedNow}</span>
                         </div>
                       </div>
@@ -496,7 +500,7 @@ export default function CompounderDashboard() {
 
               <div className="lg:col-span-2 space-y-5">
                 {doctors.length === 0 ? (
-                  <Card><CardContent className="py-10 text-center text-slate-500">No doctors assigned to you.</CardContent></Card>
+                  <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]"><CardContent className="py-10 text-center text-[var(--text-secondary)]">No doctors assigned to you.</CardContent></Card>
                 ) : (
                   <>
                     <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
@@ -512,12 +516,12 @@ export default function CompounderDashboard() {
                           st.color === 'green' ? 'bg-green-50 border-green-300' :
                           st.color === 'amber' ? 'bg-amber-50 border-amber-300' :
                           st.color === 'red'   ? 'bg-red-50 border-red-300' :
-                          'bg-slate-50 border-slate-200'
+                          'bg-[var(--bg-subtle)] border-[var(--border-default)]'
                         const labelColor =
                           st.color === 'green' ? 'text-green-700' :
                           st.color === 'amber' ? 'text-amber-700' :
                           st.color === 'red'   ? 'text-red-700' :
-                          'text-slate-500'
+                          'text-[var(--text-secondary)]'
                         return (
                           <button key={doc.id} onClick={() => setSelectedDoctorId(doc.id)}
                             className={`text-left p-3 rounded-xl border-2 transition-all hover:shadow-sm ${cardBg} ${active ? 'ring-2 ring-[var(--theme-primary-ring)] ring-offset-1' : ''}`}>
@@ -527,8 +531,8 @@ export default function CompounderDashboard() {
                                 <span className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-white ${st.dot}`} />
                               </span>
                               <div className="min-w-0 flex-1">
-                                <p className="font-bold text-slate-900 text-sm truncate leading-tight">{doc.name || "Doctor"}</p>
-                                <p className="text-[10px] text-slate-500 truncate leading-tight">{doc.specialty || "General"}</p>
+                                <p className="font-bold text-[var(--text-primary)] text-sm truncate leading-tight">{doc.name || "Doctor"}</p>
+                                <p className="text-[10px] text-[var(--text-secondary)] truncate leading-tight">{doc.specialty || "General"}</p>
                               </div>
                             </div>
                             <div className="flex items-center justify-between gap-1">
@@ -539,7 +543,7 @@ export default function CompounderDashboard() {
                               </div>
                             </div>
                             {showNext && (
-                              <div className={`mt-1.5 pt-1.5 border-t border-black/5 flex items-center gap-1 text-[10px] font-medium ${next ? 'text-indigo-600' : 'text-slate-400 italic'}`}>
+                              <div className={`mt-1.5 pt-1.5 border-t border-black/5 flex items-center gap-1 text-[10px] font-medium ${next ? 'text-indigo-600' : 'text-[var(--text-tertiary)] italic'}`}>
                                 <CalendarCheck className="h-3 w-3 flex-shrink-0" />
                                 {next ? `Next: ${next.dayName}, ${next.dateLabel} · ${next.time}` : 'No upcoming schedule'}
                               </div>
@@ -550,7 +554,7 @@ export default function CompounderDashboard() {
                     </div>
 
                     {selectedDoctor && (
-                      <Card className="border-slate-200">
+                      <Card className="border-[var(--border-default)] bg-[var(--bg-surface)]">
                         <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                           <div className="flex items-center gap-3 min-w-0">
                             {selectedDoctor.avatar ? (
@@ -559,8 +563,8 @@ export default function CompounderDashboard() {
                               <div className="h-12 w-12 rounded-full flex items-center justify-center flex-shrink-0" style={{ backgroundColor: 'var(--theme-primary-light)', color: 'var(--theme-primary-text)' }}><Stethoscope className="h-5 w-5" /></div>
                             )}
                             <div className="min-w-0">
-                              <p className="font-bold text-slate-900 truncate">{selectedDoctor.name || "Doctor"}</p>
-                              <p className="text-xs text-slate-500 truncate">{selectedDoctor.specialty || "General"}{clinicSettings.is_transactional && selectedDoctor.consultation_fee ? ` • ₹${selectedDoctor.consultation_fee}` : ""}</p>
+                              <p className="font-bold text-[var(--text-primary)] truncate">{selectedDoctor.name || "Doctor"}</p>
+                              <p className="text-xs text-[var(--text-secondary)] truncate">{selectedDoctor.specialty || "General"}{clinicSettings.is_transactional && selectedDoctor.consultation_fee ? ` • ₹${selectedDoctor.consultation_fee}` : ""}</p>
                             </div>
                           </div>
                           <div className="flex items-center gap-2">
@@ -577,23 +581,23 @@ export default function CompounderDashboard() {
                     )}
 
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col">
+                      <div className="bg-[var(--bg-surface)] rounded-xl border border-[var(--border-default)] overflow-hidden flex flex-col">
                         <div className="px-4 py-2.5 bg-blue-50 border-b border-blue-100 flex items-center justify-between">
                           <span className="text-sm font-bold text-blue-700 flex items-center gap-1.5"><Clock className="h-4 w-4" /> Waiting</span>
                           <span className="text-xs font-bold text-blue-700 bg-blue-100 px-2 py-0.5 rounded-full">{doctorWaiting.length}</span>
                         </div>
                         <div className="p-3 space-y-2 overflow-y-auto max-h-[420px]">
-                          {doctorWaiting.length === 0 ? <p className="text-center text-xs text-slate-400 py-8">No patients waiting.</p> : doctorWaiting.map((appt: any, i: number) => {
+                          {doctorWaiting.length === 0 ? <p className="text-center text-xs text-[var(--text-tertiary)] py-8">No patients waiting.</p> : doctorWaiting.map((appt: any, i: number) => {
                             const step = getPaymentStep(appt)
                             const isNext = nextCallIdByDoctor[appt.doctor_id] === appt.id
                             return (
-                              <div key={appt.id} className="p-3 rounded-lg border border-slate-100 bg-slate-50/50">
+                              <div key={appt.id} className="p-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]">
                                 <div className="flex items-start justify-between gap-2">
                                   <div className="flex items-center gap-2 min-w-0">
                                     <span className="h-6 w-6 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center text-xs font-bold flex-shrink-0">{i + 1}</span>
                                     <div className="min-w-0">
-                                      <p className="font-semibold text-slate-900 text-sm truncate flex items-center gap-1">{appt.patient_name}{appt.status === "booked" && <Globe className="h-3 w-3 text-blue-500" />}</p>
-                                      <p className="text-[11px] text-slate-500 flex items-center gap-1"><Phone className="h-2.5 w-2.5" /> {appt.patient_phone}</p>
+                                      <p className="font-semibold text-[var(--text-primary)] text-sm truncate flex items-center gap-1">{appt.patient_name}{appt.status === "booked" && <Globe className="h-3 w-3 text-blue-500" />}</p>
+                                      <p className="text-[11px] text-[var(--text-secondary)] flex items-center gap-1"><Phone className="h-2.5 w-2.5" /> {appt.patient_phone}</p>
                                     </div>
                                   </div>
                                   <button onClick={() => cancelPatient(appt.id)} className="text-red-400 hover:text-red-600 flex-shrink-0"><XCircle className="h-4 w-4" /></button>
@@ -609,7 +613,7 @@ export default function CompounderDashboard() {
                                   {step === "consult" && <Button size="sm" onClick={() => collectConsultFee(appt)} className="w-full h-7 text-xs bg-amber-600 hover:bg-amber-700"><IndianRupee className="h-3 w-3 mr-1" />Collect Consult</Button>}
                                   {step === "call" && (
                                     !selectedPresent ? <div className="flex items-center justify-center gap-1 h-7 text-[11px] font-medium text-red-600 bg-red-50 rounded border border-red-100"><Ban className="h-3 w-3" /> Doctor not in chamber</div>
-                                    : selectedBusy ? <div className="flex items-center justify-center gap-1 h-7 text-[11px] font-medium text-slate-500 bg-slate-100 rounded border border-slate-200"><Lock className="h-3 w-3" /> Doctor busy</div>
+                                    : selectedBusy ? <div className="flex items-center justify-center gap-1 h-7 text-[11px] font-medium text-[var(--text-secondary)] bg-[var(--bg-subtle)] rounded border border-[var(--border-default)]"><Lock className="h-3 w-3" /> Doctor busy</div>
                                     : isNext ? <Button size="sm" onClick={() => callPatient(appt)} className="w-full h-7 text-xs bg-blue-600 hover:bg-blue-700">Call to Chamber</Button>
                                     : <div className="flex items-center justify-center gap-1 h-7 text-[11px] font-medium text-blue-700 bg-blue-50 rounded border border-blue-100"><Hourglass className="h-3 w-3" /> In queue</div>
                                   )}
@@ -620,18 +624,18 @@ export default function CompounderDashboard() {
                         </div>
                       </div>
 
-                      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col">
+                      <div className="bg-[var(--bg-surface)] rounded-xl border border-[var(--border-default)] overflow-hidden flex flex-col">
                         <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-100 flex items-center justify-between">
                           <span className="text-sm font-bold text-amber-700 flex items-center gap-1.5"><DoorOpen className="h-4 w-4" /> In Chamber</span>
                           <span className="text-xs font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">{doctorInChamber.length}</span>
                         </div>
                         <div className="p-3 space-y-2 overflow-y-auto max-h-[420px]">
-                          {doctorInChamber.length === 0 ? <p className="text-center text-xs text-slate-400 py-8">Chamber is empty.</p> : doctorInChamber.map((appt: any) => (
+                          {doctorInChamber.length === 0 ? <p className="text-center text-xs text-[var(--text-tertiary)] py-8">Chamber is empty.</p> : doctorInChamber.map((appt: any) => (
                             <div key={appt.id} className="p-3 rounded-lg border border-amber-200 bg-amber-50/60">
                               <div className="flex items-start justify-between gap-2">
                                 <div className="min-w-0">
-                                  <p className="font-semibold text-slate-900 text-sm truncate">{appt.patient_name}</p>
-                                  <p className="text-[11px] text-slate-500 flex items-center gap-1"><Phone className="h-2.5 w-2.5" /> {appt.patient_phone}</p>
+                                  <p className="font-semibold text-[var(--text-primary)] text-sm truncate">{appt.patient_name}</p>
+                                  <p className="text-[11px] text-[var(--text-secondary)] flex items-center gap-1"><Phone className="h-2.5 w-2.5" /> {appt.patient_phone}</p>
                                 </div>
                                 <span className="text-[10px] font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full flex-shrink-0">🩺 Consulting</span>
                               </div>
@@ -641,20 +645,20 @@ export default function CompounderDashboard() {
                         </div>
                       </div>
 
-                      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col">
+                      <div className="bg-[var(--bg-surface)] rounded-xl border border-[var(--border-default)] overflow-hidden flex flex-col">
                         <div className="px-4 py-2.5 bg-green-50 border-b border-green-100 flex items-center justify-between">
                           <span className="text-sm font-bold text-green-700 flex items-center gap-1.5"><CalendarCheck className="h-4 w-4" /> Completed</span>
                           <span className="text-xs font-bold text-green-700 bg-green-100 px-2 py-0.5 rounded-full">{doctorCompleted.length}</span>
                         </div>
                         <div className="p-3 space-y-2 overflow-y-auto max-h-[420px]">
-                          {doctorCompleted.length === 0 ? <p className="text-center text-xs text-slate-400 py-8">No patients completed yet.</p> : doctorCompleted.map((appt: any) => (
-                            <div key={appt.id} className="p-3 rounded-lg border border-slate-100 bg-slate-50/40 opacity-90">
+                          {doctorCompleted.length === 0 ? <p className="text-center text-xs text-[var(--text-tertiary)] py-8">No patients completed yet.</p> : doctorCompleted.map((appt: any) => (
+                            <div key={appt.id} className="p-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] opacity-90">
                               <div className="flex items-center justify-between gap-2">
                                 <div className="min-w-0">
-                                  <p className="font-semibold text-slate-700 text-sm truncate">{appt.patient_name}</p>
-                                  <p className="text-[11px] text-slate-400 flex items-center gap-1"><Phone className="h-2.5 w-2.5" /> {appt.patient_phone}</p>
+                                  <p className="font-semibold text-[var(--text-primary)] text-sm truncate">{appt.patient_name}</p>
+                                  <p className="text-[11px] text-[var(--text-tertiary)] flex items-center gap-1"><Phone className="h-2.5 w-2.5" /> {appt.patient_phone}</p>
                                 </div>
-                                <span className="text-[10px] text-slate-400 flex-shrink-0">{new Date(appt.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                                <span className="text-[10px] text-[var(--text-tertiary)] flex-shrink-0">{new Date(appt.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                               </div>
                             </div>
                           ))}
@@ -669,13 +673,13 @@ export default function CompounderDashboard() {
 
           {activeSection === "profile" && (
             <div className="max-w-2xl mx-auto">
-              <Card className="border-slate-200">
+              <Card className="border-[var(--border-default)] bg-[var(--bg-surface)]">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2"><User className="h-5 w-5" style={{ color: 'var(--theme-primary-text)' }} /> My Profile</CardTitle>
-                  <p className="text-sm text-slate-500">Your personal details.</p>
+                  <p className="text-sm text-[var(--text-secondary)]">Your personal details.</p>
                 </CardHeader>
                 <CardContent className="space-y-5">
-                  <div className="flex items-center gap-5 p-4 bg-slate-50 rounded-lg border border-slate-200">
+                  <div className="flex items-center gap-5 p-4 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-default)]">
                     <div className="relative">
                       {myProfile.avatar_url ? (
                         <img src={myProfile.avatar_url} alt="Profile" className="h-20 w-20 rounded-full object-cover border-4 border-white shadow-md" />
@@ -686,22 +690,22 @@ export default function CompounderDashboard() {
                       )}
                     </div>
                     <div className="flex-1">
-                      <h4 className="font-semibold text-slate-900">Profile Picture</h4>
-                      <p className="text-xs text-slate-500 mb-2">Shown in the sidebar.</p>
+                      <h4 className="font-semibold text-[var(--text-primary)]">Profile Picture</h4>
+                      <p className="text-xs text-[var(--text-secondary)] mb-2">Shown in the sidebar.</p>
                     </div>
                   </div>
-                  <div className="space-y-0 divide-y divide-slate-100">
+                  <div className="space-y-0 divide-y divide-[var(--border-subtle)]">
                     <div className="flex items-start gap-3 py-3">
                       <span className="h-9 w-9 rounded-full bg-[var(--theme-primary-light)] flex items-center justify-center flex-shrink-0" style={{ color: 'var(--theme-primary-text)' }}><Mail className="h-4 w-4" /></span>
-                      <div className="min-w-0 flex-1"><p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Email</p><p className="text-sm text-slate-800 font-medium mt-0.5 break-words">{myProfile.email || "—"}</p></div>
+                      <div className="min-w-0 flex-1"><p className="text-[10px] uppercase tracking-wide text-[var(--text-tertiary)] font-semibold">Email</p><p className="text-sm text-[var(--text-primary)] font-medium mt-0.5 break-words">{myProfile.email || "—"}</p></div>
                     </div>
                     <div className="flex items-start gap-3 py-3">
                       <span className="h-9 w-9 rounded-full bg-[var(--theme-primary-light)] flex items-center justify-center flex-shrink-0" style={{ color: 'var(--theme-primary-text)' }}><Phone className="h-4 w-4" /></span>
-                      <div className="min-w-0 flex-1"><p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Phone</p><p className="text-sm text-slate-800 font-medium mt-0.5 break-words">{myProfile.phone || "—"}</p></div>
+                      <div className="min-w-0 flex-1"><p className="text-[10px] uppercase tracking-wide text-[var(--text-tertiary)] font-semibold">Phone</p><p className="text-sm text-[var(--text-primary)] font-medium mt-0.5 break-words">{myProfile.phone || "—"}</p></div>
                     </div>
                   </div>
-                  <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-600">
-                    <p className="font-semibold text-slate-700">Note:</p>
+                  <div className="p-3 bg-[var(--bg-subtle)] border border-[var(--border-default)] rounded-lg text-xs text-[var(--text-secondary)]">
+                    <p className="font-semibold text-[var(--text-primary)]">Note:</p>
                     <p className="mt-1">Contact your clinic admin to update your name, phone number, or profile picture.</p>
                   </div>
                 </CardContent>
@@ -711,33 +715,33 @@ export default function CompounderDashboard() {
 
           {activeSection === "password" && (
             <div className="max-w-2xl mx-auto">
-              <Card className="border-slate-200">
+              <Card className="border-[var(--border-default)] bg-[var(--bg-surface)]">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
                     <KeyRound className="h-5 w-5" style={{ color: 'var(--theme-primary-text)' }} /> Change Password
                   </CardTitle>
-                  <p className="text-sm text-slate-500">Update your login password. Minimum 6 characters required.</p>
+                  <p className="text-sm text-[var(--text-secondary)]">Update your login password. Minimum 6 characters required.</p>
                 </CardHeader>
                 <CardContent>
-                  <div className="flex items-center gap-3 p-3 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-600 mb-5">
-                    <Mail className="h-4 w-4 text-slate-400 flex-shrink-0" />
-                    <span>Account: <strong className="text-slate-800">{myProfile.email || "—"}</strong></span>
+                  <div className="flex items-center gap-3 p-3 bg-[var(--bg-subtle)] border border-[var(--border-default)] rounded-lg text-sm text-[var(--text-secondary)] mb-5">
+                    <Mail className="h-4 w-4 text-[var(--text-tertiary)] flex-shrink-0" />
+                    <span>Account: <strong className="text-[var(--text-primary)]">{myProfile.email || "—"}</strong></span>
                   </div>
                   <form onSubmit={handleChangePassword} className="space-y-5 max-w-md">
                     <div>
-                      <Label className="text-sm font-medium text-slate-700">New Password *</Label>
+                      <Label className="text-sm font-medium text-[var(--text-primary)]">New Password *</Label>
                       <div className="relative mt-1">
                         <Input type={showNewPass ? "text" : "password"} value={passwordForm.newPassword} onChange={e => setPasswordForm({ ...passwordForm, newPassword: e.target.value })} placeholder="Enter new password (min 6 chars)" minLength={6} required className="pr-10" />
-                        <button type="button" onClick={() => setShowNewPass(!showNewPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+                        <button type="button" onClick={() => setShowNewPass(!showNewPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] hover:text-[var(--text-primary)]">
                           {showNewPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                         </button>
                       </div>
                     </div>
                     <div>
-                      <Label className="text-sm font-medium text-slate-700">Confirm Password *</Label>
+                      <Label className="text-sm font-medium text-[var(--text-primary)]">Confirm Password *</Label>
                       <div className="relative mt-1">
                         <Input type={showConfirmPass ? "text" : "password"} value={passwordForm.confirmPassword} onChange={e => setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })} placeholder="Re-enter new password" minLength={6} required className="pr-10" />
-                        <button type="button" onClick={() => setShowConfirmPass(!showConfirmPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+                        <button type="button" onClick={() => setShowConfirmPass(!showConfirmPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] hover:text-[var(--text-primary)]">
                           {showConfirmPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                         </button>
                       </div>
@@ -752,7 +756,7 @@ export default function CompounderDashboard() {
                       <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" />
                       <span>After changing your password, you will remain logged in. Use the new password the next time you sign in.</span>
                     </div>
-                    <div className="flex justify-end pt-2 border-t border-slate-100">
+                    <div className="flex justify-end pt-2 border-t border-[var(--border-subtle)]">
                       <Button type="submit" disabled={changingPassword || passwordForm.newPassword !== passwordForm.confirmPassword || passwordForm.newPassword.length < 6} className="text-white" style={{ backgroundColor: 'var(--theme-primary)' }}>
                         {changingPassword ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Changing...</> : <><KeyRound className="mr-2 h-4 w-4" /> Change Password</>}
                       </Button>
