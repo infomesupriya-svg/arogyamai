@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
 import { LogOut, Phone, Stethoscope, Clock, Menu, X, FileText, Plus, Trash2, Save, Eye, History, Calendar, Search, User, Camera, DoorOpen, Loader2, CalendarCheck, Edit, Mail, GraduationCap, Briefcase, KeyRound, EyeOff, AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Settings } from "lucide-react"
 import { toast } from "sonner"
+import { getPalette, applyTheme } from "@/lib/theme"
 
 export default function DoctorDashboard() {
   const router = useRouter()
@@ -34,7 +35,6 @@ export default function DoctorDashboard() {
   const [uploadingImage, setUploadingImage] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  // 👇 Password change state
   const [passwordForm, setPasswordForm] = useState({ newPassword: "", confirmPassword: "" })
   const [changingPassword, setChangingPassword] = useState(false)
   const [showNewPass, setShowNewPass] = useState(false)
@@ -76,6 +76,11 @@ export default function DoctorDashboard() {
       const { data: profile } = await supabase.from("profiles").select("clinic_id, role, email, phone, full_name").eq("id", user.id).single()
       if (!profile || profile.role !== "doctor") { router.replace("/login"); return }
       setClinicId(profile.clinic_id)
+
+      // 👇 Fetch and apply doctor theme
+      const { data: clinic } = await supabase.from("clinics").select("doctor_theme").eq("id", profile.clinic_id).single()
+      if (clinic?.doctor_theme) applyTheme(getPalette(clinic.doctor_theme))
+
       const { data: doctor } = await supabase.from("doctors").select("*").eq("user_id", user.id).eq("clinic_id", profile.clinic_id).single()
       if (!doctor) { toast.error("Doctor profile not found."); setLoading(false); return }
       setDoctorId(doctor.id)
@@ -173,26 +178,15 @@ export default function DoctorDashboard() {
     setSavingProfile(false)
   }
 
-  // 👇 Change password handler
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
-      toast.error("Passwords do not match")
-      return
-    }
-    if (passwordForm.newPassword.length < 6) {
-      toast.error("Password must be at least 6 characters")
-      return
-    }
+    if (passwordForm.newPassword !== passwordForm.confirmPassword) { toast.error("Passwords do not match"); return }
+    if (passwordForm.newPassword.length < 6) { toast.error("Password must be at least 6 characters"); return }
     setChangingPassword(true)
     const supabase = createClient()
     const { error } = await supabase.auth.updateUser({ password: passwordForm.newPassword })
-    if (error) {
-      toast.error("Failed to change password: " + (error.message || "Unknown error"))
-    } else {
-      toast.success("✅ Password changed successfully")
-      setPasswordForm({ newPassword: "", confirmPassword: "" })
-    }
+    if (error) toast.error("Failed to change password: " + (error.message || "Unknown error"))
+    else { toast.success("✅ Password changed successfully"); setPasswordForm({ newPassword: "", confirmPassword: "" }) }
     setChangingPassword(false)
   }
 
@@ -236,6 +230,8 @@ export default function DoctorDashboard() {
 
   const handleLogout = async () => { const supabase = createClient(); await supabase.auth.signOut(); router.push("/login") }
 
+  const isSettingsActive = activeSection === "profile" || activeSection === "password"
+
   if (loading) return <div className="flex h-screen items-center justify-center bg-slate-100">Loading...</div>
 
   return (
@@ -247,13 +243,13 @@ export default function DoctorDashboard() {
           <div className="flex items-center gap-3 min-w-0">
             <div className="relative flex-shrink-0">
               {profileForm.profile_picture ? (
-                <img src={profileForm.profile_picture} alt="Profile" className="h-10 w-10 rounded-full object-cover border-2 border-purple-500" />
+                <img src={profileForm.profile_picture} alt="Profile" className="h-10 w-10 rounded-full object-cover border-2 border-[var(--theme-primary-ring)]" />
               ) : (
-                <div className="h-10 w-10 rounded-full bg-purple-600 flex items-center justify-center text-white font-bold text-xl">
+                <div className="h-10 w-10 rounded-full bg-[var(--theme-primary)] flex items-center justify-center text-white font-bold text-xl">
                   {(profileForm.name || "D").charAt(0).toUpperCase()}
                 </div>
               )}
-              <button onClick={() => fileInputRef.current?.click()} className="absolute -bottom-1 -right-1 h-5 w-5 rounded-full bg-purple-600 text-white flex items-center justify-center hover:bg-purple-700 shadow-md" title="Change photo"><Camera className="h-2.5 w-2.5" /></button>
+              <button onClick={() => fileInputRef.current?.click()} className="absolute -bottom-1 -right-1 h-5 w-5 rounded-full bg-[var(--theme-primary)] text-white flex items-center justify-center hover:bg-[var(--theme-primary-hover)] shadow-md" title="Change photo"><Camera className="h-2.5 w-2.5" /></button>
               {uploadingImage && <div className="absolute inset-0 rounded-full bg-black/50 flex items-center justify-center"><Loader2 className="h-4 w-4 animate-spin text-white" /></div>}
               <input ref={fileInputRef} type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
             </div>
@@ -266,34 +262,26 @@ export default function DoctorDashboard() {
         </div>
 
         <nav className="flex-1 p-4 space-y-1">
-          {/* Patient Queue */}
-          <button onClick={() => { setActiveSection("queue"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeSection === "queue" ? "bg-purple-600 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+          <button onClick={() => { setActiveSection("queue"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeSection === "queue" ? "bg-[var(--theme-primary)] text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
             <Stethoscope className="h-5 w-5" /> Patient Queue
             {chamberQueue.length > 0 && <Badge className="ml-auto bg-white/20 text-white">{chamberQueue.length}</Badge>}
           </button>
-
-          {/* Patient History */}
-          <button onClick={() => { setActiveSection("history"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeSection === "history" ? "bg-purple-600 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+          <button onClick={() => { setActiveSection("history"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeSection === "history" ? "bg-[var(--theme-primary)] text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
             <History className="h-5 w-5" /> Patient History
             {groupedHistory.length > 0 && <Badge className="ml-auto bg-white/20 text-white">{groupedHistory.length}</Badge>}
           </button>
 
-          {/* 👇 Settings submenu */}
           <div className="pt-2">
-            <button
-              onClick={() => setSettingsOpen(!settingsOpen)}
-              className="w-full flex items-center justify-between px-4 py-2 rounded-lg text-xs font-semibold uppercase tracking-wide text-slate-500 hover:bg-slate-800 hover:text-slate-300 transition-colors"
-            >
+            <button onClick={() => setSettingsOpen(!settingsOpen)} className={`w-full flex items-center justify-between px-4 py-2 rounded-lg text-xs font-semibold uppercase tracking-wide transition-colors ${isSettingsActive ? "text-white" : "text-slate-500 hover:bg-slate-800 hover:text-slate-300"}`}>
               <span className="flex items-center gap-2"><Settings className="h-4 w-4" /> Settings</span>
               {settingsOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
             </button>
-
             {settingsOpen && (
               <div className="mt-1 space-y-1 pl-2">
-                <button onClick={() => { setActiveSection("profile"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeSection === "profile" ? "bg-purple-600 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+                <button onClick={() => { setActiveSection("profile"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeSection === "profile" ? "bg-[var(--theme-primary)] text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
                   <User className="h-4 w-4" /> Profile
                 </button>
-                <button onClick={() => { setActiveSection("password"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeSection === "password" ? "bg-purple-600 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+                <button onClick={() => { setActiveSection("password"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeSection === "password" ? "bg-[var(--theme-primary)] text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
                   <KeyRound className="h-4 w-4" /> Change Password
                 </button>
               </div>
@@ -309,7 +297,7 @@ export default function DoctorDashboard() {
       <main className="flex-1 overflow-y-auto">
         <header className="bg-white border-b border-slate-200 px-4 md:px-8 py-3 md:py-4 flex justify-between items-center sticky top-0 z-30">
           <div className="flex items-center gap-3">
-            <button onClick={() => setSidebarOpen(true)} className="md:hidden text-slate-700 hover:text-purple-600"><Menu className="h-6 w-6" /></button>
+            <button onClick={() => setSidebarOpen(true)} className="md:hidden text-slate-700 hover:text-[var(--theme-primary-text)]"><Menu className="h-6 w-6" /></button>
             <div>
               <h2 className="text-lg md:text-xl font-bold text-slate-900">
                 {activeSection === "queue" ? "My Chamber" : activeSection === "history" ? "Patient History" : activeSection === "profile" ? "My Profile" : "Change Password"}
@@ -383,7 +371,7 @@ export default function DoctorDashboard() {
                         </div>
                         <span className="text-[10px] text-slate-400 flex-shrink-0">{new Date(appt.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                       </div>
-                      {appt.prescription && <Button size="sm" variant="outline" onClick={() => viewPatientPrescription(appt)} className="w-full h-6 text-[10px] mt-2 text-purple-600 border-purple-200 hover:bg-purple-50"><Eye className="h-3 w-3 mr-1" /> View Rx</Button>}
+                      {appt.prescription && <Button size="sm" variant="outline" onClick={() => viewPatientPrescription(appt)} className="w-full h-6 text-[10px] mt-2 border-[var(--theme-primary-border)] hover:bg-[var(--theme-primary-light)]" style={{ color: 'var(--theme-primary-text)' }}><Eye className="h-3 w-3 mr-1" /> View Rx</Button>}
                     </div>
                   ))}
                 </div>
@@ -399,11 +387,11 @@ export default function DoctorDashboard() {
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {filteredHistory.map((patient: any) => (
-                    <Card key={patient.phone || patient.name} className="hover:shadow-md transition-shadow cursor-pointer border-l-4 border-l-purple-500" onClick={() => loadPatientHistory(patient.phone, patient.name)}><CardContent className="p-4">
+                    <Card key={patient.phone || patient.name} className="hover:shadow-md transition-shadow cursor-pointer border-l-4 border-l-[var(--theme-primary)]" onClick={() => loadPatientHistory(patient.phone, patient.name)}><CardContent className="p-4">
                       <div className="flex items-start gap-3">
-                        <div className="h-12 w-12 rounded-full bg-purple-100 flex items-center justify-center text-purple-700 flex-shrink-0"><User className="h-6 w-6" /></div>
+                        <div className="h-12 w-12 rounded-full bg-[var(--theme-primary-light)] flex items-center justify-center flex-shrink-0" style={{ color: 'var(--theme-primary-text)' }}><User className="h-6 w-6" /></div>
                         <div className="flex-1 min-w-0"><h4 className="font-bold text-slate-900 truncate">{patient.name}</h4><div className="flex items-center gap-2 text-sm text-slate-600 mt-1"><Phone className="h-3.5 w-3.5 text-slate-400" /><span className="truncate">{patient.phone || "No phone"}</span></div><div className="flex items-center gap-3 text-xs text-slate-500 mt-2"><span className="flex items-center gap-1"><Calendar className="h-3 w-3" /> Last: {patient.lastVisit.toLocaleDateString()}</span><Badge variant="secondary" className="text-xs">{patient.visits.length} visits</Badge></div>{patient.visits[0]?.prescription?.diagnosis && <p className="text-xs text-slate-500 mt-2 truncate">Last: <span className="font-medium text-slate-700">{patient.visits[0].prescription.diagnosis}</span></p>}</div>
-                        <span className="text-purple-600 p-2"><Eye className="h-4 w-4" /></span>
+                        <span className="p-2" style={{ color: 'var(--theme-primary-text)' }}><Eye className="h-4 w-4" /></span>
                       </div>
                     </CardContent></Card>
                   ))}
@@ -415,18 +403,18 @@ export default function DoctorDashboard() {
           {activeSection === "profile" && (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               <Card className="lg:col-span-1 h-fit overflow-hidden border-slate-200">
-                <div className="bg-gradient-to-br from-purple-600 to-purple-700 h-24 relative">
+                <div className="h-24 relative" style={{ background: `linear-gradient(to bottom right, var(--theme-primary), var(--theme-primary-hover))` }}>
                   <div className="absolute -bottom-12 left-1/2 -translate-x-1/2">
                     <div className="relative">
                       {profileForm.profile_picture ? (
                         <img src={profileForm.profile_picture} alt="Profile" className="h-24 w-24 rounded-full object-cover border-4 border-white shadow-md" />
                       ) : (
-                        <div className="h-24 w-24 rounded-full bg-gradient-to-br from-purple-600 to-purple-700 flex items-center justify-center text-white font-bold text-3xl border-4 border-white shadow-md">
+                        <div className="h-24 w-24 rounded-full flex items-center justify-center text-white font-bold text-3xl border-4 border-white shadow-md" style={{ background: `linear-gradient(to bottom right, var(--theme-primary), var(--theme-primary-hover))` }}>
                           {(profileForm.name || "D").charAt(0).toUpperCase()}
                         </div>
                       )}
                       {uploadingImage && <div className="absolute inset-0 rounded-full bg-black/50 flex items-center justify-center"><Loader2 className="h-7 w-7 animate-spin text-white" /></div>}
-                      <button onClick={() => fileInputRef.current?.click()} className="absolute -bottom-1 -right-1 h-8 w-8 rounded-full bg-purple-600 text-white flex items-center justify-center hover:bg-purple-700 shadow-md border-2 border-white" title="Change photo"><Camera className="h-4 w-4" /></button>
+                      <button onClick={() => fileInputRef.current?.click()} className="absolute -bottom-1 -right-1 h-8 w-8 rounded-full bg-[var(--theme-primary)] text-white flex items-center justify-center hover:bg-[var(--theme-primary-hover)] shadow-md border-2 border-white" title="Change photo"><Camera className="h-4 w-4" /></button>
                       <input ref={fileInputRef} type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
                     </div>
                   </div>
@@ -434,13 +422,13 @@ export default function DoctorDashboard() {
 
                 <div className="pt-16 px-5 text-center">
                   <h3 className="text-xl font-bold text-slate-900 break-words">{profileForm.name || "Doctor"}</h3>
-                  {profileForm.specialty && <p className="text-sm text-purple-600 font-medium mt-1 break-words">{profileForm.specialty}</p>}
+                  {profileForm.specialty && <p className="text-sm font-medium mt-1 break-words" style={{ color: 'var(--theme-primary-text)' }}>{profileForm.specialty}</p>}
                 </div>
 
                 <div className="px-5 py-5 space-y-0 divide-y divide-slate-100">
                   {profileForm.designation && (
                     <div className="flex items-start gap-3 py-3">
-                      <span className="h-9 w-9 rounded-full bg-purple-50 flex items-center justify-center text-purple-600 flex-shrink-0"><Briefcase className="h-4 w-4" /></span>
+                      <span className="h-9 w-9 rounded-full bg-[var(--theme-primary-light)] flex items-center justify-center flex-shrink-0" style={{ color: 'var(--theme-primary-text)' }}><Briefcase className="h-4 w-4" /></span>
                       <div className="min-w-0 flex-1">
                         <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Designation</p>
                         <p className="text-sm text-slate-800 font-medium mt-0.5 break-words">{profileForm.designation}</p>
@@ -449,7 +437,7 @@ export default function DoctorDashboard() {
                   )}
                   {profileForm.degree && (
                     <div className="flex items-start gap-3 py-3">
-                      <span className="h-9 w-9 rounded-full bg-purple-50 flex items-center justify-center text-purple-600 flex-shrink-0"><GraduationCap className="h-4 w-4" /></span>
+                      <span className="h-9 w-9 rounded-full bg-[var(--theme-primary-light)] flex items-center justify-center flex-shrink-0" style={{ color: 'var(--theme-primary-text)' }}><GraduationCap className="h-4 w-4" /></span>
                       <div className="min-w-0 flex-1">
                         <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Degree</p>
                         <p className="text-sm text-slate-800 font-medium mt-0.5 break-words">{profileForm.degree}</p>
@@ -458,7 +446,7 @@ export default function DoctorDashboard() {
                   )}
                   {profileForm.phone && (
                     <div className="flex items-start gap-3 py-3">
-                      <span className="h-9 w-9 rounded-full bg-purple-50 flex items-center justify-center text-purple-600 flex-shrink-0"><Phone className="h-4 w-4" /></span>
+                      <span className="h-9 w-9 rounded-full bg-[var(--theme-primary-light)] flex items-center justify-center flex-shrink-0" style={{ color: 'var(--theme-primary-text)' }}><Phone className="h-4 w-4" /></span>
                       <div className="min-w-0 flex-1">
                         <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Phone</p>
                         <p className="text-sm text-slate-800 font-medium mt-0.5 break-words">{profileForm.phone}</p>
@@ -467,7 +455,7 @@ export default function DoctorDashboard() {
                   )}
                   {profileForm.email && (
                     <div className="flex items-start gap-3 py-3">
-                      <span className="h-9 w-9 rounded-full bg-purple-50 flex items-center justify-center text-purple-600 flex-shrink-0"><Mail className="h-4 w-4" /></span>
+                      <span className="h-9 w-9 rounded-full bg-[var(--theme-primary-light)] flex items-center justify-center flex-shrink-0" style={{ color: 'var(--theme-primary-text)' }}><Mail className="h-4 w-4" /></span>
                       <div className="min-w-0 flex-1">
                         <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Email</p>
                         <p className="text-sm text-slate-800 font-medium mt-0.5 break-words">{profileForm.email}</p>
@@ -492,7 +480,7 @@ export default function DoctorDashboard() {
 
               <Card className="lg:col-span-2 border-slate-200">
                 <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-lg"><Edit className="h-5 w-5 text-purple-600" /> Edit Profile</CardTitle>
+                  <CardTitle className="flex items-center gap-2 text-lg"><Edit className="h-5 w-5" style={{ color: 'var(--theme-primary-text)' }} /> Edit Profile</CardTitle>
                   <p className="text-sm text-slate-500">Update your professional details</p>
                 </CardHeader>
                 <CardContent className="space-y-5">
@@ -505,19 +493,18 @@ export default function DoctorDashboard() {
                     <div><Label className="text-sm font-medium text-slate-700">Email</Label><Input type="email" value={profileForm.email} onChange={e => setProfileForm(prev => ({ ...prev, email: e.target.value }))} className="mt-1" /></div>
                   </div>
                   <div><Label className="text-sm font-medium text-slate-700">Bio / About</Label><Textarea value={profileForm.bio} onChange={e => setProfileForm(prev => ({ ...prev, bio: e.target.value }))} rows={4} className="mt-1" /></div>
-                  <div className="flex justify-end pt-2 border-t border-slate-100"><Button onClick={saveProfile} disabled={savingProfile} className="bg-purple-600 hover:bg-purple-700"><Save className="mr-2 h-4 w-4" /> {savingProfile ? "Saving..." : "Save Profile"}</Button></div>
+                  <div className="flex justify-end pt-2 border-t border-slate-100"><Button onClick={saveProfile} disabled={savingProfile} className="text-white" style={{ backgroundColor: 'var(--theme-primary)' }}><Save className="mr-2 h-4 w-4" /> {savingProfile ? "Saving..." : "Save Profile"}</Button></div>
                 </CardContent>
               </Card>
             </div>
           )}
 
-          {/* 👇 Change Password section */}
           {activeSection === "password" && (
             <div className="max-w-2xl mx-auto">
               <Card className="border-slate-200">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2 text-lg">
-                    <KeyRound className="h-5 w-5 text-purple-600" /> Change Password
+                    <KeyRound className="h-5 w-5" style={{ color: 'var(--theme-primary-text)' }} /> Change Password
                   </CardTitle>
                   <p className="text-sm text-slate-500">Update your login password. Minimum 6 characters required.</p>
                 </CardHeader>
@@ -526,33 +513,16 @@ export default function DoctorDashboard() {
                     <div>
                       <Label className="text-sm font-medium text-slate-700">New Password *</Label>
                       <div className="relative mt-1">
-                        <Input
-                          type={showNewPass ? "text" : "password"}
-                          value={passwordForm.newPassword}
-                          onChange={e => setPasswordForm({ ...passwordForm, newPassword: e.target.value })}
-                          placeholder="Enter new password (min 6 chars)"
-                          minLength={6}
-                          required
-                          className="pr-10"
-                        />
+                        <Input type={showNewPass ? "text" : "password"} value={passwordForm.newPassword} onChange={e => setPasswordForm({ ...passwordForm, newPassword: e.target.value })} placeholder="Enter new password (min 6 chars)" minLength={6} required className="pr-10" />
                         <button type="button" onClick={() => setShowNewPass(!showNewPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
                           {showNewPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                         </button>
                       </div>
                     </div>
-
                     <div>
                       <Label className="text-sm font-medium text-slate-700">Confirm Password *</Label>
                       <div className="relative mt-1">
-                        <Input
-                          type={showConfirmPass ? "text" : "password"}
-                          value={passwordForm.confirmPassword}
-                          onChange={e => setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })}
-                          placeholder="Re-enter new password"
-                          minLength={6}
-                          required
-                          className="pr-10"
-                        />
+                        <Input type={showConfirmPass ? "text" : "password"} value={passwordForm.confirmPassword} onChange={e => setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })} placeholder="Re-enter new password" minLength={6} required className="pr-10" />
                         <button type="button" onClick={() => setShowConfirmPass(!showConfirmPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
                           {showConfirmPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                         </button>
@@ -564,18 +534,12 @@ export default function DoctorDashboard() {
                         <p className="text-xs text-green-600 mt-1.5 flex items-center gap-1"><CheckCircle2 className="h-3 w-3" /> Passwords match</p>
                       )}
                     </div>
-
                     <div className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-700">
                       <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" />
                       <span>After changing your password, you will remain logged in. Use the new password the next time you sign in.</span>
                     </div>
-
                     <div className="flex justify-end pt-2 border-t border-slate-100">
-                      <Button
-                        type="submit"
-                        disabled={changingPassword || passwordForm.newPassword !== passwordForm.confirmPassword || passwordForm.newPassword.length < 6}
-                        className="bg-purple-600 hover:bg-purple-700"
-                      >
+                      <Button type="submit" disabled={changingPassword || passwordForm.newPassword !== passwordForm.confirmPassword || passwordForm.newPassword.length < 6} className="text-white" style={{ backgroundColor: 'var(--theme-primary)' }}>
                         {changingPassword ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Changing...</> : <><KeyRound className="mr-2 h-4 w-4" /> Change Password</>}
                       </Button>
                     </div>
@@ -587,7 +551,6 @@ export default function DoctorDashboard() {
         </div>
       </main>
 
-      {/* Prescription Modal */}
       {prescriptionModal.open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
           <div className="bg-white rounded-xl w-full max-w-3xl max-h-[90vh] overflow-y-auto shadow-2xl">
@@ -595,7 +558,7 @@ export default function DoctorDashboard() {
               <div>
                 <h3 className="text-xl font-bold text-slate-900 flex items-center gap-2"><FileText className="h-5 w-5 text-green-600" /> Write Prescription</h3>
                 <p className="text-sm text-slate-500 mt-1">Patient: {prescriptionModal.patientName}</p>
-                {prescriptionModal.phone && <button onClick={() => loadPatientHistory(prescriptionModal.phone, prescriptionModal.patientName)} className="text-xs text-purple-600 hover:underline mt-1 flex items-center gap-1"><History className="h-3 w-3" /> View Patient History</button>}
+                {prescriptionModal.phone && <button onClick={() => loadPatientHistory(prescriptionModal.phone, prescriptionModal.patientName)} className="text-xs hover:underline mt-1 flex items-center gap-1" style={{ color: 'var(--theme-primary-text)' }}><History className="h-3 w-3" /> View Patient History</button>}
               </div>
               <button onClick={() => setPrescriptionModal({ open: false, apptId: null, patientName: "", phone: "" })} className="text-slate-400 hover:text-slate-600"><X className="h-5 w-5" /></button>
             </div>
@@ -626,11 +589,10 @@ export default function DoctorDashboard() {
         </div>
       )}
 
-      {/* View Prescription Modal */}
       {viewPrescription.open && viewPrescription.data && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
           <div className="bg-white rounded-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl">
-            <div className="sticky top-0 bg-white border-b border-slate-200 p-6 flex justify-between items-center z-10"><h3 className="text-xl font-bold text-slate-900 flex items-center gap-2"><FileText className="h-5 w-5 text-purple-600" /> Prescription Details</h3><button onClick={() => setViewPrescription({ open: false, data: null })} className="text-slate-400 hover:text-slate-600"><X className="h-5 w-5" /></button></div>
+            <div className="sticky top-0 bg-white border-b border-slate-200 p-6 flex justify-between items-center z-10"><h3 className="text-xl font-bold text-slate-900 flex items-center gap-2"><FileText className="h-5 w-5" style={{ color: 'var(--theme-primary-text)' }} /> Prescription Details</h3><button onClick={() => setViewPrescription({ open: false, data: null })} className="text-slate-400 hover:text-slate-600"><X className="h-5 w-5" /></button></div>
             <div className="p-6 space-y-4">
               <div><h4 className="text-sm font-bold text-slate-700 mb-1">Symptoms</h4><p className="text-sm text-slate-600 bg-slate-50 p-3 rounded-lg">{viewPrescription.data.symptoms || "N/A"}</p></div>
               <div><h4 className="text-sm font-bold text-slate-700 mb-1">Diagnosis</h4><p className="text-sm text-slate-600 bg-slate-50 p-3 rounded-lg">{viewPrescription.data.diagnosis || "N/A"}</p></div>
@@ -642,11 +604,10 @@ export default function DoctorDashboard() {
         </div>
       )}
 
-      {/* History Modal */}
       {historyModal.open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
           <div className="bg-white rounded-xl w-full max-w-3xl max-h-[90vh] overflow-y-auto shadow-2xl">
-            <div className="sticky top-0 bg-white border-b border-slate-200 p-6 flex justify-between items-center z-10"><div><h3 className="text-xl font-bold text-slate-900 flex items-center gap-2"><History className="h-5 w-5 text-purple-600" /> Patient History</h3><p className="text-sm text-slate-500 mt-1">{historyModal.patientName} • {historyModal.phone}</p></div><button onClick={() => setHistoryModal({ open: false, phone: "", patientName: "", history: [] })} className="text-slate-400 hover:text-slate-600"><X className="h-5 w-5" /></button></div>
+            <div className="sticky top-0 bg-white border-b border-slate-200 p-6 flex justify-between items-center z-10"><div><h3 className="text-xl font-bold text-slate-900 flex items-center gap-2"><History className="h-5 w-5" style={{ color: 'var(--theme-primary-text)' }} /> Patient History</h3><p className="text-sm text-slate-500 mt-1">{historyModal.patientName} • {historyModal.phone}</p></div><button onClick={() => setHistoryModal({ open: false, phone: "", patientName: "", history: [] })} className="text-slate-400 hover:text-slate-600"><X className="h-5 w-5" /></button></div>
             <div className="p-6">
               {historyModal.history.length === 0 ? (<div className="text-center py-12 text-slate-500"><Calendar className="h-12 w-12 mx-auto mb-3 opacity-20" /><p>No past records found for this patient.</p></div>) : (
                 <div className="space-y-6">

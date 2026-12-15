@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { LogOut, UserPlus, Users, Phone, XCircle, Clock, Stethoscope, Menu, X, IndianRupee, Globe, Lock, Hourglass, CheckCircle2, DoorOpen, Loader2, AlertTriangle, Ban, CalendarCheck, User, KeyRound, Eye, EyeOff, Mail, ChevronDown, ChevronRight, Settings } from "lucide-react"
 import { toast } from "sonner"
+import { getPalette, applyTheme } from "@/lib/theme"
 
 export default function CompounderDashboard() {
   const router = useRouter()
@@ -30,9 +31,8 @@ export default function CompounderDashboard() {
   const [allowedDoctorIds, setAllowedDoctorIds] = useState<string[] | null>(null)
   const [selectedDoctorId, setSelectedDoctorId] = useState<string | null>(null)
   const [activeSection, setActiveSection] = useState<"queue" | "profile" | "password">("queue")
-  const [settingsOpen, setSettingsOpen] = useState(false) // 👇 collapsed by default
+  const [settingsOpen, setSettingsOpen] = useState(false)
 
-  // 👇 Password change state
   const [passwordForm, setPasswordForm] = useState({ newPassword: "", confirmPassword: "" })
   const [changingPassword, setChangingPassword] = useState(false)
   const [showNewPass, setShowNewPass] = useState(false)
@@ -47,12 +47,10 @@ export default function CompounderDashboard() {
     const manual = dailyStatus[doctorId]
     if (manual === 'arrived') return { status: 'present', label: 'In Chamber (Present)', color: 'green', dot: 'bg-green-500' }
     if (manual === 'left') return { status: 'left', label: 'Left for Day', color: 'red', dot: 'bg-red-500' }
-
     const year = nowTime.getFullYear()
     const month = String(nowTime.getMonth() + 1).padStart(2, "0")
     const day = String(nowTime.getDate()).padStart(2, "0")
     const todayStr = `${year}-${month}-${day}`
-
     const norm = (val: any) => {
       if (!val) return ""
       const s = String(val)
@@ -61,14 +59,11 @@ export default function CompounderDashboard() {
       if (isNaN(d.getTime())) return s
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
     }
-
     const todayRoster = rosters.find((r: any) => r.doctor_id === doctorId && norm(r.date) === todayStr)
     if (!todayRoster) return { status: 'off-duty', label: 'Off Duty Today', color: 'slate', dot: 'bg-slate-300' }
-
     const nowMins = nowTime.getHours() * 60 + nowTime.getMinutes()
     const [sh, sm] = todayRoster.start_time.split(':').map(Number)
     const startMins = sh * 60 + sm
-
     if (nowMins < startMins) return { status: 'expected', label: `Expected ${todayRoster.start_time.slice(0, 5)}`, color: 'amber', dot: 'bg-amber-400' }
     return { status: 'late', label: 'Late — Not Arrived', color: 'red', dot: 'bg-red-500' }
   }
@@ -177,29 +172,25 @@ export default function CompounderDashboard() {
       })
       setNowTime(new Date())
 
-      const { data: clinic } = await supabase.from("clinics").select("is_transactional, require_booking_fee").eq("id", profile.clinic_id).single()
-      if (clinic) setClinicSettings({ is_transactional: clinic.is_transactional !== false, require_booking_fee: clinic.require_booking_fee !== false })
+      // 👇 Fetch and apply compounder theme
+      const { data: clinic } = await supabase.from("clinics").select("compounder_theme").eq("id", profile.clinic_id).single()
+      if (clinic?.compounder_theme) applyTheme(getPalette(clinic.compounder_theme))
+
+      const { data: clinicSettings } = await supabase.from("clinics").select("is_transactional, require_booking_fee").eq("id", profile.clinic_id).single()
+      if (clinicSettings) setClinicSettings({ is_transactional: clinicSettings.is_transactional !== false, require_booking_fee: clinicSettings.require_booking_fee !== false })
 
       await loadAll(supabase, profile.clinic_id, user.id)
       if (cancelled) return setLoading(false)
 
-      chAppts = supabase.channel(`appts-live-comp-${user.id}`)
-        .on("postgres_changes", { event: "*", schema: "public", table: "appointments", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadAll(supabase, profile.clinic_id, user.id))
-        .subscribe()
-      chRoster = supabase.channel(`roster-live-comp-${user.id}`)
-        .on("postgres_changes", { event: "*", schema: "public", table: "roster", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadAll(supabase, profile.clinic_id, user.id))
-        .subscribe()
-      chStatus = supabase.channel(`status-live-comp-${user.id}`)
-        .on("postgres_changes", { event: "*", schema: "public", table: "doctor_daily_status", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadAll(supabase, profile.clinic_id, user.id))
-        .subscribe()
-      chClinic = supabase.channel(`clinic-live-comp-${user.id}`)
-        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
-          setClinicSettings({ is_transactional: payload.new.is_transactional !== false, require_booking_fee: payload.new.require_booking_fee !== false })
-        })
-        .subscribe()
-      chAssignments = supabase.channel(`assignments-live-comp-${user.id}`)
-        .on("postgres_changes", { event: "*", schema: "public", table: "compounder_assignments", filter: `compounder_id=eq.${user.id}` }, () => loadAll(supabase, profile.clinic_id, user.id))
-        .subscribe()
+      chAppts = supabase.channel(`appts-live-comp-${user.id}`).on("postgres_changes", { event: "*", schema: "public", table: "appointments", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadAll(supabase, profile.clinic_id, user.id)).subscribe()
+      chRoster = supabase.channel(`roster-live-comp-${user.id}`).on("postgres_changes", { event: "*", schema: "public", table: "roster", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadAll(supabase, profile.clinic_id, user.id)).subscribe()
+      chStatus = supabase.channel(`status-live-comp-${user.id}`).on("postgres_changes", { event: "*", schema: "public", table: "doctor_daily_status", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadAll(supabase, profile.clinic_id, user.id)).subscribe()
+      chClinic = supabase.channel(`clinic-live-comp-${user.id}`).on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
+        setClinicSettings({ is_transactional: payload.new.is_transactional !== false, require_booking_fee: payload.new.require_booking_fee !== false })
+        // 👇 Live-update theme if superadmin changes it
+        if (payload.new.compounder_theme) applyTheme(getPalette(payload.new.compounder_theme))
+      }).subscribe()
+      chAssignments = supabase.channel(`assignments-live-comp-${user.id}`).on("postgres_changes", { event: "*", schema: "public", table: "compounder_assignments", filter: `compounder_id=eq.${user.id}` }, () => loadAll(supabase, profile.clinic_id, user.id)).subscribe()
 
       clockInterval = setInterval(() => setNowTime(new Date()), 30000)
       setLoading(false)
@@ -216,26 +207,15 @@ export default function CompounderDashboard() {
     }
   }, [])
 
-  // 👇 Change password handler
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
-      toast.error("Passwords do not match")
-      return
-    }
-    if (passwordForm.newPassword.length < 6) {
-      toast.error("Password must be at least 6 characters")
-      return
-    }
+    if (passwordForm.newPassword !== passwordForm.confirmPassword) { toast.error("Passwords do not match"); return }
+    if (passwordForm.newPassword.length < 6) { toast.error("Password must be at least 6 characters"); return }
     setChangingPassword(true)
     const supabase = createClient()
     const { error } = await supabase.auth.updateUser({ password: passwordForm.newPassword })
-    if (error) {
-      toast.error("Failed to change password: " + (error.message || "Unknown error"))
-    } else {
-      toast.success("✅ Password changed successfully")
-      setPasswordForm({ newPassword: "", confirmPassword: "" })
-    }
+    if (error) toast.error("Failed to change password: " + (error.message || "Unknown error"))
+    else { toast.success("✅ Password changed successfully"); setPasswordForm({ newPassword: "", confirmPassword: "" }) }
     setChangingPassword(false)
   }
 
@@ -379,9 +359,9 @@ export default function CompounderDashboard() {
         <div className="p-6 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-3 min-w-0">
             {myProfile.avatar_url ? (
-              <img src={myProfile.avatar_url} alt="Compounder" className="h-10 w-10 rounded-full object-cover border-2 border-purple-500 flex-shrink-0" />
+              <img src={myProfile.avatar_url} alt="Compounder" className="h-10 w-10 rounded-full object-cover border-2 border-[var(--theme-primary-ring)] flex-shrink-0" />
             ) : (
-              <div className="h-10 w-10 rounded-full bg-purple-600 flex items-center justify-center text-white font-bold text-xl flex-shrink-0">
+              <div className="h-10 w-10 rounded-full bg-[var(--theme-primary)] flex items-center justify-center text-white font-bold text-xl flex-shrink-0">
                 {(myProfile.full_name || "C").charAt(0).toUpperCase()}
               </div>
             )}
@@ -394,27 +374,21 @@ export default function CompounderDashboard() {
         </div>
 
         <nav className="flex-1 p-4 space-y-1">
-          {/* Patient Queue */}
-          <button onClick={() => { setActiveSection("queue"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeSection === "queue" ? "bg-purple-600 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+          <button onClick={() => { setActiveSection("queue"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeSection === "queue" ? "bg-[var(--theme-primary)] text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
             <Users className="h-5 w-5" /> Patient Queue
           </button>
 
-          {/* 👇 Settings submenu */}
           <div className="pt-2">
-            <button
-              onClick={() => setSettingsOpen(!settingsOpen)}
-              className={`w-full flex items-center justify-between px-4 py-2 rounded-lg text-xs font-semibold uppercase tracking-wide transition-colors ${isSettingsActive ? "text-white" : "text-slate-500 hover:bg-slate-800 hover:text-slate-300"}`}
-            >
+            <button onClick={() => setSettingsOpen(!settingsOpen)} className={`w-full flex items-center justify-between px-4 py-2 rounded-lg text-xs font-semibold uppercase tracking-wide transition-colors ${isSettingsActive ? "text-white" : "text-slate-500 hover:bg-slate-800 hover:text-slate-300"}`}>
               <span className="flex items-center gap-2"><Settings className="h-4 w-4" /> Settings</span>
               {settingsOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
             </button>
-
             {settingsOpen && (
               <div className="mt-1 space-y-1 pl-2">
-                <button onClick={() => { setActiveSection("profile"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeSection === "profile" ? "bg-purple-600 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+                <button onClick={() => { setActiveSection("profile"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeSection === "profile" ? "bg-[var(--theme-primary)] text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
                   <User className="h-4 w-4" /> Profile
                 </button>
-                <button onClick={() => { setActiveSection("password"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeSection === "password" ? "bg-purple-600 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+                <button onClick={() => { setActiveSection("password"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeSection === "password" ? "bg-[var(--theme-primary)] text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
                   <KeyRound className="h-4 w-4" /> Change Password
                 </button>
               </div>
@@ -432,7 +406,7 @@ export default function CompounderDashboard() {
       <main className="flex-1 overflow-y-auto">
         <header className="bg-white border-b border-slate-200 px-4 md:px-8 py-3 md:py-4 flex justify-between items-center sticky top-0 z-30">
           <div className="flex items-center gap-3">
-            <button onClick={() => setSidebarOpen(true)} className="md:hidden text-slate-700 hover:text-purple-600"><Menu className="h-6 w-6" /></button>
+            <button onClick={() => setSidebarOpen(true)} className="md:hidden text-slate-700 hover:text-[var(--theme-primary-text)]"><Menu className="h-6 w-6" /></button>
             <div>
               <h2 className="text-lg md:text-xl font-bold text-slate-900">
                 {activeSection === "queue" ? "Patient Queue" : activeSection === "profile" ? "My Profile" : "Change Password"}
@@ -456,10 +430,9 @@ export default function CompounderDashboard() {
         <div className="p-4 md:p-8 max-w-7xl mx-auto">
           {activeSection === "queue" && (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 md:gap-8">
-              {/* Add Patient */}
               <Card className="lg:col-span-1 h-fit">
                 <CardHeader>
-                  <CardTitle className="flex items-center gap-2"><UserPlus className="h-5 w-5 text-purple-600" /> Add Patient</CardTitle>
+                  <CardTitle className="flex items-center gap-2"><UserPlus className="h-5 w-5" style={{ color: 'var(--theme-primary-text)' }} /> Add Patient</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <form onSubmit={handleAddPatient} className="space-y-4">
@@ -468,7 +441,7 @@ export default function CompounderDashboard() {
                     <div><Label className="text-xs">Alternative Number (Optional)</Label><Input type="tel" inputMode="numeric" maxLength={10} value={form.altPhone} onChange={e => setForm({ ...form, altPhone: e.target.value.replace(/\D/g, "") })} placeholder="9876543210" /></div>
                     <div>
                       <Label className="text-xs">Select Doctor *</Label>
-                      <select value={form.doctorId} onChange={e => setForm({ ...form, doctorId: e.target.value })} required className="w-full border border-slate-200 rounded-md px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-purple-500">
+                      <select value={form.doctorId} onChange={e => setForm({ ...form, doctorId: e.target.value })} required className="w-full border border-slate-200 rounded-md px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary-ring)]">
                         <option value="" disabled>Choose a doctor</option>
                         {doctors.map((doc: any) => {
                           const st = getDoctorStatus(doc.id)
@@ -486,30 +459,29 @@ export default function CompounderDashboard() {
 
                     {clinicSettings.is_transactional && selectedFormDoctor && (
                       <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
-                        <p className="text-xs font-semibold text-slate-700 flex items-center gap-1"><IndianRupee className="h-3 w-3 text-purple-600" /> Counter Payment (collected now)</p>
+                        <p className="text-xs font-semibold text-slate-700 flex items-center gap-1"><IndianRupee className="h-3 w-3" style={{ color: 'var(--theme-primary-text)' }} /> Counter Payment (collected now)</p>
                         {bookingApplicable && (
                           <label className="flex items-center justify-between p-2.5 bg-white rounded-md border border-slate-200 cursor-pointer">
                             <span className="text-xs font-medium text-slate-700">Booking Fee</span>
-                            <span className="flex items-center gap-2"><span className="text-xs font-bold text-slate-900">₹100</span><input type="checkbox" checked={form.payBooking} onChange={e => setForm({ ...form, payBooking: e.target.checked })} className="h-4 w-4 accent-purple-600" /></span>
+                            <span className="flex items-center gap-2"><span className="text-xs font-bold text-slate-900">₹100</span><input type="checkbox" checked={form.payBooking} onChange={e => setForm({ ...form, payBooking: e.target.checked })} className="h-4 w-4" /></span>
                           </label>
                         )}
                         <label className="flex items-center justify-between p-2.5 bg-white rounded-md border border-slate-200 cursor-pointer">
                           <span className="text-xs font-medium text-slate-700">Consultation Fee</span>
-                          <span className="flex items-center gap-2"><span className="text-xs font-bold text-slate-900">₹{selectedFormDoctor.consultation_fee || 0}</span><input type="checkbox" checked={form.payConsult} onChange={e => setForm({ ...form, payConsult: e.target.checked })} className="h-4 w-4 accent-purple-600" /></span>
+                          <span className="flex items-center gap-2"><span className="text-xs font-bold text-slate-900">₹{selectedFormDoctor.consultation_fee || 0}</span><input type="checkbox" checked={form.payConsult} onChange={e => setForm({ ...form, payConsult: e.target.checked })} className="h-4 w-4" /></span>
                         </label>
                         <div className="flex items-center justify-between pt-1 border-t border-slate-200">
                           <span className="text-xs font-semibold text-slate-600">Collected now</span>
-                          <span className="text-sm font-bold text-purple-700">₹{collectedNow}</span>
+                          <span className="text-sm font-bold" style={{ color: 'var(--theme-primary-text)' }}>₹{collectedNow}</span>
                         </div>
                       </div>
                     )}
 
-                    <Button type="submit" className="w-full bg-purple-600 hover:bg-purple-700"><UserPlus className="mr-2 h-4 w-4" /> Add to Queue</Button>
+                    <Button type="submit" className="w-full text-white" style={{ backgroundColor: 'var(--theme-primary)' }}><UserPlus className="mr-2 h-4 w-4" /> Add to Queue</Button>
                   </form>
                 </CardContent>
               </Card>
 
-              {/* Doctor board */}
               <div className="lg:col-span-2 space-y-5">
                 {doctors.length === 0 ? (
                   <Card><CardContent className="py-10 text-center text-slate-500">No doctors assigned to you.</CardContent></Card>
@@ -540,7 +512,7 @@ export default function CompounderDashboard() {
                           <button
                             key={doc.id}
                             onClick={() => setSelectedDoctorId(doc.id)}
-                            className={`text-left p-3 rounded-xl border-2 transition-all hover:shadow-sm ${cardBg} ${active ? 'ring-2 ring-purple-500 ring-offset-1' : ''}`}
+                            className={`text-left p-3 rounded-xl border-2 transition-all hover:shadow-sm ${cardBg} ${active ? 'ring-2 ring-[var(--theme-primary-ring)] ring-offset-1' : ''}`}
                           >
                             <div className="flex items-center gap-2 mb-1.5">
                               <span className="relative h-9 w-9 rounded-full overflow-hidden bg-white ring-1 ring-black/5 flex-shrink-0">
@@ -581,9 +553,9 @@ export default function CompounderDashboard() {
                         <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                           <div className="flex items-center gap-3 min-w-0">
                             {selectedDoctor.avatar ? (
-                              <img src={selectedDoctor.avatar} alt={selectedDoctor.name} className="h-12 w-12 rounded-full object-cover border-2 border-purple-100 flex-shrink-0" />
+                              <img src={selectedDoctor.avatar} alt={selectedDoctor.name} className="h-12 w-12 rounded-full object-cover border-2 flex-shrink-0" style={{ borderColor: 'var(--theme-primary-border)' }} />
                             ) : (
-                              <div className="h-12 w-12 rounded-full bg-purple-100 flex items-center justify-center text-purple-700 flex-shrink-0"><Stethoscope className="h-5 w-5" /></div>
+                              <div className="h-12 w-12 rounded-full flex items-center justify-center flex-shrink-0" style={{ backgroundColor: 'var(--theme-primary-light)', color: 'var(--theme-primary-text)' }}><Stethoscope className="h-5 w-5" /></div>
                             )}
                             <div className="min-w-0">
                               <p className="font-bold text-slate-900 truncate">{selectedDoctor.name || "Doctor"}</p>
@@ -704,12 +676,11 @@ export default function CompounderDashboard() {
             </div>
           )}
 
-          {/* 👇 PROFILE sub-tab */}
           {activeSection === "profile" && (
             <div className="max-w-2xl mx-auto">
               <Card className="border-slate-200">
                 <CardHeader>
-                  <CardTitle className="flex items-center gap-2"><User className="h-5 w-5 text-purple-600" /> My Profile</CardTitle>
+                  <CardTitle className="flex items-center gap-2"><User className="h-5 w-5" style={{ color: 'var(--theme-primary-text)' }} /> My Profile</CardTitle>
                   <p className="text-sm text-slate-500">Your personal details.</p>
                 </CardHeader>
                 <CardContent className="space-y-5">
@@ -718,7 +689,7 @@ export default function CompounderDashboard() {
                       {myProfile.avatar_url ? (
                         <img src={myProfile.avatar_url} alt="Profile" className="h-20 w-20 rounded-full object-cover border-4 border-white shadow-md" />
                       ) : (
-                        <div className="h-20 w-20 rounded-full bg-gradient-to-br from-purple-600 to-purple-700 flex items-center justify-center text-white font-bold text-2xl border-4 border-white shadow-md">
+                        <div className="h-20 w-20 rounded-full flex items-center justify-center text-white font-bold text-2xl border-4 border-white shadow-md" style={{ background: `linear-gradient(to bottom right, var(--theme-primary), var(--theme-primary-hover))` }}>
                           {(myProfile.full_name || "C").charAt(0).toUpperCase()}
                         </div>
                       )}
@@ -731,14 +702,14 @@ export default function CompounderDashboard() {
 
                   <div className="space-y-0 divide-y divide-slate-100">
                     <div className="flex items-start gap-3 py-3">
-                      <span className="h-9 w-9 rounded-full bg-purple-50 flex items-center justify-center text-purple-600 flex-shrink-0"><Mail className="h-4 w-4" /></span>
+                      <span className="h-9 w-9 rounded-full bg-[var(--theme-primary-light)] flex items-center justify-center flex-shrink-0" style={{ color: 'var(--theme-primary-text)' }}><Mail className="h-4 w-4" /></span>
                       <div className="min-w-0 flex-1">
                         <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Email</p>
                         <p className="text-sm text-slate-800 font-medium mt-0.5 break-words">{myProfile.email || "—"}</p>
                       </div>
                     </div>
                     <div className="flex items-start gap-3 py-3">
-                      <span className="h-9 w-9 rounded-full bg-purple-50 flex items-center justify-center text-purple-600 flex-shrink-0"><Phone className="h-4 w-4" /></span>
+                      <span className="h-9 w-9 rounded-full bg-[var(--theme-primary-light)] flex items-center justify-center flex-shrink-0" style={{ color: 'var(--theme-primary-text)' }}><Phone className="h-4 w-4" /></span>
                       <div className="min-w-0 flex-1">
                         <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Phone</p>
                         <p className="text-sm text-slate-800 font-medium mt-0.5 break-words">{myProfile.phone || "—"}</p>
@@ -755,13 +726,12 @@ export default function CompounderDashboard() {
             </div>
           )}
 
-          {/* 👇 CHANGE PASSWORD sub-tab */}
           {activeSection === "password" && (
             <div className="max-w-2xl mx-auto">
               <Card className="border-slate-200">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
-                    <KeyRound className="h-5 w-5 text-purple-600" /> Change Password
+                    <KeyRound className="h-5 w-5" style={{ color: 'var(--theme-primary-text)' }} /> Change Password
                   </CardTitle>
                   <p className="text-sm text-slate-500">Update your login password. Minimum 6 characters required.</p>
                 </CardHeader>
@@ -774,33 +744,16 @@ export default function CompounderDashboard() {
                     <div>
                       <Label className="text-sm font-medium text-slate-700">New Password *</Label>
                       <div className="relative mt-1">
-                        <Input
-                          type={showNewPass ? "text" : "password"}
-                          value={passwordForm.newPassword}
-                          onChange={e => setPasswordForm({ ...passwordForm, newPassword: e.target.value })}
-                          placeholder="Enter new password (min 6 chars)"
-                          minLength={6}
-                          required
-                          className="pr-10"
-                        />
+                        <Input type={showNewPass ? "text" : "password"} value={passwordForm.newPassword} onChange={e => setPasswordForm({ ...passwordForm, newPassword: e.target.value })} placeholder="Enter new password (min 6 chars)" minLength={6} required className="pr-10" />
                         <button type="button" onClick={() => setShowNewPass(!showNewPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
                           {showNewPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                         </button>
                       </div>
                     </div>
-
                     <div>
                       <Label className="text-sm font-medium text-slate-700">Confirm Password *</Label>
                       <div className="relative mt-1">
-                        <Input
-                          type={showConfirmPass ? "text" : "password"}
-                          value={passwordForm.confirmPassword}
-                          onChange={e => setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })}
-                          placeholder="Re-enter new password"
-                          minLength={6}
-                          required
-                          className="pr-10"
-                        />
+                        <Input type={showConfirmPass ? "text" : "password"} value={passwordForm.confirmPassword} onChange={e => setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })} placeholder="Re-enter new password" minLength={6} required className="pr-10" />
                         <button type="button" onClick={() => setShowConfirmPass(!showConfirmPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
                           {showConfirmPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                         </button>
@@ -812,18 +765,12 @@ export default function CompounderDashboard() {
                         <p className="text-xs text-green-600 mt-1.5 flex items-center gap-1"><CheckCircle2 className="h-3 w-3" /> Passwords match</p>
                       )}
                     </div>
-
                     <div className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-700">
                       <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" />
                       <span>After changing your password, you will remain logged in. Use the new password the next time you sign in.</span>
                     </div>
-
                     <div className="flex justify-end pt-2 border-t border-slate-100">
-                      <Button
-                        type="submit"
-                        disabled={changingPassword || passwordForm.newPassword !== passwordForm.confirmPassword || passwordForm.newPassword.length < 6}
-                        className="bg-purple-600 hover:bg-purple-700"
-                      >
+                      <Button type="submit" disabled={changingPassword || passwordForm.newPassword !== passwordForm.confirmPassword || passwordForm.newPassword.length < 6} className="text-white" style={{ backgroundColor: 'var(--theme-primary)' }}>
                         {changingPassword ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Changing...</> : <><KeyRound className="mr-2 h-4 w-4" /> Change Password</>}
                       </Button>
                     </div>
