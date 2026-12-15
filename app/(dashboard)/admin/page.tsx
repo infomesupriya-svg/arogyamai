@@ -1074,8 +1074,38 @@ export default function AdminDashboard() {
                 </CardHeader>
                 <CardContent className="space-y-5">
                   <ThemePicker label="👤 Admin Dashboard Theme" value={themeAdmin} onChange={setThemeAdmin} customHex={customAdminHex} onCustomHexChange={setCustomAdminHex} />
-                  <ThemePicker label="🩺 Doctor Dashboard Theme" value={themeDoctor} onChange={setThemeDoctor} customHex={customDoctorHex} onCustomHexChange={setCustomDoctorHex} />
-                  <ThemePicker label="💊 Compounder Dashboard Theme" value={themeCompounder} onChange={setThemeCompounder} customHex={customCompounderHex} onCustomHexChange={setCustomCompounderHex} />
+<ThemePicker label="🩺 Doctor Dashboard Theme" value={themeDoctor} onChange={setThemeDoctor} customHex={customDoctorHex} onCustomHexChange={setCustomDoctorHex} />
+<ThemePicker label="💊 Compounder Dashboard Theme" value={themeCompounder} onChange={setThemeCompounder} customHex={customCompounderHex} onCustomHexChange={setCustomCompounderHex} />
+
+{/* 👇 SIDEBAR THEME PICKER */}
+<div className="p-4 bg-slate-50 rounded-lg border border-slate-200">
+  <div className="flex items-center justify-between mb-3">
+    <h4 className="text-sm font-semibold text-slate-900">🎨 Sidebar (Menubar) Theme</h4>
+    <div className="flex items-center gap-2">
+      <div className="h-6 w-6 rounded-full border-2 border-white shadow-sm" style={{ backgroundColor: SIDEBAR_PRESETS[sidebarTheme].bg }} />
+      <span className="text-xs font-mono text-slate-500">{sidebarTheme}</span>
+    </div>
+  </div>
+  <div className="grid grid-cols-4 gap-2">
+    {(Object.keys(SIDEBAR_PRESETS) as SidebarKey[]).map((key) => {
+      const preset = SIDEBAR_PRESETS[key]
+      const isActive = sidebarTheme === key
+      return (
+        <button
+          key={key}
+          type="button"
+          onClick={() => setSidebarTheme(key)}
+          className={`relative flex flex-col items-center gap-1 p-2 rounded-lg border-2 transition-all ${isActive ? 'border-slate-900 bg-white shadow-sm' : 'border-transparent bg-white hover:border-slate-200'}`}
+        >
+          <div className="h-8 w-8 rounded-full border-2 border-white shadow-sm" style={{ backgroundColor: preset.bg }} />
+          <span className="text-[10px] font-medium text-slate-600 capitalize">{key}</span>
+          {isActive && <Check className="absolute top-1 right-1 h-3 w-3 text-slate-900" />}
+        </button>
+      )
+    })}
+  </div>
+  <p className="text-[10px] text-slate-500 mt-2">Always dark. Pick the shade that matches your brand.</p>
+</div>
                   <SidebarPicker />
                   <div className="flex items-center justify-between pt-4 border-t border-slate-200">
                     <p className="text-xs text-slate-500"><Info className="h-3 w-3 inline mr-1" /> Preview: your admin dashboard updates live. Doctor & compounder dashboards update on their next refresh.</p>
