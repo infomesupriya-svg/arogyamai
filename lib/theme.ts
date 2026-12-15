@@ -1,5 +1,3 @@
-// lib/theme.ts
-
 export type ThemeKey =
   | "purple" | "blue" | "emerald" | "rose" | "amber"
   | "indigo" | "teal" | "slate" | "custom";
@@ -23,6 +21,7 @@ export interface SidebarPalette {
   border: string;
   hover: string;
   muted: string;
+  label: string;
 }
 
 export const THEME_PRESETS: Record<Exclude<ThemeKey, "custom">, ThemePalette> = {
@@ -61,14 +60,14 @@ export const THEME_PRESETS: Record<Exclude<ThemeKey, "custom">, ThemePalette> = 
 };
 
 export const SIDEBAR_PRESETS: Record<SidebarKey, SidebarPalette> = {
-  slate:   { bg: "#0f172a", border: "#1e293b", hover: "#1e293b", muted: "#94a3b8" },
-  zinc:    { bg: "#18181b", border: "#27272a", hover: "#27272a", muted: "#a1a1aa" },
-  neutral: { bg: "#171717", border: "#262626", hover: "#262626", muted: "#a3a3a3" },
-  stone:   { bg: "#1c1917", border: "#292524", hover: "#292524", muted: "#a8a29e" },
-  gray:    { bg: "#111827", border: "#1f2937", hover: "#1f2937", muted: "#9ca3af" },
-  navy:    { bg: "#172554", border: "#1e3a8a", hover: "#1e3a8a", muted: "#93c5fd" },
-  plum:    { bg: "#3b0764", border: "#581c87", hover: "#581c87", muted: "#d8b4fe" },
-  forest:  { bg: "#052e16", border: "#14532d", hover: "#14532d", muted: "#86efac" },
+  slate:   { bg: "#0f172a", border: "#1e293b", hover: "#1e293b", muted: "#94a3b8", label: "Slate" },
+  zinc:    { bg: "#18181b", border: "#27272a", hover: "#27272a", muted: "#a1a1aa", label: "Zinc" },
+  neutral: { bg: "#171717", border: "#262626", hover: "#262626", muted: "#a3a3a3", label: "Charcoal" },
+  stone:   { bg: "#1c1917", border: "#292524", hover: "#292524", muted: "#a8a29e", label: "Umber" },
+  gray:    { bg: "#111827", border: "#1f2937", hover: "#1f2937", muted: "#9ca3af", label: "Graphite" },
+  navy:    { bg: "#172554", border: "#1e3a8a", hover: "#1e3a8a", muted: "#93c5fd", label: "Midnight" },
+  plum:    { bg: "#3b0764", border: "#581c87", hover: "#581c87", muted: "#d8b4fe", label: "Plum" },
+  forest:  { bg: "#052e16", border: "#14532d", hover: "#14532d", muted: "#86efac", label: "Forest" },
 };
 
 export function getPalette(theme: ThemeKey | string, customHex?: string): ThemePalette {

@@ -54,14 +54,17 @@ export default function AdminDashboard() {
   const [clinicData, setClinicData] = useState({
     name: "", address: "", token_prefix: "A",
     require_booking_fee: true, is_transactional: true,
-    admin_theme: "purple", doctor_theme: "blue", compounder_theme: "purple", sidebar_theme: "slate",
+    admin_theme: "purple", doctor_theme: "blue", compounder_theme: "purple",
+    admin_sidebar_theme: "slate", doctor_sidebar_theme: "slate", compounder_sidebar_theme: "slate",
   })
   const [savingSettings, setSavingSettings] = useState(false)
 
   const [themeAdmin, setThemeAdmin] = useState<ThemeKey>("purple")
   const [themeDoctor, setThemeDoctor] = useState<ThemeKey>("blue")
   const [themeCompounder, setThemeCompounder] = useState<ThemeKey>("purple")
-  const [sidebarTheme, setSidebarTheme] = useState<SidebarKey>("slate")
+  const [sidebarAdmin, setSidebarAdmin] = useState<SidebarKey>("slate")
+  const [sidebarDoctor, setSidebarDoctor] = useState<SidebarKey>("slate")
+  const [sidebarCompounder, setSidebarCompounder] = useState<SidebarKey>("slate")
   const [customAdminHex, setCustomAdminHex] = useState("#7c3aed")
   const [customDoctorHex, setCustomDoctorHex] = useState("#2563eb")
   const [customCompounderHex, setCustomCompounderHex] = useState("#7c3aed")
@@ -177,18 +180,18 @@ export default function AdminDashboard() {
         const aTheme = clinic.admin_theme || "purple"
         const dTheme = clinic.doctor_theme || "blue"
         const cTheme = clinic.compounder_theme || "purple"
-        const sTheme = clinic.sidebar_theme || "slate"
+        const aSide = clinic.admin_sidebar_theme || "slate"
+        const dSide = clinic.doctor_sidebar_theme || "slate"
+        const cSide = clinic.compounder_sidebar_theme || "slate"
         setClinicData({
           name: clinic.name || "", address: clinic.address || "", token_prefix: clinic.token_prefix || "A",
           require_booking_fee: clinic.require_booking_fee !== false, is_transactional: clinic.is_transactional !== false,
-          admin_theme: aTheme, doctor_theme: dTheme, compounder_theme: cTheme, sidebar_theme: sTheme,
+          admin_theme: aTheme, doctor_theme: dTheme, compounder_theme: cTheme,
+          admin_sidebar_theme: aSide, doctor_sidebar_theme: dSide, compounder_sidebar_theme: cSide,
         })
-        setThemeAdmin(aTheme as ThemeKey)
-        setThemeDoctor(dTheme as ThemeKey)
-        setThemeCompounder(cTheme as ThemeKey)
-        setSidebarTheme(sTheme as SidebarKey)
-        applyTheme(getPalette(aTheme))
-        applySidebarTheme(sTheme as SidebarKey)
+        setThemeAdmin(aTheme as ThemeKey); setThemeDoctor(dTheme as ThemeKey); setThemeCompounder(cTheme as ThemeKey)
+        setSidebarAdmin(aSide as SidebarKey); setSidebarDoctor(dSide as SidebarKey); setSidebarCompounder(cSide as SidebarKey)
+        applyTheme(getPalette(aTheme)); applySidebarTheme(aSide as SidebarKey)
       }
     } catch (error) { console.error("❌ loadData error:", error) } finally { setLoading(false) }
   }
@@ -221,19 +224,19 @@ export default function AdminDashboard() {
           const aTheme = payload.new.admin_theme || "purple"
           const dTheme = payload.new.doctor_theme || "blue"
           const cTheme = payload.new.compounder_theme || "purple"
-          const sTheme = payload.new.sidebar_theme || "slate"
+          const aSide = payload.new.admin_sidebar_theme || "slate"
+          const dSide = payload.new.doctor_sidebar_theme || "slate"
+          const cSide = payload.new.compounder_sidebar_theme || "slate"
           setEmergency(!!payload.new.emergency_mode)
           setClinicData(prev => ({
             ...prev, name: payload.new.name, address: payload.new.address, token_prefix: payload.new.token_prefix,
             require_booking_fee: payload.new.require_booking_fee !== false, is_transactional: payload.new.is_transactional !== false,
-            admin_theme: aTheme, doctor_theme: dTheme, compounder_theme: cTheme, sidebar_theme: sTheme,
+            admin_theme: aTheme, doctor_theme: dTheme, compounder_theme: cTheme,
+            admin_sidebar_theme: aSide, doctor_sidebar_theme: dSide, compounder_sidebar_theme: cSide,
           }))
-          applyTheme(getPalette(aTheme))
-          applySidebarTheme(sTheme as SidebarKey)
-          setThemeAdmin(aTheme as ThemeKey)
-          setThemeDoctor(dTheme as ThemeKey)
-          setThemeCompounder(cTheme as ThemeKey)
-          setSidebarTheme(sTheme as SidebarKey)
+          setThemeAdmin(aTheme as ThemeKey); setThemeDoctor(dTheme as ThemeKey); setThemeCompounder(cTheme as ThemeKey)
+          setSidebarAdmin(aSide as SidebarKey); setSidebarDoctor(dSide as SidebarKey); setSidebarCompounder(cSide as SidebarKey)
+          applyTheme(getPalette(aTheme)); applySidebarTheme(aSide as SidebarKey)
         }).subscribe()
       ch3 = supabase.channel(`roster-live-admin-${user.id}`)
         .on("postgres_changes", { event: "*", schema: "public", table: "roster", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id)).subscribe()
@@ -257,14 +260,13 @@ export default function AdminDashboard() {
     setSavingTheme(true)
     const supabase = createClient()
     const { error } = await supabase.from("clinics").update({
-      admin_theme: themeAdmin, doctor_theme: themeDoctor,
-      compounder_theme: themeCompounder, sidebar_theme: sidebarTheme,
+      admin_theme: themeAdmin, doctor_theme: themeDoctor, compounder_theme: themeCompounder,
+      admin_sidebar_theme: sidebarAdmin, doctor_sidebar_theme: sidebarDoctor, compounder_sidebar_theme: sidebarCompounder,
     }).eq("id", clinicId)
     if (error) toast.error("Failed to save theme: " + error.message)
     else {
-      toast.success("🎨 Theme colors updated")
-      applyTheme(getPalette(themeAdmin))
-      applySidebarTheme(sidebarTheme)
+      toast.success("🎨 Theme colors updated — all dashboards refreshed")
+      applyTheme(getPalette(themeAdmin)); applySidebarTheme(sidebarAdmin)
     }
     setSavingTheme(false)
   }
@@ -578,34 +580,32 @@ export default function AdminDashboard() {
     )
   }
 
-  const SidebarPicker = () => {
-    return (
-      <div className="p-4 bg-slate-50 rounded-lg border border-slate-200">
-        <div className="flex items-center justify-between mb-3">
-          <h4 className="text-sm font-semibold text-slate-900">🎨 Sidebar (Menubar) Theme</h4>
-          <div className="flex items-center gap-2">
-            <div className="h-6 w-6 rounded-full border-2 border-white shadow-sm" style={{ backgroundColor: SIDEBAR_PRESETS[sidebarTheme].bg }} />
-            <span className="text-xs font-mono text-slate-500">{sidebarTheme}</span>
-          </div>
+  const SidebarPicker = ({ label, value, onChange }: { label: string; value: SidebarKey; onChange: (v: SidebarKey) => void }) => (
+    <div className="p-4 bg-slate-50 rounded-lg border border-slate-200">
+      <div className="flex items-center justify-between mb-3">
+        <h4 className="text-sm font-semibold text-slate-900">{label}</h4>
+        <div className="flex items-center gap-2">
+          <div className="h-6 w-6 rounded-full border-2 border-white shadow-sm" style={{ backgroundColor: SIDEBAR_PRESETS[value].bg }} />
+          <span className="text-xs font-mono text-slate-500">{SIDEBAR_PRESETS[value].label}</span>
         </div>
-        <div className="grid grid-cols-4 gap-2">
-          {(Object.keys(SIDEBAR_PRESETS) as SidebarKey[]).map((key) => {
-            const preset = SIDEBAR_PRESETS[key]
-            const isActive = sidebarTheme === key
-            return (
-              <button key={key} type="button" onClick={() => setSidebarTheme(key)}
-                className={`relative flex flex-col items-center gap-1 p-2 rounded-lg border-2 transition-all ${isActive ? 'border-slate-900 bg-white shadow-sm' : 'border-transparent bg-white hover:border-slate-200'}`}>
-                <div className="h-8 w-8 rounded-full border-2 border-white shadow-sm" style={{ backgroundColor: preset.bg }} />
-                <span className="text-[10px] font-medium text-slate-600 capitalize">{key}</span>
-                {isActive && <Check className="absolute top-1 right-1 h-3 w-3 text-slate-900" />}
-              </button>
-            )
-          })}
-        </div>
-        <p className="text-[10px] text-slate-500 mt-2">Always dark. Pick the shade that matches your brand.</p>
       </div>
-    )
-  }
+      <div className="grid grid-cols-4 gap-2">
+        {(Object.keys(SIDEBAR_PRESETS) as SidebarKey[]).map((key) => {
+          const preset = SIDEBAR_PRESETS[key]
+          const isActive = value === key
+          return (
+            <button key={key} type="button" onClick={() => onChange(key)}
+              className={`relative flex flex-col items-center gap-1 p-2 rounded-lg border-2 transition-all ${isActive ? 'border-slate-900 bg-white shadow-sm' : 'border-transparent bg-white hover:border-slate-200'}`}>
+              <div className="h-8 w-8 rounded-full border-2 border-white shadow-sm" style={{ backgroundColor: preset.bg }} />
+              <span className="text-[10px] font-medium text-slate-600">{preset.label}</span>
+              {isActive && <Check className="absolute top-1 right-1 h-3 w-3 text-slate-900" />}
+            </button>
+          )
+        })}
+      </div>
+      <p className="text-[10px] text-slate-500 mt-2">Always dark. Pick the shade that matches your brand.</p>
+    </div>
+  )
 
   const adminPalette = getPalette(clinicData.admin_theme as ThemeKey)
   const primaryBg = adminPalette.primary
@@ -1066,49 +1066,27 @@ export default function AdminDashboard() {
           )}
 
           {activeTab === "theme" && (
-            <div className="max-w-3xl mx-auto space-y-6">
+            <div className="max-w-5xl mx-auto space-y-6">
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2"><Palette className="h-5 w-5" style={{ color: primaryText }} /> Dashboard Theme Colors</CardTitle>
-                  <CardDescription>Choose a color theme for each role's dashboard. Changes apply instantly to your own view and will reflect on doctor/compounder dashboards on their next page load.</CardDescription>
+                  <CardDescription>Each role has its own dashboard + sidebar theme. Saving updates your view instantly and pushes to doctor & compounder dashboards in realtime.</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-5">
-                  <ThemePicker label="👤 Admin Dashboard Theme" value={themeAdmin} onChange={setThemeAdmin} customHex={customAdminHex} onCustomHexChange={setCustomAdminHex} />
-<ThemePicker label="🩺 Doctor Dashboard Theme" value={themeDoctor} onChange={setThemeDoctor} customHex={customDoctorHex} onCustomHexChange={setCustomDoctorHex} />
-<ThemePicker label="💊 Compounder Dashboard Theme" value={themeCompounder} onChange={setThemeCompounder} customHex={customCompounderHex} onCustomHexChange={setCustomCompounderHex} />
-
-{/* 👇 SIDEBAR THEME PICKER */}
-<div className="p-4 bg-slate-50 rounded-lg border border-slate-200">
-  <div className="flex items-center justify-between mb-3">
-    <h4 className="text-sm font-semibold text-slate-900">🎨 Sidebar (Menubar) Theme</h4>
-    <div className="flex items-center gap-2">
-      <div className="h-6 w-6 rounded-full border-2 border-white shadow-sm" style={{ backgroundColor: SIDEBAR_PRESETS[sidebarTheme].bg }} />
-      <span className="text-xs font-mono text-slate-500">{sidebarTheme}</span>
-    </div>
-  </div>
-  <div className="grid grid-cols-4 gap-2">
-    {(Object.keys(SIDEBAR_PRESETS) as SidebarKey[]).map((key) => {
-      const preset = SIDEBAR_PRESETS[key]
-      const isActive = sidebarTheme === key
-      return (
-        <button
-          key={key}
-          type="button"
-          onClick={() => setSidebarTheme(key)}
-          className={`relative flex flex-col items-center gap-1 p-2 rounded-lg border-2 transition-all ${isActive ? 'border-slate-900 bg-white shadow-sm' : 'border-transparent bg-white hover:border-slate-200'}`}
-        >
-          <div className="h-8 w-8 rounded-full border-2 border-white shadow-sm" style={{ backgroundColor: preset.bg }} />
-          <span className="text-[10px] font-medium text-slate-600 capitalize">{key}</span>
-          {isActive && <Check className="absolute top-1 right-1 h-3 w-3 text-slate-900" />}
-        </button>
-      )
-    })}
-  </div>
-  <p className="text-[10px] text-slate-500 mt-2">Always dark. Pick the shade that matches your brand.</p>
-</div>
-                  <SidebarPicker />
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <ThemePicker label="👤 Admin Dashboard" value={themeAdmin} onChange={setThemeAdmin} customHex={customAdminHex} onCustomHexChange={setCustomAdminHex} />
+                    <SidebarPicker label="🎨 Admin Sidebar" value={sidebarAdmin} onChange={setSidebarAdmin} />
+                  </div>
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <ThemePicker label="🩺 Doctor Dashboard" value={themeDoctor} onChange={setThemeDoctor} customHex={customDoctorHex} onCustomHexChange={setCustomDoctorHex} />
+                    <SidebarPicker label="🎨 Doctor Sidebar" value={sidebarDoctor} onChange={setSidebarDoctor} />
+                  </div>
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <ThemePicker label="💊 Compounder Dashboard" value={themeCompounder} onChange={setThemeCompounder} customHex={customCompounderHex} onCustomHexChange={setCustomCompounderHex} />
+                    <SidebarPicker label="🎨 Compounder Sidebar" value={sidebarCompounder} onChange={setSidebarCompounder} />
+                  </div>
                   <div className="flex items-center justify-between pt-4 border-t border-slate-200">
-                    <p className="text-xs text-slate-500"><Info className="h-3 w-3 inline mr-1" /> Preview: your admin dashboard updates live. Doctor & compounder dashboards update on their next refresh.</p>
+                    <p className="text-xs text-slate-500"><Info className="h-3 w-3 inline mr-1" /> Changes apply to your dashboard instantly and to all others on save.</p>
                     <Button onClick={handleSaveTheme} disabled={savingTheme} className="text-white" style={{ backgroundColor: primaryBg }}>
                       {savingTheme ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...</> : <><Palette className="mr-2 h-4 w-4" /> Save Theme</>}
                     </Button>

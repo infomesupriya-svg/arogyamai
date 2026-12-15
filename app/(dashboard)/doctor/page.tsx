@@ -54,6 +54,7 @@ export default function DoctorDashboard() {
     const supabase = createClient()
     let cancelled = false
     let realtimeChannel: any = null
+    let clinicChannel: any = null
 
     const fetchQueueData = async (cId: string, docId: string) => {
       const today = new Date()
@@ -77,9 +78,9 @@ export default function DoctorDashboard() {
       if (!profile || profile.role !== "doctor") { router.replace("/login"); return }
       setClinicId(profile.clinic_id)
 
-      const { data: clinic } = await supabase.from("clinics").select("doctor_theme, sidebar_theme").eq("id", profile.clinic_id).single()
+      const { data: clinic } = await supabase.from("clinics").select("doctor_theme, doctor_sidebar_theme").eq("id", profile.clinic_id).single()
       if (clinic?.doctor_theme) applyTheme(getPalette(clinic.doctor_theme))
-      if (clinic?.sidebar_theme) applySidebarTheme(clinic.sidebar_theme as SidebarKey)
+      if (clinic?.doctor_sidebar_theme) applySidebarTheme(clinic.doctor_sidebar_theme as SidebarKey)
 
       const { data: doctor } = await supabase.from("doctors").select("*").eq("user_id", user.id).eq("clinic_id", profile.clinic_id).single()
       if (!doctor) { toast.error("Doctor profile not found."); setLoading(false); return }
@@ -99,10 +100,20 @@ export default function DoctorDashboard() {
       realtimeChannel = supabase.channel(`doctor-queue-${user.id}`)
         .on("postgres_changes", { event: "*", schema: "public", table: "appointments", filter: `clinic_id=eq.${profile.clinic_id}` }, () => fetchQueueData(profile.clinic_id, doctor.id))
         .subscribe()
+      clinicChannel = supabase.channel(`clinic-live-doc-${user.id}`)
+        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
+          if (payload.new.doctor_theme) applyTheme(getPalette(payload.new.doctor_theme))
+          if (payload.new.doctor_sidebar_theme) applySidebarTheme(payload.new.doctor_sidebar_theme as SidebarKey)
+        })
+        .subscribe()
       setLoading(false)
     }
     setup()
-    return () => { cancelled = true; if (realtimeChannel) supabase.removeChannel(realtimeChannel) }
+    return () => {
+      cancelled = true
+      if (realtimeChannel) supabase.removeChannel(realtimeChannel)
+      if (clinicChannel) supabase.removeChannel(clinicChannel)
+    }
   }, [])
 
   const groupedHistory = (() => {

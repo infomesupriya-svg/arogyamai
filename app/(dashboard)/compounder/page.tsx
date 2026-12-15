@@ -172,11 +172,11 @@ export default function CompounderDashboard() {
       })
       setNowTime(new Date())
 
-      const { data: clinic } = await supabase.from("clinics").select("is_transactional, require_booking_fee, compounder_theme, sidebar_theme").eq("id", profile.clinic_id).single()
+      const { data: clinic } = await supabase.from("clinics").select("is_transactional, require_booking_fee, compounder_theme, compounder_sidebar_theme").eq("id", profile.clinic_id).single()
       if (clinic) {
         setClinicSettings({ is_transactional: clinic.is_transactional !== false, require_booking_fee: clinic.require_booking_fee !== false })
         if (clinic.compounder_theme) applyTheme(getPalette(clinic.compounder_theme))
-        if (clinic.sidebar_theme) applySidebarTheme(clinic.sidebar_theme as SidebarKey)
+        if (clinic.compounder_sidebar_theme) applySidebarTheme(clinic.compounder_sidebar_theme as SidebarKey)
       }
 
       await loadAll(supabase, profile.clinic_id, user.id)
@@ -188,7 +188,7 @@ export default function CompounderDashboard() {
       chClinic = supabase.channel(`clinic-live-comp-${user.id}`).on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
         setClinicSettings({ is_transactional: payload.new.is_transactional !== false, require_booking_fee: payload.new.require_booking_fee !== false })
         if (payload.new.compounder_theme) applyTheme(getPalette(payload.new.compounder_theme))
-        if (payload.new.sidebar_theme) applySidebarTheme(payload.new.sidebar_theme as SidebarKey)
+        if (payload.new.compounder_sidebar_theme) applySidebarTheme(payload.new.compounder_sidebar_theme as SidebarKey)
       }).subscribe()
       chAssignments = supabase.channel(`assignments-live-comp-${user.id}`).on("postgres_changes", { event: "*", schema: "public", table: "compounder_assignments", filter: `compounder_id=eq.${user.id}` }, () => loadAll(supabase, profile.clinic_id, user.id)).subscribe()
 
