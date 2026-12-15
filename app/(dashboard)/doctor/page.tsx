@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
-import { LogOut, Phone, Stethoscope, Clock, Menu, X, FileText, Plus, Trash2, Save, Eye, History, Calendar, Search, User, Camera, DoorOpen, Loader2, CalendarCheck, Edit, Mail, GraduationCap, Briefcase } from "lucide-react"
+import { LogOut, Phone, Stethoscope, Clock, Menu, X, FileText, Plus, Trash2, Save, Eye, History, Calendar, Search, User, Camera, DoorOpen, Loader2, CalendarCheck, Edit, Mail, GraduationCap, Briefcase, KeyRound, EyeOff, AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Settings } from "lucide-react"
 import { toast } from "sonner"
 
 export default function DoctorDashboard() {
@@ -18,7 +18,8 @@ export default function DoctorDashboard() {
   const [clinicId, setClinicId] = useState<string | null>(null)
   const [doctorId, setDoctorId] = useState<string | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
-  const [activeSection, setActiveSection] = useState<"queue" | "history" | "profile">("queue")
+  const [activeSection, setActiveSection] = useState<"queue" | "history" | "profile" | "password">("queue")
+  const [settingsOpen, setSettingsOpen] = useState(true)
 
   const [chamberQueue, setChamberQueue] = useState<any[]>([])
   const [outsideCount, setOutsideCount] = useState(0)
@@ -32,6 +33,12 @@ export default function DoctorDashboard() {
   const [savingProfile, setSavingProfile] = useState(false)
   const [uploadingImage, setUploadingImage] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+
+  // 👇 Password change state
+  const [passwordForm, setPasswordForm] = useState({ newPassword: "", confirmPassword: "" })
+  const [changingPassword, setChangingPassword] = useState(false)
+  const [showNewPass, setShowNewPass] = useState(false)
+  const [showConfirmPass, setShowConfirmPass] = useState(false)
 
   const [prescriptionModal, setPrescriptionModal] = useState<{ open: boolean; apptId: string | null; patientName: string; phone: string }>({ open: false, apptId: null, patientName: "", phone: "" })
   const [viewPrescription, setViewPrescription] = useState<{ open: boolean; data: any }>({ open: false, data: null })
@@ -166,6 +173,29 @@ export default function DoctorDashboard() {
     setSavingProfile(false)
   }
 
+  // 👇 Change password handler
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
+      toast.error("Passwords do not match")
+      return
+    }
+    if (passwordForm.newPassword.length < 6) {
+      toast.error("Password must be at least 6 characters")
+      return
+    }
+    setChangingPassword(true)
+    const supabase = createClient()
+    const { error } = await supabase.auth.updateUser({ password: passwordForm.newPassword })
+    if (error) {
+      toast.error("Failed to change password: " + (error.message || "Unknown error"))
+    } else {
+      toast.success("✅ Password changed successfully")
+      setPasswordForm({ newPassword: "", confirmPassword: "" })
+    }
+    setChangingPassword(false)
+  }
+
   const openPrescription = (appt: any) => {
     setPrescriptionForm({ symptoms: "", diagnosis: "", medications: [{ name: "", dosage: "", frequency: "", duration: "" }], notes: "", followUp: "" })
     setPrescriptionModal({ open: true, apptId: appt.id, patientName: appt.patient_name, phone: appt.patient_phone })
@@ -234,19 +264,43 @@ export default function DoctorDashboard() {
           </div>
           <button onClick={() => setSidebarOpen(false)} className="md:hidden text-slate-400 hover:text-white"><X className="h-5 w-5" /></button>
         </div>
-        <nav className="flex-1 p-4 space-y-2">
+
+        <nav className="flex-1 p-4 space-y-1">
+          {/* Patient Queue */}
           <button onClick={() => { setActiveSection("queue"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeSection === "queue" ? "bg-purple-600 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
             <Stethoscope className="h-5 w-5" /> Patient Queue
             {chamberQueue.length > 0 && <Badge className="ml-auto bg-white/20 text-white">{chamberQueue.length}</Badge>}
           </button>
+
+          {/* Patient History */}
           <button onClick={() => { setActiveSection("history"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeSection === "history" ? "bg-purple-600 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
             <History className="h-5 w-5" /> Patient History
             {groupedHistory.length > 0 && <Badge className="ml-auto bg-white/20 text-white">{groupedHistory.length}</Badge>}
           </button>
-          <button onClick={() => { setActiveSection("profile"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeSection === "profile" ? "bg-purple-600 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
-            <User className="h-5 w-5" /> Profile
-          </button>
+
+          {/* 👇 Settings submenu */}
+          <div className="pt-2">
+            <button
+              onClick={() => setSettingsOpen(!settingsOpen)}
+              className="w-full flex items-center justify-between px-4 py-2 rounded-lg text-xs font-semibold uppercase tracking-wide text-slate-500 hover:bg-slate-800 hover:text-slate-300 transition-colors"
+            >
+              <span className="flex items-center gap-2"><Settings className="h-4 w-4" /> Settings</span>
+              {settingsOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+            </button>
+
+            {settingsOpen && (
+              <div className="mt-1 space-y-1 pl-2">
+                <button onClick={() => { setActiveSection("profile"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeSection === "profile" ? "bg-purple-600 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+                  <User className="h-4 w-4" /> Profile
+                </button>
+                <button onClick={() => { setActiveSection("password"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeSection === "password" ? "bg-purple-600 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+                  <KeyRound className="h-4 w-4" /> Change Password
+                </button>
+              </div>
+            )}
+          </div>
         </nav>
+
         <div className="p-4 border-t border-slate-800">
           <Button variant="ghost" onClick={handleLogout} className="w-full justify-start text-slate-400 hover:text-white hover:bg-slate-800"><LogOut className="mr-2 h-4 w-4" /> Logout</Button>
         </div>
@@ -257,8 +311,15 @@ export default function DoctorDashboard() {
           <div className="flex items-center gap-3">
             <button onClick={() => setSidebarOpen(true)} className="md:hidden text-slate-700 hover:text-purple-600"><Menu className="h-6 w-6" /></button>
             <div>
-              <h2 className="text-lg md:text-xl font-bold text-slate-900">{activeSection === "queue" ? "My Chamber" : activeSection === "history" ? "Patient History" : "My Profile"}</h2>
-              <p className="text-xs md:text-sm text-slate-500">Welcome back, {profileForm.name || "Doctor"}</p>
+              <h2 className="text-lg md:text-xl font-bold text-slate-900">
+                {activeSection === "queue" ? "My Chamber" : activeSection === "history" ? "Patient History" : activeSection === "profile" ? "My Profile" : "Change Password"}
+              </h2>
+              <p className="text-xs md:text-sm text-slate-500">
+                {activeSection === "queue" ? `Welcome back, ${profileForm.name || "Doctor"}` :
+                 activeSection === "history" ? "Search and view past patient records" :
+                 activeSection === "profile" ? "View and update your professional details" :
+                 "Update your login password"}
+              </p>
             </div>
           </div>
           {activeSection === "queue" && (
@@ -273,31 +334,23 @@ export default function DoctorDashboard() {
         <div className="p-4 md:p-8 max-w-7xl mx-auto">
           {activeSection === "queue" && (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {/* WAITING */}
               <div className="bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col">
                 <div className="px-4 py-2.5 bg-blue-50 border-b border-blue-100 flex items-center justify-between">
                   <span className="text-sm font-bold text-blue-700 flex items-center gap-1.5"><Clock className="h-4 w-4" /> Waiting</span>
                   <span className="text-xs font-bold text-blue-700 bg-blue-100 px-2 py-0.5 rounded-full">{outsideCount}</span>
                 </div>
                 <div className="p-3 space-y-2 overflow-y-auto max-h-[420px]">
-                  {outsideCount === 0 ? (
-                    <p className="text-center text-xs text-slate-400 py-8">No patients waiting.</p>
-                  ) : (
-                    <p className="text-center text-xs text-slate-500 py-6">{outsideCount} patient(s) waiting outside — the compounder will call the next one shortly.</p>
-                  )}
+                  {outsideCount === 0 ? <p className="text-center text-xs text-slate-400 py-8">No patients waiting.</p> : <p className="text-center text-xs text-slate-500 py-6">{outsideCount} patient(s) waiting outside.</p>}
                 </div>
               </div>
 
-              {/* IN CHAMBER */}
               <div className="bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col">
                 <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-100 flex items-center justify-between">
                   <span className="text-sm font-bold text-amber-700 flex items-center gap-1.5"><DoorOpen className="h-4 w-4" /> In Chamber</span>
                   <span className="text-xs font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">{chamberQueue.length}</span>
                 </div>
                 <div className="p-3 space-y-2 overflow-y-auto max-h-[420px]">
-                  {chamberQueue.length === 0 ? (
-                    <p className="text-center text-xs text-slate-400 py-8">Chamber is empty.</p>
-                  ) : chamberQueue.map((appt: any) => (
+                  {chamberQueue.length === 0 ? <p className="text-center text-xs text-slate-400 py-8">Chamber is empty.</p> : chamberQueue.map((appt: any) => (
                     <div key={appt.id} className="p-3 rounded-lg border border-amber-200 bg-amber-50/60">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
@@ -315,16 +368,13 @@ export default function DoctorDashboard() {
                 </div>
               </div>
 
-              {/* COMPLETED */}
               <div className="bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col">
                 <div className="px-4 py-2.5 bg-green-50 border-b border-green-100 flex items-center justify-between">
                   <span className="text-sm font-bold text-green-700 flex items-center gap-1.5"><CalendarCheck className="h-4 w-4" /> Completed</span>
                   <span className="text-xs font-bold text-green-700 bg-green-100 px-2 py-0.5 rounded-full">{completedQueue.length}</span>
                 </div>
                 <div className="p-3 space-y-2 overflow-y-auto max-h-[420px]">
-                  {completedQueue.length === 0 ? (
-                    <p className="text-center text-xs text-slate-400 py-8">No patients completed yet.</p>
-                  ) : completedQueue.map((appt: any) => (
+                  {completedQueue.length === 0 ? <p className="text-center text-xs text-slate-400 py-8">No patients completed yet.</p> : completedQueue.map((appt: any) => (
                     <div key={appt.id} className="p-3 rounded-lg border border-slate-100 bg-slate-50/40 opacity-90">
                       <div className="flex items-center justify-between gap-2">
                         <div className="min-w-0">
@@ -333,9 +383,7 @@ export default function DoctorDashboard() {
                         </div>
                         <span className="text-[10px] text-slate-400 flex-shrink-0">{new Date(appt.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                       </div>
-                      {appt.prescription && (
-                        <Button size="sm" variant="outline" onClick={() => viewPatientPrescription(appt)} className="w-full h-6 text-[10px] mt-2 text-purple-600 border-purple-200 hover:bg-purple-50"><Eye className="h-3 w-3 mr-1" /> View Rx</Button>
-                      )}
+                      {appt.prescription && <Button size="sm" variant="outline" onClick={() => viewPatientPrescription(appt)} className="w-full h-6 text-[10px] mt-2 text-purple-600 border-purple-200 hover:bg-purple-50"><Eye className="h-3 w-3 mr-1" /> View Rx</Button>}
                     </div>
                   ))}
                 </div>
@@ -366,7 +414,6 @@ export default function DoctorDashboard() {
 
           {activeSection === "profile" && (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              {/* 👇 Clean profile summary card */}
               <Card className="lg:col-span-1 h-fit overflow-hidden border-slate-200">
                 <div className="bg-gradient-to-br from-purple-600 to-purple-700 h-24 relative">
                   <div className="absolute -bottom-12 left-1/2 -translate-x-1/2">
@@ -443,7 +490,6 @@ export default function DoctorDashboard() {
                 )}
               </Card>
 
-              {/* Edit form */}
               <Card className="lg:col-span-2 border-slate-200">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2 text-lg"><Edit className="h-5 w-5 text-purple-600" /> Edit Profile</CardTitle>
@@ -460,6 +506,80 @@ export default function DoctorDashboard() {
                   </div>
                   <div><Label className="text-sm font-medium text-slate-700">Bio / About</Label><Textarea value={profileForm.bio} onChange={e => setProfileForm(prev => ({ ...prev, bio: e.target.value }))} rows={4} className="mt-1" /></div>
                   <div className="flex justify-end pt-2 border-t border-slate-100"><Button onClick={saveProfile} disabled={savingProfile} className="bg-purple-600 hover:bg-purple-700"><Save className="mr-2 h-4 w-4" /> {savingProfile ? "Saving..." : "Save Profile"}</Button></div>
+                </CardContent>
+              </Card>
+            </div>
+          )}
+
+          {/* 👇 Change Password section */}
+          {activeSection === "password" && (
+            <div className="max-w-2xl mx-auto">
+              <Card className="border-slate-200">
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-lg">
+                    <KeyRound className="h-5 w-5 text-purple-600" /> Change Password
+                  </CardTitle>
+                  <p className="text-sm text-slate-500">Update your login password. Minimum 6 characters required.</p>
+                </CardHeader>
+                <CardContent>
+                  <form onSubmit={handleChangePassword} className="space-y-5">
+                    <div>
+                      <Label className="text-sm font-medium text-slate-700">New Password *</Label>
+                      <div className="relative mt-1">
+                        <Input
+                          type={showNewPass ? "text" : "password"}
+                          value={passwordForm.newPassword}
+                          onChange={e => setPasswordForm({ ...passwordForm, newPassword: e.target.value })}
+                          placeholder="Enter new password (min 6 chars)"
+                          minLength={6}
+                          required
+                          className="pr-10"
+                        />
+                        <button type="button" onClick={() => setShowNewPass(!showNewPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+                          {showNewPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <Label className="text-sm font-medium text-slate-700">Confirm Password *</Label>
+                      <div className="relative mt-1">
+                        <Input
+                          type={showConfirmPass ? "text" : "password"}
+                          value={passwordForm.confirmPassword}
+                          onChange={e => setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })}
+                          placeholder="Re-enter new password"
+                          minLength={6}
+                          required
+                          className="pr-10"
+                        />
+                        <button type="button" onClick={() => setShowConfirmPass(!showConfirmPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+                          {showConfirmPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                      {passwordForm.confirmPassword && passwordForm.newPassword !== passwordForm.confirmPassword && (
+                        <p className="text-xs text-red-600 mt-1.5 flex items-center gap-1"><AlertTriangle className="h-3 w-3" /> Passwords do not match</p>
+                      )}
+                      {passwordForm.confirmPassword && passwordForm.newPassword === passwordForm.confirmPassword && passwordForm.newPassword.length >= 6 && (
+                        <p className="text-xs text-green-600 mt-1.5 flex items-center gap-1"><CheckCircle2 className="h-3 w-3" /> Passwords match</p>
+                      )}
+                    </div>
+
+                    <div className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-700">
+                      <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" />
+                      <span>After changing your password, you will remain logged in. Use the new password the next time you sign in.</span>
+                    </div>
+
+                    <div className="flex justify-end pt-2 border-t border-slate-100">
+                      <Button
+                        type="submit"
+                        disabled={changingPassword || passwordForm.newPassword !== passwordForm.confirmPassword || passwordForm.newPassword.length < 6}
+                        className="bg-purple-600 hover:bg-purple-700"
+                      >
+                        {changingPassword ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Changing...</> : <><KeyRound className="mr-2 h-4 w-4" /> Change Password</>}
+                      </Button>
+                    </div>
+                  </form>
                 </CardContent>
               </Card>
             </div>
