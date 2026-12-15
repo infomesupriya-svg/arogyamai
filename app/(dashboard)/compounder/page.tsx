@@ -8,32 +8,15 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { LogOut, UserPlus, Users, Phone, XCircle, Clock, Stethoscope, Menu, X, IndianRupee, Globe, Lock, Hourglass, CheckCircle2, DoorOpen, Loader2, AlertTriangle, Ban, CalendarCheck, Calendar } from "lucide-react"
+import { LogOut, UserPlus, Users, Phone, XCircle, Clock, Stethoscope, Menu, X, IndianRupee, Globe, Lock, Hourglass, CheckCircle2, DoorOpen, Loader2, AlertTriangle, Ban, CalendarCheck, User, KeyRound, Eye, EyeOff, Mail } from "lucide-react"
 import { toast } from "sonner"
-
-// 👇 date helpers (local, timezone-safe)
-const pad = (n: number) => String(n).padStart(2, "0")
-const localDateKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-const normalizeDate = (val: any) => {
-  if (!val) return ""
-  const s = String(val)
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s
-  const d = new Date(s)
-  if (isNaN(d.getTime())) return s
-  return localDateKey(d)
-}
-const formatTime12 = (t: string) => {
-  if (!t) return ""
-  const [h, m] = t.split(":").map(Number)
-  return `${h % 12 || 12}:${pad(m)} ${h >= 12 ? "PM" : "AM"}`
-}
 
 export default function CompounderDashboard() {
   const router = useRouter()
   const [loading, setLoading] = useState(true)
   const [clinicId, setClinicId] = useState<string | null>(null)
   const [compounderUserId, setCompounderUserId] = useState<string | null>(null)
-  const [myProfile, setMyProfile] = useState({ full_name: "", avatar_url: "" })
+  const [myProfile, setMyProfile] = useState({ full_name: "", avatar_url: "", email: "", phone: "" })
   const [doctors, setDoctors] = useState<any[]>([])
   const [rosters, setRosters] = useState<any[]>([])
   const [dailyStatus, setDailyStatus] = useState<Record<string, string>>({})
@@ -46,35 +29,66 @@ export default function CompounderDashboard() {
   const [togglingDoctorId, setTogglingDoctorId] = useState<string | null>(null)
   const [allowedDoctorIds, setAllowedDoctorIds] = useState<string[] | null>(null)
   const [selectedDoctorId, setSelectedDoctorId] = useState<string | null>(null)
+  const [activeSection, setActiveSection] = useState<"queue" | "profile">("queue")
+
+  // 👇 Password change state
+  const [passwordForm, setPasswordForm] = useState({ newPassword: "", confirmPassword: "" })
+  const [changingPassword, setChangingPassword] = useState(false)
+  const [showNewPass, setShowNewPass] = useState(false)
+  const [showConfirmPass, setShowConfirmPass] = useState(false)
 
   const [form, setForm] = useState({
     patientName: "", phone: "", altPhone: "", doctorId: "", payBooking: false, payConsult: false
   })
 
   const getDoctorStatus = (doctorId: string) => {
-    if (!nowTime) return { status: 'loading', label: 'Loading...', color: 'slate', icon: '⚪', dot: 'bg-slate-300' }
+    if (!nowTime) return { status: 'loading', label: 'Loading...', color: 'slate', dot: 'bg-slate-300' }
     const manual = dailyStatus[doctorId]
-    if (manual === 'arrived') return { status: 'present', label: 'In Chamber (Present)', color: 'green', icon: '🟢', dot: 'bg-green-500' }
-    if (manual === 'left') return { status: 'left', label: 'Left for Day', color: 'red', icon: '🔴', dot: 'bg-red-500' }
+    if (manual === 'arrived') return { status: 'present', label: 'In Chamber (Present)', color: 'green', dot: 'bg-green-500' }
+    if (manual === 'left') return { status: 'left', label: 'Left for Day', color: 'red', dot: 'bg-red-500' }
 
-    const todayStr = localDateKey(nowTime)
-    const todayRoster = rosters.find((r: any) => r.doctor_id === doctorId && normalizeDate(r.date) === todayStr)
-    if (!todayRoster) return { status: 'off-duty', label: 'Off Duty Today', color: 'slate', icon: '⚪', dot: 'bg-slate-300' }
+    const year = nowTime.getFullYear()
+    const month = String(nowTime.getMonth() + 1).padStart(2, "0")
+    const day = String(nowTime.getDate()).padStart(2, "0")
+    const todayStr = `${year}-${month}-${day}`
+
+    const norm = (val: any) => {
+      if (!val) return ""
+      const s = String(val)
+      if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s
+      const d = new Date(s)
+      if (isNaN(d.getTime())) return s
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+    }
+
+    const todayRoster = rosters.find((r: any) => r.doctor_id === doctorId && norm(r.date) === todayStr)
+    if (!todayRoster) return { status: 'off-duty', label: 'Off Duty Today', color: 'slate', dot: 'bg-slate-300' }
 
     const nowMins = nowTime.getHours() * 60 + nowTime.getMinutes()
     const [sh, sm] = todayRoster.start_time.split(':').map(Number)
     const startMins = sh * 60 + sm
-    if (nowMins < startMins) return { status: 'expected', label: `Expected ${todayRoster.start_time.slice(0, 5)}`, color: 'amber', icon: '🟡', dot: 'bg-amber-400' }
-    return { status: 'late', label: 'Late — Not Arrived', color: 'red', icon: '🔴', dot: 'bg-red-500' }
+
+    if (nowMins < startMins) return { status: 'expected', label: `Expected ${todayRoster.start_time.slice(0, 5)}`, color: 'amber', dot: 'bg-amber-400' }
+    return { status: 'late', label: 'Late — Not Arrived', color: 'red', dot: 'bg-red-500' }
   }
 
-  // 👇 next upcoming scheduled day for a doctor (strictly after today)
   const getNextSchedule = (doctorId: string) => {
     if (!nowTime) return null
-    const todayKey = localDateKey(nowTime)
+    const year = nowTime.getFullYear()
+    const month = String(nowTime.getMonth() + 1).padStart(2, "0")
+    const day = String(nowTime.getDate()).padStart(2, "0")
+    const todayKey = `${year}-${month}-${day}`
     const upcoming = rosters
       .filter((r: any) => r.doctor_id === doctorId)
-      .map((r: any) => ({ key: normalizeDate(r.date), time: r.start_time }))
+      .map((r: any) => {
+        const s = String(r.date)
+        let key = s
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+          const d = new Date(s)
+          if (!isNaN(d.getTime())) key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+        }
+        return { key, time: r.start_time }
+      })
       .filter((e: any) => e.key && e.key > todayKey)
       .sort((a: any, b: any) => a.key.localeCompare(b.key))
     if (upcoming.length === 0) return null
@@ -83,7 +97,7 @@ export default function CompounderDashboard() {
     return {
       dayName: d.toLocaleDateString("en-US", { weekday: "long" }),
       dateLabel: d.toLocaleDateString("en-US", { day: "numeric", month: "short" }),
-      time: formatTime12(next.time),
+      time: (() => { const [h, m] = next.time.split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}` })(),
     }
   }
 
@@ -98,7 +112,7 @@ export default function CompounderDashboard() {
     const docsRes = await docsQuery.order("name");
 
     const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0)
-    const todayStr = localDateKey(todayStart)
+    const todayStr = `${todayStart.getFullYear()}-${String(todayStart.getMonth() + 1).padStart(2, "0")}-${String(todayStart.getDate()).padStart(2, "0")}`
 
     let apptsQuery = supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).in("status", ["waiting", "booked", "in_consultation"]);
     if (allowed) apptsQuery = apptsQuery.in("doctor_id", allowed);
@@ -149,12 +163,17 @@ export default function CompounderDashboard() {
     const setup = async () => {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user || cancelled) return
-      const { data: profile } = await supabase.from("profiles").select("clinic_id, role, full_name, avatar_url").eq("id", user.id).single()
+      const { data: profile } = await supabase.from("profiles").select("clinic_id, role, full_name, avatar_url, email, phone").eq("id", user.id).single()
       if (!profile || profile.role !== "compounder") { router.replace("/login"); return }
 
       setClinicId(profile.clinic_id)
       setCompounderUserId(user.id)
-      setMyProfile({ full_name: profile.full_name || "", avatar_url: profile.avatar_url || "" })
+      setMyProfile({
+        full_name: profile.full_name || "",
+        avatar_url: profile.avatar_url || "",
+        email: profile.email || "",
+        phone: profile.phone || ""
+      })
       setNowTime(new Date())
 
       const { data: clinic } = await supabase.from("clinics").select("is_transactional, require_booking_fee").eq("id", profile.clinic_id).single()
@@ -163,13 +182,23 @@ export default function CompounderDashboard() {
       await loadAll(supabase, profile.clinic_id, user.id)
       if (cancelled) return setLoading(false)
 
-      chAppts = supabase.channel(`appts-live-comp-${user.id}`).on("postgres_changes", { event: "*", schema: "public", table: "appointments", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadAll(supabase, profile.clinic_id, user.id)).subscribe()
-      chRoster = supabase.channel(`roster-live-comp-${user.id}`).on("postgres_changes", { event: "*", schema: "public", table: "roster", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadAll(supabase, profile.clinic_id, user.id)).subscribe()
-      chStatus = supabase.channel(`status-live-comp-${user.id}`).on("postgres_changes", { event: "*", schema: "public", table: "doctor_daily_status", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadAll(supabase, profile.clinic_id, user.id)).subscribe()
-      chClinic = supabase.channel(`clinic-live-comp-${user.id}`).on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
-        setClinicSettings({ is_transactional: payload.new.is_transactional !== false, require_booking_fee: payload.new.require_booking_fee !== false })
-      }).subscribe()
-      chAssignments = supabase.channel(`assignments-live-comp-${user.id}`).on("postgres_changes", { event: "*", schema: "public", table: "compounder_assignments", filter: `compounder_id=eq.${user.id}` }, () => loadAll(supabase, profile.clinic_id, user.id)).subscribe()
+      chAppts = supabase.channel(`appts-live-comp-${user.id}`)
+        .on("postgres_changes", { event: "*", schema: "public", table: "appointments", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadAll(supabase, profile.clinic_id, user.id))
+        .subscribe()
+      chRoster = supabase.channel(`roster-live-comp-${user.id}`)
+        .on("postgres_changes", { event: "*", schema: "public", table: "roster", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadAll(supabase, profile.clinic_id, user.id))
+        .subscribe()
+      chStatus = supabase.channel(`status-live-comp-${user.id}`)
+        .on("postgres_changes", { event: "*", schema: "public", table: "doctor_daily_status", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadAll(supabase, profile.clinic_id, user.id))
+        .subscribe()
+      chClinic = supabase.channel(`clinic-live-comp-${user.id}`)
+        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
+          setClinicSettings({ is_transactional: payload.new.is_transactional !== false, require_booking_fee: payload.new.require_booking_fee !== false })
+        })
+        .subscribe()
+      chAssignments = supabase.channel(`assignments-live-comp-${user.id}`)
+        .on("postgres_changes", { event: "*", schema: "public", table: "compounder_assignments", filter: `compounder_id=eq.${user.id}` }, () => loadAll(supabase, profile.clinic_id, user.id))
+        .subscribe()
 
       clockInterval = setInterval(() => setNowTime(new Date()), 30000)
       setLoading(false)
@@ -186,12 +215,35 @@ export default function CompounderDashboard() {
     }
   }, [])
 
+  // 👇 Change password handler
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
+      toast.error("Passwords do not match")
+      return
+    }
+    if (passwordForm.newPassword.length < 6) {
+      toast.error("Password must be at least 6 characters")
+      return
+    }
+    setChangingPassword(true)
+    const supabase = createClient()
+    const { error } = await supabase.auth.updateUser({ password: passwordForm.newPassword })
+    if (error) {
+      toast.error("Failed to change password: " + (error.message || "Unknown error"))
+    } else {
+      toast.success("✅ Password changed successfully")
+      setPasswordForm({ newPassword: "", confirmPassword: "" })
+    }
+    setChangingPassword(false)
+  }
+
   const toggleDoctorAttendance = async (doctorId: string) => {
     if (!clinicId) return
     setTogglingDoctorId(doctorId)
     const supabase = createClient()
     const currentStatus = dailyStatus[doctorId]
-    const todayStr = localDateKey(new Date())
+    const todayStr = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-${String(new Date().getDate()).padStart(2, "0")}`
     const newStatus = currentStatus === 'arrived' ? 'left' : 'arrived'
     const { error } = await supabase.from("doctor_daily_status").upsert({
       clinic_id: clinicId, doctor_id: doctorId, date: todayStr, status: newStatus, updated_by: compounderUserId
@@ -252,7 +304,7 @@ export default function CompounderDashboard() {
 
   const callPatient = async (appt: any) => {
     const supabase = createClient()
-    const todayStr = localDateKey(new Date())
+    const todayStr = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-${String(new Date().getDate()).padStart(2, "0")}`
     const { data: statusRow } = await supabase.from("doctor_daily_status").select("status").eq("doctor_id", appt.doctor_id).eq("date", todayStr).single()
     if (statusRow?.status !== 'arrived') {
       toast.error("🚫 Doctor is not in chamber. Mark them 'Arrived' first.")
@@ -324,9 +376,9 @@ export default function CompounderDashboard() {
         <div className="p-6 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-3 min-w-0">
             {myProfile.avatar_url ? (
-              <img src={myProfile.avatar_url} alt="Compounder" className="h-10 w-10 rounded-lg object-cover border-2 border-purple-500 flex-shrink-0" />
+              <img src={myProfile.avatar_url} alt="Compounder" className="h-10 w-10 rounded-full object-cover border-2 border-purple-500 flex-shrink-0" />
             ) : (
-              <div className="h-10 w-10 rounded-lg bg-purple-600 flex items-center justify-center text-white font-bold text-xl flex-shrink-0">
+              <div className="h-10 w-10 rounded-full bg-purple-600 flex items-center justify-center text-white font-bold text-xl flex-shrink-0">
                 {(myProfile.full_name || "C").charAt(0).toUpperCase()}
               </div>
             )}
@@ -337,8 +389,13 @@ export default function CompounderDashboard() {
           </div>
           <button onClick={() => setSidebarOpen(false)} className="md:hidden text-slate-400 hover:text-white"><X className="h-5 w-5" /></button>
         </div>
-        <nav className="flex-1 p-4">
-          <div className="flex items-center gap-3 px-4 py-3 rounded-lg bg-purple-600 text-white"><Users className="h-5 w-5" /> Patient Queue</div>
+        <nav className="flex-1 p-4 space-y-2">
+          <button onClick={() => { setActiveSection("queue"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeSection === "queue" ? "bg-purple-600 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+            <Users className="h-5 w-5" /> Patient Queue
+          </button>
+          <button onClick={() => { setActiveSection("profile"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeSection === "profile" ? "bg-purple-600 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
+            <User className="h-5 w-5" /> Profile
+          </button>
         </nav>
         <div className="p-4 border-t border-slate-800">
           <Button variant="ghost" onClick={handleLogout} className="w-full justify-start text-slate-400 hover:text-white hover:bg-slate-800">
@@ -351,279 +408,380 @@ export default function CompounderDashboard() {
         <header className="bg-white border-b border-slate-200 px-4 md:px-8 py-3 md:py-4 flex justify-between items-center sticky top-0 z-30">
           <div className="flex items-center gap-3">
             <button onClick={() => setSidebarOpen(true)} className="md:hidden text-slate-700 hover:text-purple-600"><Menu className="h-6 w-6" /></button>
-            <h2 className="text-lg md:text-xl font-bold text-slate-900">Patient Queue</h2>
+            <div>
+              <h2 className="text-lg md:text-xl font-bold text-slate-900">{activeSection === "queue" ? "Patient Queue" : "My Profile"}</h2>
+              <p className="text-xs md:text-sm text-slate-500">{activeSection === "queue" ? "Welcome back, " + (myProfile.full_name || "Compounder") : "Manage your account"}</p>
+            </div>
           </div>
-          <div className="flex items-center gap-2">
-            <Badge className="bg-blue-100 text-blue-700">{queue.length} Waiting</Badge>
-            <Badge className="bg-amber-100 text-amber-700">{inConsult.length} In Chamber</Badge>
-            <Badge className="bg-green-100 text-green-700">{completedList.length} Done</Badge>
-          </div>
+          {activeSection === "queue" && (
+            <div className="flex items-center gap-2">
+              <Badge className="bg-blue-100 text-blue-700">{queue.length} Waiting</Badge>
+              <Badge className="bg-amber-100 text-amber-700">{inConsult.length} In Chamber</Badge>
+              <Badge className="bg-green-100 text-green-700">{completedList.length} Done</Badge>
+            </div>
+          )}
         </header>
 
-        <div className="p-4 md:p-8 max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-6 md:gap-8">
-          {/* Add Patient */}
-          <Card className="lg:col-span-1 h-fit">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2"><UserPlus className="h-5 w-5 text-purple-600" /> Add Patient</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <form onSubmit={handleAddPatient} className="space-y-4">
-                <div><Label className="text-xs">Patient Name *</Label><Input value={form.patientName} onChange={e => setForm({ ...form, patientName: e.target.value })} required placeholder="Full Name" /></div>
-                <div><Label className="text-xs">Mobile Number * (10-digit)</Label><Input type="tel" inputMode="numeric" maxLength={10} value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value.replace(/\D/g, "") })} required placeholder="9876543210" /></div>
-                <div><Label className="text-xs">Alternative Number (Optional)</Label><Input type="tel" inputMode="numeric" maxLength={10} value={form.altPhone} onChange={e => setForm({ ...form, altPhone: e.target.value.replace(/\D/g, "") })} placeholder="9876543210" /></div>
-                <div>
-                  <Label className="text-xs">Select Doctor *</Label>
-                  <select value={form.doctorId} onChange={e => setForm({ ...form, doctorId: e.target.value })} required className="w-full border border-slate-200 rounded-md px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-purple-500">
-                    <option value="" disabled>Choose a doctor</option>
-                    {doctors.map((doc: any) => {
-                      const st = getDoctorStatus(doc.id)
-                      const busy = busyDoctorIds.has(doc.id)
-                      const dot = st.color === 'green' ? '🟢' : st.color === 'amber' ? '🟡' : st.color === 'red' ? '🔴' : '⚪'
-                      const statusLabel = busy ? '🔒 In Consultation' : st.label
-                      const feeLabel = clinicSettings.is_transactional && doc.consultation_fee ? ` • ₹${doc.consultation_fee}` : ''
-                      return <option key={doc.id} value={doc.id}>{dot} {doc.name || "Doctor"} — {statusLabel}{feeLabel}</option>
-                    })}
-                  </select>
-                  <div className="flex flex-wrap gap-2 mt-2 text-[10px] text-slate-500">
-                    <span>🟢 Present</span><span>🟡 Expected</span><span>🔴 Late / Left</span><span>⚪ Off Duty</span>
-                  </div>
-                </div>
-
-                {clinicSettings.is_transactional && selectedFormDoctor && (
-                  <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
-                    <p className="text-xs font-semibold text-slate-700 flex items-center gap-1"><IndianRupee className="h-3 w-3 text-purple-600" /> Counter Payment (collected now)</p>
-                    {bookingApplicable && (
-                      <label className="flex items-center justify-between p-2.5 bg-white rounded-md border border-slate-200 cursor-pointer">
-                        <span className="text-xs font-medium text-slate-700">Booking Fee</span>
-                        <span className="flex items-center gap-2"><span className="text-xs font-bold text-slate-900">₹100</span><input type="checkbox" checked={form.payBooking} onChange={e => setForm({ ...form, payBooking: e.target.checked })} className="h-4 w-4 accent-purple-600" /></span>
-                      </label>
-                    )}
-                    <label className="flex items-center justify-between p-2.5 bg-white rounded-md border border-slate-200 cursor-pointer">
-                      <span className="text-xs font-medium text-slate-700">Consultation Fee</span>
-                      <span className="flex items-center gap-2"><span className="text-xs font-bold text-slate-900">₹{selectedFormDoctor.consultation_fee || 0}</span><input type="checkbox" checked={form.payConsult} onChange={e => setForm({ ...form, payConsult: e.target.checked })} className="h-4 w-4 accent-purple-600" /></span>
-                    </label>
-                    <div className="flex items-center justify-between pt-1 border-t border-slate-200">
-                      <span className="text-xs font-semibold text-slate-600">Collected now</span>
-                      <span className="text-sm font-bold text-purple-700">₹{collectedNow}</span>
+        <div className="p-4 md:p-8 max-w-7xl mx-auto">
+          {activeSection === "queue" && (
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 md:gap-8">
+              {/* Add Patient */}
+              <Card className="lg:col-span-1 h-fit">
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2"><UserPlus className="h-5 w-5 text-purple-600" /> Add Patient</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <form onSubmit={handleAddPatient} className="space-y-4">
+                    <div><Label className="text-xs">Patient Name *</Label><Input value={form.patientName} onChange={e => setForm({ ...form, patientName: e.target.value })} required placeholder="Full Name" /></div>
+                    <div><Label className="text-xs">Mobile Number * (10-digit)</Label><Input type="tel" inputMode="numeric" maxLength={10} value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value.replace(/\D/g, "") })} required placeholder="9876543210" /></div>
+                    <div><Label className="text-xs">Alternative Number (Optional)</Label><Input type="tel" inputMode="numeric" maxLength={10} value={form.altPhone} onChange={e => setForm({ ...form, altPhone: e.target.value.replace(/\D/g, "") })} placeholder="9876543210" /></div>
+                    <div>
+                      <Label className="text-xs">Select Doctor *</Label>
+                      <select value={form.doctorId} onChange={e => setForm({ ...form, doctorId: e.target.value })} required className="w-full border border-slate-200 rounded-md px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-purple-500">
+                        <option value="" disabled>Choose a doctor</option>
+                        {doctors.map((doc: any) => {
+                          const st = getDoctorStatus(doc.id)
+                          const busy = busyDoctorIds.has(doc.id)
+                          const dot = st.color === 'green' ? '🟢' : st.color === 'amber' ? '🟡' : st.color === 'red' ? '🔴' : '⚪'
+                          const statusLabel = busy ? '🔒 In Consultation' : st.label
+                          const feeLabel = clinicSettings.is_transactional && doc.consultation_fee ? ` • ₹${doc.consultation_fee}` : ''
+                          return <option key={doc.id} value={doc.id}>{dot} {doc.name || "Doctor"} — {statusLabel}{feeLabel}</option>
+                        })}
+                      </select>
+                      <div className="flex flex-wrap gap-2 mt-2 text-[10px] text-slate-500">
+                        <span>🟢 Present</span><span>🟡 Expected</span><span>🔴 Late / Left</span><span>⚪ Off Duty</span>
+                      </div>
                     </div>
-                  </div>
-                )}
 
-                <Button type="submit" className="w-full bg-purple-600 hover:bg-purple-700"><UserPlus className="mr-2 h-4 w-4" /> Add to Queue</Button>
-              </form>
-            </CardContent>
-          </Card>
-
-          {/* Doctor board */}
-          <div className="lg:col-span-2 space-y-5">
-            {doctors.length === 0 ? (
-              <Card><CardContent className="py-10 text-center text-slate-500">No doctors assigned to you.</CardContent></Card>
-            ) : (
-              <>
-                {/* 👇 Doctor cards: 3 per row, status-colored, with next-schedule info */}
-                <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
-                  {doctors.map((doc: any) => {
-                    const st = getDoctorStatus(doc.id)
-                    const active = selectedDoctorId === doc.id
-                    const wCount = waitingCountFor(doc.id)
-                    const cCount = chamberCountFor(doc.id)
-                    const initial = (doc.name || "D").charAt(0).toUpperCase()
-                    const showNext = st.status === 'off-duty' || st.status === 'left'
-                    const next = showNext ? getNextSchedule(doc.id) : null
-
-                    const cardBg =
-                      st.color === 'green' ? 'bg-green-50 border-green-300' :
-                      st.color === 'amber' ? 'bg-amber-50 border-amber-300' :
-                      st.color === 'red'   ? 'bg-red-50 border-red-300' :
-                      'bg-slate-50 border-slate-200'
-                    const labelColor =
-                      st.color === 'green' ? 'text-green-700' :
-                      st.color === 'amber' ? 'text-amber-700' :
-                      st.color === 'red'   ? 'text-red-700' :
-                      'text-slate-500'
-
-                    return (
-                      <button
-                        key={doc.id}
-                        onClick={() => setSelectedDoctorId(doc.id)}
-                        className={`text-left p-3 rounded-xl border-2 transition-all hover:shadow-sm ${cardBg} ${active ? 'ring-2 ring-purple-500 ring-offset-1' : ''}`}
-                      >
-                        <div className="flex items-center gap-2 mb-1.5">
-                          <span className="relative h-9 w-9 rounded-full overflow-hidden bg-white ring-1 ring-black/5 flex-shrink-0">
-                            {doc.avatar ? (
-                              <img src={doc.avatar} alt={doc.name} className="h-full w-full object-cover" />
-                            ) : (
-                              <span className="h-full w-full flex items-center justify-center text-xs font-bold text-white bg-slate-400">{initial}</span>
-                            )}
-                            <span className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-white ${st.dot}`} />
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <p className="font-bold text-slate-900 text-sm truncate leading-tight">{doc.name || "Doctor"}</p>
-                            <p className="text-[10px] text-slate-500 truncate leading-tight">{doc.specialty || "General"}</p>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center justify-between gap-1">
-                          <span className={`text-[11px] font-semibold ${labelColor}`}>{st.label}</span>
-                          <div className="flex items-center gap-1 flex-shrink-0">
-                            {wCount > 0 && <span className="text-[10px] font-bold text-blue-700 bg-blue-100 px-1.5 py-0.5 rounded-full">⏳{wCount}</span>}
-                            {cCount > 0 && <span className="text-[10px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded-full">🩺{cCount}</span>}
-                          </div>
-                        </div>
-
-                        {/* 👇 next scheduled day (only when unavailable today) */}
-                        {showNext && (
-                          <div className={`mt-1.5 pt-1.5 border-t border-black/5 flex items-center gap-1 text-[10px] font-medium ${next ? 'text-indigo-600' : 'text-slate-400 italic'}`}>
-                            <Calendar className="h-3 w-3 flex-shrink-0" />
-                            {next ? `Next: ${next.dayName}, ${next.dateLabel} · ${next.time}` : 'No upcoming schedule'}
-                          </div>
+                    {clinicSettings.is_transactional && selectedFormDoctor && (
+                      <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
+                        <p className="text-xs font-semibold text-slate-700 flex items-center gap-1"><IndianRupee className="h-3 w-3 text-purple-600" /> Counter Payment (collected now)</p>
+                        {bookingApplicable && (
+                          <label className="flex items-center justify-between p-2.5 bg-white rounded-md border border-slate-200 cursor-pointer">
+                            <span className="text-xs font-medium text-slate-700">Booking Fee</span>
+                            <span className="flex items-center gap-2"><span className="text-xs font-bold text-slate-900">₹100</span><input type="checkbox" checked={form.payBooking} onChange={e => setForm({ ...form, payBooking: e.target.checked })} className="h-4 w-4 accent-purple-600" /></span>
+                          </label>
                         )}
-                      </button>
-                    )
-                  })}
-                </div>
-
-                {/* Selected doctor header */}
-                {selectedDoctor && (() => {
-                  const st = getDoctorStatus(selectedDoctor.id)
-                  const showNext = st.status === 'off-duty' || st.status === 'left'
-                  const next = showNext ? getNextSchedule(selectedDoctor.id) : null
-                  return (
-                    <Card className="border-slate-200">
-                      <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div className="flex items-center gap-3 min-w-0">
-                          {selectedDoctor.avatar ? (
-                            <img src={selectedDoctor.avatar} alt={selectedDoctor.name} className="h-12 w-12 rounded-full object-cover border-2 border-purple-100 flex-shrink-0" />
-                          ) : (
-                            <div className="h-12 w-12 rounded-full bg-purple-100 flex items-center justify-center text-purple-700 flex-shrink-0"><Stethoscope className="h-5 w-5" /></div>
-                          )}
-                          <div className="min-w-0">
-                            <p className="font-bold text-slate-900 truncate">{selectedDoctor.name || "Doctor"}</p>
-                            <p className="text-xs text-slate-500 truncate">{selectedDoctor.specialty || "General"}{clinicSettings.is_transactional && selectedDoctor.consultation_fee ? ` • ₹${selectedDoctor.consultation_fee}` : ""}</p>
-                            {showNext && (
-                              <p className={`text-[11px] font-medium mt-0.5 flex items-center gap-1 ${next ? 'text-indigo-600' : 'text-slate-400'}`}>
-                                <Calendar className="h-3 w-3" />
-                                {next ? `Next: ${next.dayName}, ${next.dateLabel} · ${next.time}` : 'No upcoming schedule'}
-                              </p>
-                            )}
-                          </div>
+                        <label className="flex items-center justify-between p-2.5 bg-white rounded-md border border-slate-200 cursor-pointer">
+                          <span className="text-xs font-medium text-slate-700">Consultation Fee</span>
+                          <span className="flex items-center gap-2"><span className="text-xs font-bold text-slate-900">₹{selectedFormDoctor.consultation_fee || 0}</span><input type="checkbox" checked={form.payConsult} onChange={e => setForm({ ...form, payConsult: e.target.checked })} className="h-4 w-4 accent-purple-600" /></span>
+                        </label>
+                        <div className="flex items-center justify-between pt-1 border-t border-slate-200">
+                          <span className="text-xs font-semibold text-slate-600">Collected now</span>
+                          <span className="text-sm font-bold text-purple-700">₹{collectedNow}</span>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <Badge className={`${st.color === 'green' ? 'bg-green-100 text-green-700' : st.color === 'red' ? 'bg-red-100 text-red-700' : st.color === 'amber' ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'}`}>
-                            {st.label}
-                          </Badge>
-                          <Button
-                            size="sm"
-                            onClick={() => toggleDoctorAttendance(selectedDoctor.id)}
-                            disabled={togglingDoctorId === selectedDoctor.id}
-                            className={selectedPresent ? "bg-red-600 hover:bg-red-700 text-white" : "bg-green-600 hover:bg-green-700 text-white"}
-                          >
-                            {togglingDoctorId === selectedDoctor.id ? <Loader2 className="h-4 w-4 animate-spin" /> : selectedPresent ? <><DoorOpen className="h-4 w-4 mr-1" /> Mark Left</> : <><CheckCircle2 className="h-4 w-4 mr-1" /> Mark Arrived</>}
-                          </Button>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  )
-                })()}
+                      </div>
+                    )}
 
-                {/* 3-column board */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  {/* WAITING */}
-                  <div className="bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col">
-                    <div className="px-4 py-2.5 bg-blue-50 border-b border-blue-100 flex items-center justify-between">
-                      <span className="text-sm font-bold text-blue-700 flex items-center gap-1.5"><Clock className="h-4 w-4" /> Waiting</span>
-                      <span className="text-xs font-bold text-blue-700 bg-blue-100 px-2 py-0.5 rounded-full">{doctorWaiting.length}</span>
-                    </div>
-                    <div className="p-3 space-y-2 overflow-y-auto max-h-[420px]">
-                      {doctorWaiting.length === 0 ? (
-                        <p className="text-center text-xs text-slate-400 py-8">No patients waiting.</p>
-                      ) : doctorWaiting.map((appt: any, i: number) => {
-                        const step = getPaymentStep(appt)
-                        const isNext = nextCallIdByDoctor[appt.doctor_id] === appt.id
+                    <Button type="submit" className="w-full bg-purple-600 hover:bg-purple-700"><UserPlus className="mr-2 h-4 w-4" /> Add to Queue</Button>
+                  </form>
+                </CardContent>
+              </Card>
+
+              {/* Doctor board */}
+              <div className="lg:col-span-2 space-y-5">
+                {doctors.length === 0 ? (
+                  <Card><CardContent className="py-10 text-center text-slate-500">No doctors assigned to you.</CardContent></Card>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+                      {doctors.map((doc: any) => {
+                        const st = getDoctorStatus(doc.id)
+                        const active = selectedDoctorId === doc.id
+                        const wCount = waitingCountFor(doc.id)
+                        const cCount = chamberCountFor(doc.id)
+                        const initial = (doc.name || "D").charAt(0).toUpperCase()
+                        const showNext = st.status === 'off-duty' || st.status === 'left'
+                        const next = showNext ? getNextSchedule(doc.id) : null
+
+                        const cardBg =
+                          st.color === 'green' ? 'bg-green-50 border-green-300' :
+                          st.color === 'amber' ? 'bg-amber-50 border-amber-300' :
+                          st.color === 'red'   ? 'bg-red-50 border-red-300' :
+                          'bg-slate-50 border-slate-200'
+                        const labelColor =
+                          st.color === 'green' ? 'text-green-700' :
+                          st.color === 'amber' ? 'text-amber-700' :
+                          st.color === 'red'   ? 'text-red-700' :
+                          'text-slate-500'
+
                         return (
-                          <div key={appt.id} className="p-3 rounded-lg border border-slate-100 bg-slate-50/50">
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span className="h-6 w-6 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center text-xs font-bold flex-shrink-0">{i + 1}</span>
-                                <div className="min-w-0">
-                                  <p className="font-semibold text-slate-900 text-sm truncate flex items-center gap-1">{appt.patient_name}{appt.status === "booked" && <Globe className="h-3 w-3 text-blue-500" />}</p>
-                                  <p className="text-[11px] text-slate-500 flex items-center gap-1"><Phone className="h-2.5 w-2.5" /> {appt.patient_phone}</p>
-                                </div>
+                          <button
+                            key={doc.id}
+                            onClick={() => setSelectedDoctorId(doc.id)}
+                            className={`text-left p-3 rounded-xl border-2 transition-all hover:shadow-sm ${cardBg} ${active ? 'ring-2 ring-purple-500 ring-offset-1' : ''}`}
+                          >
+                            <div className="flex items-center gap-2 mb-1.5">
+                              <span className="relative h-9 w-9 rounded-full overflow-hidden bg-white ring-1 ring-black/5 flex-shrink-0">
+                                {doc.avatar ? (
+                                  <img src={doc.avatar} alt={doc.name} className="h-full w-full object-cover" />
+                                ) : (
+                                  <span className="h-full w-full flex items-center justify-center text-xs font-bold text-white bg-slate-400">{initial}</span>
+                                )}
+                                <span className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-white ${st.dot}`} />
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <p className="font-bold text-slate-900 text-sm truncate leading-tight">{doc.name || "Doctor"}</p>
+                                <p className="text-[10px] text-slate-500 truncate leading-tight">{doc.specialty || "General"}</p>
                               </div>
-                              <button onClick={() => cancelPatient(appt.id)} className="text-red-400 hover:text-red-600 flex-shrink-0"><XCircle className="h-4 w-4" /></button>
                             </div>
-                            {clinicSettings.is_transactional && (
-                              <div className="flex gap-1 mt-2 flex-wrap">
-                                {bookingApplicable && <Badge className={appt.booking_fee_paid ? "bg-green-100 text-green-700 text-[10px]" : "bg-amber-100 text-amber-700 text-[10px]"}>{appt.booking_fee_paid ? "Booking ✓" : "Booking due"}</Badge>}
-                                {(appt.consultation_fee_amount || 0) > 0 && <Badge className={appt.consultation_fee_paid ? "bg-green-100 text-green-700 text-[10px]" : "bg-amber-100 text-amber-700 text-[10px]"}>{appt.consultation_fee_paid ? "Consult ✓" : "Consult due"}</Badge>}
+
+                            <div className="flex items-center justify-between gap-1">
+                              <span className={`text-[11px] font-semibold ${labelColor}`}>{st.label}</span>
+                              <div className="flex items-center gap-1 flex-shrink-0">
+                                {wCount > 0 && <span className="text-[10px] font-bold text-blue-700 bg-blue-100 px-1.5 py-0.5 rounded-full">⏳{wCount}</span>}
+                                {cCount > 0 && <span className="text-[10px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded-full">🩺{cCount}</span>}
+                              </div>
+                            </div>
+
+                            {showNext && (
+                              <div className={`mt-1.5 pt-1.5 border-t border-black/5 flex items-center gap-1 text-[10px] font-medium ${next ? 'text-indigo-600' : 'text-slate-400 italic'}`}>
+                                <CalendarCheck className="h-3 w-3 flex-shrink-0" />
+                                {next ? `Next: ${next.dayName}, ${next.dateLabel} · ${next.time}` : 'No upcoming schedule'}
                               </div>
                             )}
-                            <div className="mt-2">
-                              {step === "booking" && <Button size="sm" onClick={() => collectBookingFee(appt)} className="w-full h-7 text-xs bg-amber-600 hover:bg-amber-700"><IndianRupee className="h-3 w-3 mr-1" />Collect Booking</Button>}
-                              {step === "consult" && <Button size="sm" onClick={() => collectConsultFee(appt)} className="w-full h-7 text-xs bg-amber-600 hover:bg-amber-700"><IndianRupee className="h-3 w-3 mr-1" />Collect Consult</Button>}
-                              {step === "call" && (
-                                !selectedPresent ? <div className="flex items-center justify-center gap-1 h-7 text-[11px] font-medium text-red-600 bg-red-50 rounded border border-red-100"><Ban className="h-3 w-3" /> Doctor not in chamber</div>
-                                : selectedBusy ? <div className="flex items-center justify-center gap-1 h-7 text-[11px] font-medium text-slate-500 bg-slate-100 rounded border border-slate-200"><Lock className="h-3 w-3" /> Doctor busy</div>
-                                : isNext ? <Button size="sm" onClick={() => callPatient(appt)} className="w-full h-7 text-xs bg-blue-600 hover:bg-blue-700">Call to Chamber</Button>
-                                : <div className="flex items-center justify-center gap-1 h-7 text-[11px] font-medium text-blue-700 bg-blue-50 rounded border border-blue-100"><Hourglass className="h-3 w-3" /> In queue</div>
-                              )}
-                            </div>
-                          </div>
+                          </button>
                         )
                       })}
                     </div>
-                  </div>
 
-                  {/* IN CHAMBER */}
-                  <div className="bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col">
-                    <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-100 flex items-center justify-between">
-                      <span className="text-sm font-bold text-amber-700 flex items-center gap-1.5"><DoorOpen className="h-4 w-4" /> In Chamber</span>
-                      <span className="text-xs font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">{doctorInChamber.length}</span>
-                    </div>
-                    <div className="p-3 space-y-2 overflow-y-auto max-h-[420px]">
-                      {doctorInChamber.length === 0 ? (
-                        <p className="text-center text-xs text-slate-400 py-8">Chamber is empty.</p>
-                      ) : doctorInChamber.map((appt: any) => (
-                        <div key={appt.id} className="p-3 rounded-lg border border-amber-200 bg-amber-50/60">
-                          <div className="flex items-start justify-between gap-2">
+                    {selectedDoctor && (
+                      <Card className="border-slate-200">
+                        <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            {selectedDoctor.avatar ? (
+                              <img src={selectedDoctor.avatar} alt={selectedDoctor.name} className="h-12 w-12 rounded-full object-cover border-2 border-purple-100 flex-shrink-0" />
+                            ) : (
+                              <div className="h-12 w-12 rounded-full bg-purple-100 flex items-center justify-center text-purple-700 flex-shrink-0"><Stethoscope className="h-5 w-5" /></div>
+                            )}
                             <div className="min-w-0">
-                              <p className="font-semibold text-slate-900 text-sm truncate">{appt.patient_name}</p>
-                              <p className="text-[11px] text-slate-500 flex items-center gap-1"><Phone className="h-2.5 w-2.5" /> {appt.patient_phone}</p>
+                              <p className="font-bold text-slate-900 truncate">{selectedDoctor.name || "Doctor"}</p>
+                              <p className="text-xs text-slate-500 truncate">{selectedDoctor.specialty || "General"}{clinicSettings.is_transactional && selectedDoctor.consultation_fee ? ` • ₹${selectedDoctor.consultation_fee}` : ""}</p>
                             </div>
-                            <span className="text-[10px] font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full flex-shrink-0">🩺 Consulting</span>
                           </div>
-                          <Button size="sm" onClick={() => markDone(appt)} className="w-full h-7 text-xs mt-2 bg-green-600 hover:bg-green-700 text-white"><CheckCircle2 className="h-3 w-3 mr-1" /> Mark Done</Button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+                          <div className="flex items-center gap-2">
+                            <Badge className={`${getDoctorStatus(selectedDoctor.id).color === 'green' ? 'bg-green-100 text-green-700' : getDoctorStatus(selectedDoctor.id).color === 'red' ? 'bg-red-100 text-red-700' : getDoctorStatus(selectedDoctor.id).color === 'amber' ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'}`}>
+                              {getDoctorStatus(selectedDoctor.id).label}
+                            </Badge>
+                            <Button
+                              size="sm"
+                              onClick={() => toggleDoctorAttendance(selectedDoctor.id)}
+                              disabled={togglingDoctorId === selectedDoctor.id}
+                              className={selectedPresent ? "bg-red-600 hover:bg-red-700 text-white" : "bg-green-600 hover:bg-green-700 text-white"}
+                            >
+                              {togglingDoctorId === selectedDoctor.id ? <Loader2 className="h-4 w-4 animate-spin" /> : selectedPresent ? <><DoorOpen className="h-4 w-4 mr-1" /> Mark Left</> : <><CheckCircle2 className="h-4 w-4 mr-1" /> Mark Arrived</>}
+                            </Button>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    )}
 
-                  {/* COMPLETED */}
-                  <div className="bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col">
-                    <div className="px-4 py-2.5 bg-green-50 border-b border-green-100 flex items-center justify-between">
-                      <span className="text-sm font-bold text-green-700 flex items-center gap-1.5"><CalendarCheck className="h-4 w-4" /> Completed</span>
-                      <span className="text-xs font-bold text-green-700 bg-green-100 px-2 py-0.5 rounded-full">{doctorCompleted.length}</span>
-                    </div>
-                    <div className="p-3 space-y-2 overflow-y-auto max-h-[420px]">
-                      {doctorCompleted.length === 0 ? (
-                        <p className="text-center text-xs text-slate-400 py-8">No patients completed yet.</p>
-                      ) : doctorCompleted.map((appt: any) => (
-                        <div key={appt.id} className="p-3 rounded-lg border border-slate-100 bg-slate-50/40 opacity-90">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="min-w-0">
-                              <p className="font-semibold text-slate-700 text-sm truncate">{appt.patient_name}</p>
-                              <p className="text-[11px] text-slate-400 flex items-center gap-1"><Phone className="h-2.5 w-2.5" /> {appt.patient_phone}</p>
-                            </div>
-                            <span className="text-[10px] text-slate-400 flex-shrink-0">{new Date(appt.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                          </div>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col">
+                        <div className="px-4 py-2.5 bg-blue-50 border-b border-blue-100 flex items-center justify-between">
+                          <span className="text-sm font-bold text-blue-700 flex items-center gap-1.5"><Clock className="h-4 w-4" /> Waiting</span>
+                          <span className="text-xs font-bold text-blue-700 bg-blue-100 px-2 py-0.5 rounded-full">{doctorWaiting.length}</span>
                         </div>
-                      ))}
+                        <div className="p-3 space-y-2 overflow-y-auto max-h-[420px]">
+                          {doctorWaiting.length === 0 ? (
+                            <p className="text-center text-xs text-slate-400 py-8">No patients waiting.</p>
+                          ) : doctorWaiting.map((appt: any, i: number) => {
+                            const step = getPaymentStep(appt)
+                            const isNext = nextCallIdByDoctor[appt.doctor_id] === appt.id
+                            return (
+                              <div key={appt.id} className="p-3 rounded-lg border border-slate-100 bg-slate-50/50">
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <span className="h-6 w-6 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center text-xs font-bold flex-shrink-0">{i + 1}</span>
+                                    <div className="min-w-0">
+                                      <p className="font-semibold text-slate-900 text-sm truncate flex items-center gap-1">{appt.patient_name}{appt.status === "booked" && <Globe className="h-3 w-3 text-blue-500" />}</p>
+                                      <p className="text-[11px] text-slate-500 flex items-center gap-1"><Phone className="h-2.5 w-2.5" /> {appt.patient_phone}</p>
+                                    </div>
+                                  </div>
+                                  <button onClick={() => cancelPatient(appt.id)} className="text-red-400 hover:text-red-600 flex-shrink-0"><XCircle className="h-4 w-4" /></button>
+                                </div>
+                                {clinicSettings.is_transactional && (
+                                  <div className="flex gap-1 mt-2 flex-wrap">
+                                    {bookingApplicable && <Badge className={appt.booking_fee_paid ? "bg-green-100 text-green-700 text-[10px]" : "bg-amber-100 text-amber-700 text-[10px]"}>{appt.booking_fee_paid ? "Booking ✓" : "Booking due"}</Badge>}
+                                    {(appt.consultation_fee_amount || 0) > 0 && <Badge className={appt.consultation_fee_paid ? "bg-green-100 text-green-700 text-[10px]" : "bg-amber-100 text-amber-700 text-[10px]"}>{appt.consultation_fee_paid ? "Consult ✓" : "Consult due"}</Badge>}
+                                  </div>
+                                )}
+                                <div className="mt-2">
+                                  {step === "booking" && <Button size="sm" onClick={() => collectBookingFee(appt)} className="w-full h-7 text-xs bg-amber-600 hover:bg-amber-700"><IndianRupee className="h-3 w-3 mr-1" />Collect Booking</Button>}
+                                  {step === "consult" && <Button size="sm" onClick={() => collectConsultFee(appt)} className="w-full h-7 text-xs bg-amber-600 hover:bg-amber-700"><IndianRupee className="h-3 w-3 mr-1" />Collect Consult</Button>}
+                                  {step === "call" && (
+                                    !selectedPresent ? <div className="flex items-center justify-center gap-1 h-7 text-[11px] font-medium text-red-600 bg-red-50 rounded border border-red-100"><Ban className="h-3 w-3" /> Doctor not in chamber</div>
+                                    : selectedBusy ? <div className="flex items-center justify-center gap-1 h-7 text-[11px] font-medium text-slate-500 bg-slate-100 rounded border border-slate-200"><Lock className="h-3 w-3" /> Doctor busy</div>
+                                    : isNext ? <Button size="sm" onClick={() => callPatient(appt)} className="w-full h-7 text-xs bg-blue-600 hover:bg-blue-700">Call to Chamber</Button>
+                                    : <div className="flex items-center justify-center gap-1 h-7 text-[11px] font-medium text-blue-700 bg-blue-50 rounded border border-blue-100"><Hourglass className="h-3 w-3" /> In queue</div>
+                                  )}
+                                </div>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col">
+                        <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-100 flex items-center justify-between">
+                          <span className="text-sm font-bold text-amber-700 flex items-center gap-1.5"><DoorOpen className="h-4 w-4" /> In Chamber</span>
+                          <span className="text-xs font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">{doctorInChamber.length}</span>
+                        </div>
+                        <div className="p-3 space-y-2 overflow-y-auto max-h-[420px]">
+                          {doctorInChamber.length === 0 ? (
+                            <p className="text-center text-xs text-slate-400 py-8">Chamber is empty.</p>
+                          ) : doctorInChamber.map((appt: any) => (
+                            <div key={appt.id} className="p-3 rounded-lg border border-amber-200 bg-amber-50/60">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <p className="font-semibold text-slate-900 text-sm truncate">{appt.patient_name}</p>
+                                  <p className="text-[11px] text-slate-500 flex items-center gap-1"><Phone className="h-2.5 w-2.5" /> {appt.patient_phone}</p>
+                                </div>
+                                <span className="text-[10px] font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full flex-shrink-0">🩺 Consulting</span>
+                              </div>
+                              <Button size="sm" onClick={() => markDone(appt)} className="w-full h-7 text-xs mt-2 bg-green-600 hover:bg-green-700 text-white"><CheckCircle2 className="h-3 w-3 mr-1" /> Mark Done</Button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col">
+                        <div className="px-4 py-2.5 bg-green-50 border-b border-green-100 flex items-center justify-between">
+                          <span className="text-sm font-bold text-green-700 flex items-center gap-1.5"><CalendarCheck className="h-4 w-4" /> Completed</span>
+                          <span className="text-xs font-bold text-green-700 bg-green-100 px-2 py-0.5 rounded-full">{doctorCompleted.length}</span>
+                        </div>
+                        <div className="p-3 space-y-2 overflow-y-auto max-h-[420px]">
+                          {doctorCompleted.length === 0 ? (
+                            <p className="text-center text-xs text-slate-400 py-8">No patients completed yet.</p>
+                          ) : doctorCompleted.map((appt: any) => (
+                            <div key={appt.id} className="p-3 rounded-lg border border-slate-100 bg-slate-50/40 opacity-90">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="min-w-0">
+                                  <p className="font-semibold text-slate-700 text-sm truncate">{appt.patient_name}</p>
+                                  <p className="text-[11px] text-slate-400 flex items-center gap-1"><Phone className="h-2.5 w-2.5" /> {appt.patient_phone}</p>
+                                </div>
+                                <span className="text-[10px] text-slate-400 flex-shrink-0">{new Date(appt.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* 👇 PROFILE SECTION */}
+          {activeSection === "profile" && (
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              {/* Profile summary card */}
+              <Card className="lg:col-span-1 h-fit overflow-hidden border-slate-200">
+                <div className="bg-gradient-to-br from-purple-600 to-purple-700 h-24 relative">
+                  <div className="absolute -bottom-12 left-1/2 -translate-x-1/2">
+                    <div className="relative">
+                      {myProfile.avatar_url ? (
+                        <img src={myProfile.avatar_url} alt="Profile" className="h-24 w-24 rounded-full object-cover border-4 border-white shadow-md" />
+                      ) : (
+                        <div className="h-24 w-24 rounded-full bg-gradient-to-br from-purple-600 to-purple-700 flex items-center justify-center text-white font-bold text-3xl border-4 border-white shadow-md">
+                          {(myProfile.full_name || "C").charAt(0).toUpperCase()}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
-              </>
-            )}
-          </div>
+
+                <div className="pt-16 px-5 text-center">
+                  <h3 className="text-xl font-bold text-slate-900 break-words">{myProfile.full_name || "Compounder"}</h3>
+                  <p className="text-sm text-purple-600 font-medium mt-1">Compounder</p>
+                </div>
+
+                <div className="px-5 py-5 space-y-0 divide-y divide-slate-100">
+                  <div className="flex items-start gap-3 py-3">
+                    <span className="h-9 w-9 rounded-full bg-purple-50 flex items-center justify-center text-purple-600 flex-shrink-0"><Mail className="h-4 w-4" /></span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Email</p>
+                      <p className="text-sm text-slate-800 font-medium mt-0.5 break-words">{myProfile.email || "—"}</p>
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-3 py-3">
+                    <span className="h-9 w-9 rounded-full bg-purple-50 flex items-center justify-center text-purple-600 flex-shrink-0"><Phone className="h-4 w-4" /></span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Phone</p>
+                      <p className="text-sm text-slate-800 font-medium mt-0.5 break-words">{myProfile.phone || "—"}</p>
+                    </div>
+                  </div>
+                </div>
+              </Card>
+
+              {/* Change Password card */}
+              <Card className="lg:col-span-2 border-slate-200">
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-lg">
+                    <KeyRound className="h-5 w-5 text-purple-600" /> Change Password
+                  </CardTitle>
+                  <p className="text-sm text-slate-500">Update your login password. Minimum 6 characters.</p>
+                </CardHeader>
+                <CardContent>
+                  <form onSubmit={handleChangePassword} className="space-y-5 max-w-md">
+                    <div>
+                      <Label className="text-sm font-medium text-slate-700">New Password *</Label>
+                      <div className="relative mt-1">
+                        <Input
+                          type={showNewPass ? "text" : "password"}
+                          value={passwordForm.newPassword}
+                          onChange={e => setPasswordForm({ ...passwordForm, newPassword: e.target.value })}
+                          placeholder="Enter new password (min 6 chars)"
+                          minLength={6}
+                          required
+                          className="pr-10"
+                        />
+                        <button type="button" onClick={() => setShowNewPass(!showNewPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+                          {showNewPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <Label className="text-sm font-medium text-slate-700">Confirm Password *</Label>
+                      <div className="relative mt-1">
+                        <Input
+                          type={showConfirmPass ? "text" : "password"}
+                          value={passwordForm.confirmPassword}
+                          onChange={e => setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })}
+                          placeholder="Re-enter new password"
+                          minLength={6}
+                          required
+                          className="pr-10"
+                        />
+                        <button type="button" onClick={() => setShowConfirmPass(!showConfirmPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+                          {showConfirmPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                      {passwordForm.confirmPassword && passwordForm.newPassword !== passwordForm.confirmPassword && (
+                        <p className="text-xs text-red-600 mt-1 flex items-center gap-1"><AlertTriangle className="h-3 w-3" /> Passwords do not match</p>
+                      )}
+                      {passwordForm.confirmPassword && passwordForm.newPassword === passwordForm.confirmPassword && passwordForm.newPassword.length >= 6 && (
+                        <p className="text-xs text-green-600 mt-1 flex items-center gap-1"><CheckCircle2 className="h-3 w-3" /> Passwords match</p>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-700">
+                      <AlertTriangle className="h-4 w-4 flex-shrink-0" />
+                      <span>After changing your password, you will remain logged in. Use the new password next time you sign in.</span>
+                    </div>
+
+                    <div className="flex justify-end pt-2 border-t border-slate-100">
+                      <Button type="submit" disabled={changingPassword || passwordForm.newPassword !== passwordForm.confirmPassword || passwordForm.newPassword.length < 6} className="bg-purple-600 hover:bg-purple-700">
+                        {changingPassword ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Changing...</> : <><KeyRound className="mr-2 h-4 w-4" /> Change Password</>}
+                      </Button>
+                    </div>
+                  </form>
+                </CardContent>
+              </Card>
+            </div>
+          )}
         </div>
       </main>
     </div>
