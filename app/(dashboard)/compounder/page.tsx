@@ -33,6 +33,7 @@ export default function CompounderDashboard() {
   const [selectedDoctorId, setSelectedDoctorId] = useState<string | null>(null)
   const [activeSection, setActiveSection] = useState<"queue" | "profile" | "password">("queue")
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [emergency, setEmergency] = useState(false)
 
   const [passwordForm, setPasswordForm] = useState({ newPassword: "", confirmPassword: "" })
   const [changingPassword, setChangingPassword] = useState(false)
@@ -173,9 +174,10 @@ export default function CompounderDashboard() {
       })
       setNowTime(new Date())
 
-      const { data: clinic } = await supabase.from("clinics").select("is_transactional, require_booking_fee, compounder_theme, compounder_sidebar_theme").eq("id", profile.clinic_id).single()
+      const { data: clinic } = await supabase.from("clinics").select("is_transactional, require_booking_fee, compounder_theme, compounder_sidebar_theme, emergency_mode").eq("id", profile.clinic_id).single()
       if (clinic) {
         setClinicSettings({ is_transactional: clinic.is_transactional !== false, require_booking_fee: clinic.require_booking_fee !== false })
+        setEmergency(!!clinic.emergency_mode)
         if (clinic.compounder_theme) applyTheme(getPalette(clinic.compounder_theme))
         if (clinic.compounder_sidebar_theme) applySidebarTheme(clinic.compounder_sidebar_theme as SidebarKey)
       }
@@ -188,6 +190,7 @@ export default function CompounderDashboard() {
       chStatus = supabase.channel(`status-live-comp-${user.id}`).on("postgres_changes", { event: "*", schema: "public", table: "doctor_daily_status", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadAll(supabase, profile.clinic_id, user.id)).subscribe()
       chClinic = supabase.channel(`clinic-live-comp-${user.id}`).on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
         setClinicSettings({ is_transactional: payload.new.is_transactional !== false, require_booking_fee: payload.new.require_booking_fee !== false })
+        setEmergency(!!payload.new.emergency_mode)
         if (payload.new.compounder_theme) applyTheme(getPalette(payload.new.compounder_theme))
         if (payload.new.compounder_sidebar_theme) applySidebarTheme(payload.new.compounder_sidebar_theme as SidebarKey)
       }).subscribe()
@@ -242,6 +245,7 @@ export default function CompounderDashboard() {
   const handleAddPatient = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!clinicId || !compounderUserId) return
+    if (emergency) { toast.error("🚨 Queue is paused by admin. Cannot add patients."); return }
     if (!/^[0-9]{10}$/.test(form.phone)) { toast.error("Please enter a valid 10-digit mobile number"); return }
     if (!form.patientName || !form.doctorId) { toast.error("Patient name and Doctor are required"); return }
     const supabase = createClient()
@@ -283,6 +287,7 @@ export default function CompounderDashboard() {
 
   const callPatient = async (appt: any) => {
     const supabase = createClient()
+    if (emergency) { toast.error("🚨 Queue is paused by admin. Cannot call patients."); return }
     const todayStr = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-${String(new Date().getDate()).padStart(2, "0")}`
     const { data: statusRow } = await supabase.from("doctor_daily_status").select("status").eq("doctor_id", appt.doctor_id).eq("date", todayStr).single()
     if (statusRow?.status !== 'arrived') {
@@ -436,6 +441,7 @@ export default function CompounderDashboard() {
           <div className="flex items-center gap-2">
             {activeSection === "queue" && (
               <>
+                {emergency && <Badge className="bg-red-100 text-red-700 border border-red-200 animate-pulse">🚨 EMERGENCY</Badge>}
                 <Badge className="bg-blue-100 text-blue-700">{queue.length} Waiting</Badge>
                 <Badge className="bg-amber-100 text-amber-700">{inConsult.length} In Chamber</Badge>
                 <Badge className="bg-green-100 text-green-700">{completedList.length} Done</Badge>
@@ -448,6 +454,12 @@ export default function CompounderDashboard() {
         <div className="p-4 md:p-8 max-w-7xl mx-auto">
           {activeSection === "queue" && (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 md:gap-8">
+              {emergency && (
+                <div className="lg:col-span-3 p-4 bg-red-50 border-2 border-red-300 rounded-xl text-red-700 font-semibold flex items-center gap-2">
+                  <AlertTriangle className="h-5 w-5" />
+                  🚨 Emergency mode active — the admin has paused all queue operations.
+                </div>
+              )}
               <Card className="lg:col-span-1 h-fit bg-[var(--bg-surface)] border-[var(--border-default)]">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2"><UserPlus className="h-5 w-5" style={{ color: 'var(--theme-primary-text)' }} /> Add Patient</CardTitle>
