@@ -37,7 +37,7 @@ const formatTime12 = (t: string) => {
 
 export default function AdminDashboard() {
   const router = useRouter()
-  const [activeTab, setActiveTab] = useState<"overview" | "roster" | "staff" | "refund" | "profile" | "clinic" | "password" | "theme">("overview")
+  const [activeTab, setActiveTab] = useState<"overview" | "roster" | "staff" | "refund" | "profile" | "clinic" | "emergency" | "password" | "theme">("overview")
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [clinicId, setClinicId] = useState<string | null>(null)
   const [emergency, setEmergency] = useState(false)
@@ -535,10 +535,11 @@ export default function AdminDashboard() {
   const settingsChildren = [
     { id: "profile", label: "Profile", icon: User },
     { id: "clinic", label: "Clinic", icon: Building2 },
+    { id: "emergency", label: "Emergency", icon: AlertTriangle },
     { id: "password", label: "Change Password", icon: KeyRound },
     { id: "theme", label: "Theme Colors", icon: Palette },
   ] as const
-  const isSettingsActive = activeTab === "profile" || activeTab === "clinic" || activeTab === "password" || activeTab === "theme"
+  const isSettingsActive = activeTab === "profile" || activeTab === "clinic" || activeTab === "emergency" || activeTab === "password" || activeTab === "theme"
 
   if (loading) return <div className="flex h-screen items-center justify-center">Loading...</div>
 
@@ -564,14 +565,14 @@ export default function AdminDashboard() {
               <button key={key} type="button" onClick={() => onChange(key as ThemeKey)}
                 className={`relative flex flex-col items-center gap-1 p-2 rounded-lg border-2 transition-all ${isActive ? 'border-slate-900 bg-[var(--bg-surface)] shadow-sm' : 'border-transparent bg-[var(--bg-surface)] hover:border-[var(--border-default)]'}`}>
                 <div className="h-8 w-8 rounded-full border-2 border-white shadow-sm" style={{ backgroundColor: preset.primary }} />
-                <span className="text-[10px] font-medium text-slate-600 capitalize">{key}</span>
+                <span className="text-[10px] font-medium text-[var(--text-secondary)] capitalize">{key}</span>
                 {isActive && <Check className="absolute top-1 right-1 h-3 w-3 text-[var(--text-primary)]" />}
               </button>
             )
           })}
         </div>
-        <div className="mt-3 pt-3 border-t border-[var(--border-default)]">
-          <label className="text-[10px] uppercase tracking-wide text-[var(--text-secondary)] font-semibold">Custom hex (optional)</label>
+        <div className="mt-3 pt-3 border-t border-[var(--border-subtle)]">
+          <label className="text-[10px] uppercase tracking-wide text-[var(--text-tertiary)] font-semibold">Custom hex (optional)</label>
           <div className="flex items-center gap-2 mt-1">
             <input type="color" value={customHex} onChange={e => { onCustomHexChange(e.target.value); onChange("custom") }} className="h-8 w-12 rounded border border-[var(--border-default)] cursor-pointer" />
             <Input value={customHex} onChange={e => { onCustomHexChange(e.target.value); onChange("custom") }} placeholder="#7c3aed" className="h-8 font-mono text-xs" maxLength={7} />
@@ -598,13 +599,12 @@ export default function AdminDashboard() {
             <button key={key} type="button" onClick={() => onChange(key)}
               className={`relative flex flex-col items-center gap-1 p-2 rounded-lg border-2 transition-all ${isActive ? 'border-slate-900 bg-[var(--bg-surface)] shadow-sm' : 'border-transparent bg-[var(--bg-surface)] hover:border-[var(--border-default)]'}`}>
               <div className="h-8 w-8 rounded-full border-2 border-white shadow-sm" style={{ backgroundColor: preset.bg }} />
-              <span className="text-[10px] font-medium text-slate-600">{preset.label}</span>
+              <span className="text-[10px] font-medium text-[var(--text-secondary)]">{preset.label}</span>
               {isActive && <Check className="absolute top-1 right-1 h-3 w-3 text-[var(--text-primary)]" />}
             </button>
           )
         })}
       </div>
-      <p className="text-[10px] text-[var(--text-secondary)] mt-2">Always dark. Pick the shade that matches your brand.</p>
     </div>
   )
 
@@ -683,45 +683,45 @@ export default function AdminDashboard() {
 
       <main className="flex-1 overflow-y-auto">
         <header className="bg-[var(--bg-surface)] border-b border-[var(--border-default)] px-4 md:px-8 py-3 md:py-4 flex justify-between items-center sticky top-0 z-30 shadow-sm">
-  <div className="flex items-center gap-3">
-    <button onClick={() => { if (window.innerWidth < 768) setSidebarOpen(!sidebarOpen); else setSidebarVisible(!sidebarVisible) }}
-      className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-default)] transition-all"
-      style={{ color: primaryText }}
-      onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.backgroundColor = primaryLight; (e.currentTarget as HTMLButtonElement).style.borderColor = primaryBorder }}
-      onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--bg-subtle)'; (e.currentTarget as HTMLButtonElement).style.borderColor = 'var(--border-default)' }}>
-      <Menu className="h-5 w-5" />
-      <span className="text-xs font-semibold hidden sm:inline">{sidebarVisible ? "Hide Menu" : "Show Menu"}</span>
-    </button>
-    <div>
-      <h2 className="text-lg md:text-xl font-bold text-[var(--text-primary)]">
-        {activeTab === "overview" ? "Clinic Overview" : activeTab === "roster" ? "Roster Management" : activeTab === "staff" ? "Staff Management" : activeTab === "refund" ? "Refund Booking" : activeTab === "profile" ? "My Profile" : activeTab === "clinic" ? "Clinic Settings" : activeTab === "password" ? "Change Password" : "Theme Colors"}
-      </h2>
-      {clinicData.name && (
-        <p className="text-xs md:text-sm font-semibold flex items-center gap-1 mt-0.5" style={{ color: primaryText }}>
-          <Building2 className="h-3 w-3" /> {clinicData.name}
-        </p>
-      )}
-    </div>
-  </div>
-  <div className="flex items-center gap-2 md:gap-3">
-    {emergency && <Badge className="bg-red-100 text-red-700 border border-red-200 px-2 md:px-3 py-1 animate-pulse text-xs md:text-sm">🚨 EMERGENCY</Badge>}
-    <DarkModeToggle />
-  </div>
-</header>
+          <div className="flex items-center gap-3">
+            <button onClick={() => { if (window.innerWidth < 768) setSidebarOpen(!sidebarOpen); else setSidebarVisible(!sidebarVisible) }}
+              className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-default)] transition-all"
+              style={{ color: primaryText }}
+              onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.backgroundColor = primaryLight; (e.currentTarget as HTMLButtonElement).style.borderColor = primaryBorder }}
+              onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--bg-subtle)'; (e.currentTarget as HTMLButtonElement).style.borderColor = 'var(--border-default)' }}>
+              <Menu className="h-5 w-5" />
+              <span className="text-xs font-semibold hidden sm:inline">{sidebarVisible ? "Hide Menu" : "Show Menu"}</span>
+            </button>
+            <div>
+              <h2 className="text-lg md:text-xl font-bold text-[var(--text-primary)]">
+                {activeTab === "overview" ? "Clinic Overview" : activeTab === "roster" ? "Roster Management" : activeTab === "staff" ? "Staff Management" : activeTab === "refund" ? "Refund Booking" : activeTab === "profile" ? "My Profile" : activeTab === "clinic" ? "Clinic Settings" : activeTab === "emergency" ? "Emergency Mode" : activeTab === "password" ? "Change Password" : "Theme Colors"}
+              </h2>
+              {clinicData.name && (
+                <p className="text-xs md:text-sm font-semibold flex items-center gap-1 mt-0.5" style={{ color: primaryText }}>
+                  <Building2 className="h-3 w-3" /> {clinicData.name}
+                </p>
+              )}
+            </div>
+          </div>
+          <div className="flex items-center gap-2 md:gap-3">
+            {emergency && <Badge className="bg-red-100 text-red-700 border border-red-200 px-2 md:px-3 py-1 animate-pulse text-xs md:text-sm">🚨 EMERGENCY</Badge>}
+            <DarkModeToggle />
+          </div>
+        </header>
 
         {clinicData.name && (
           <div className="mx-4 md:mx-8 mt-4 md:mt-6">
             <div className="rounded-xl p-4 md:p-5 text-white shadow-lg" style={{ background: `linear-gradient(to right, ${primaryBg}, ${primaryHover})` }}>
               <div className="flex items-center justify-between gap-4 flex-wrap">
                 <div className="flex items-center gap-3">
-                  <div className="h-12 w-12 rounded-lg bg-[var(--bg-surface)]/20 flex items-center justify-center"><Building2 className="h-6 w-6" /></div>
+                  <div className="h-12 w-12 rounded-lg bg-white/20 flex items-center justify-center"><Building2 className="h-6 w-6" /></div>
                   <div>
                     <h3 className="text-lg md:text-xl font-bold">{clinicData.name}</h3>
                     {clinicData.address && <p className="text-xs md:text-sm text-white/80 flex items-center gap-1 mt-0.5"><MapPin className="h-3 w-3" /> {clinicData.address}</p>}
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Badge className={clinicData.is_transactional ? "bg-green-500 text-white" : "bg-[var(--bg-subtle)]0 text-white"}>
+                  <Badge className={clinicData.is_transactional ? "bg-green-500 text-white" : "bg-slate-500 text-white"}>
                     {clinicData.is_transactional ? "💰 Transactions ON" : "🔒 Privacy Mode"}
                   </Badge>
                   {clinicData.is_transactional && !clinicData.require_booking_fee && <Badge className="bg-blue-500 text-white">Doctor-Fee Only</Badge>}
@@ -734,32 +734,17 @@ export default function AdminDashboard() {
         <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6 md:space-y-8">
           {activeTab === "overview" && (
             <>
-              <Card className={emergency ? "border-red-300 bg-red-50" : "border-green-300 bg-green-50"}>
-                <CardContent className="flex flex-col md:flex-row md:items-center justify-between gap-4 py-5">
-                  <div className="flex items-center gap-3">
-                    <AlertTriangle className={`h-8 w-8 ${emergency ? "text-red-600" : "text-green-600"}`} />
-                    <div>
-                      <p className={`font-bold ${emergency ? "text-red-700" : "text-green-700"}`}>{emergency ? "Queue is PAUSED" : "Clinic operating normally"}</p>
-                      <p className="text-sm text-[var(--text-secondary)]">{emergency ? "Compounder cannot add or call patients." : "You can pause the whole queue instantly."}</p>
-                    </div>
-                  </div>
-                  <Button onClick={toggleEmergency} className={emergency ? "bg-green-600 hover:bg-green-700" : "bg-red-600 hover:bg-red-700"}>
-                    {emergency ? "Resolve Emergency" : "Activate Emergency"}
-                  </Button>
-                </CardContent>
-              </Card>
-
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
-                <Card><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-[var(--text-primary)]">{stats.total}</div><p className="text-xs text-[var(--text-secondary)] mt-1">Total Today</p></CardContent></Card>
-                <Card><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-blue-600">{stats.waiting}</div><p className="text-xs text-[var(--text-secondary)] mt-1">Waiting</p></CardContent></Card>
-                <Card><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-orange-600">{stats.withDoctor}</div><p className="text-xs text-[var(--text-secondary)] mt-1">In Consult</p></CardContent></Card>
-                <Card><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-green-600">{stats.completed}</div><p className="text-xs text-[var(--text-secondary)] mt-1">Completed</p></CardContent></Card>
+                <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]"><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-[var(--text-primary)]">{stats.total}</div><p className="text-xs text-[var(--text-secondary)] mt-1">Total Today</p></CardContent></Card>
+                <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]"><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-blue-600">{stats.waiting}</div><p className="text-xs text-[var(--text-secondary)] mt-1">Waiting</p></CardContent></Card>
+                <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]"><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-orange-600">{stats.withDoctor}</div><p className="text-xs text-[var(--text-secondary)] mt-1">In Consult</p></CardContent></Card>
+                <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]"><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-green-600">{stats.completed}</div><p className="text-xs text-[var(--text-secondary)] mt-1">Completed</p></CardContent></Card>
               </div>
 
-              <Card>
+              <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2"><Stethoscope className="h-5 w-5" style={{ color: primaryText }} /> Doctor Attendance & Chamber</CardTitle>
-                  <CardDescription>Green = doctor physically present. Past scheduled time without arrival shows <strong className="text-red-600">Late — Not Arrived</strong>.</CardDescription>
+                  <CardDescription className="text-[var(--text-secondary)]">Green = doctor physically present. Past scheduled time without arrival shows <strong className="text-red-600">Late — Not Arrived</strong>.</CardDescription>
                 </CardHeader>
                 <CardContent>
                   {doctors.length === 0 ? <p className="text-center text-[var(--text-secondary)] py-8">No doctors in the clinic.</p> : (
@@ -771,7 +756,7 @@ export default function AdminDashboard() {
                         const isToggling = togglingDoctorId === doc.id
                         const showNext = st.status === 'off-duty' || st.status === 'left'
                         const next = showNext ? getNextSchedule(doc.id) : null
-                        const cardBg = st.status === 'present' ? 'bg-green-50 border-green-200' : st.status === 'late' ? 'bg-red-50 border-red-200' : st.status === 'left' ? 'bg-[var(--bg-page)] border-slate-300' : st.status === 'expected' ? 'bg-amber-50 border-amber-200' : 'bg-[var(--bg-subtle)] border-[var(--border-default)]'
+                        const cardBg = st.status === 'present' ? 'bg-green-50 border-green-200' : st.status === 'late' ? 'bg-red-50 border-red-200' : st.status === 'left' ? 'bg-[var(--bg-subtle)] border-[var(--border-default)]' : st.status === 'expected' ? 'bg-amber-50 border-amber-200' : 'bg-[var(--bg-subtle)] border-[var(--border-default)]'
                         const labelColor = st.color === 'green' ? 'text-green-700' : st.color === 'amber' ? 'text-amber-700' : st.color === 'red' ? 'text-red-700' : 'text-[var(--text-secondary)]'
                         return (
                           <div key={doc.id} className={`p-4 rounded-lg border ${cardBg}`}>
@@ -799,7 +784,7 @@ export default function AdminDashboard() {
                                 {next ? `Next: ${next.dayName}, ${next.dateLabel} · ${next.time}` : 'No upcoming schedule'}
                               </div>
                             )}
-                            <div className="pt-2 border-t border-[var(--border-default)]/60 flex gap-1.5 items-center">
+                            <div className="pt-2 border-t border-[var(--border-subtle)] flex gap-1.5 items-center">
                               {!isPresent ? (
                                 <Button size="sm" onClick={() => toggleDoctorAttendance(doc.id)} disabled={isToggling} className="flex-1 h-7 text-xs bg-green-600 hover:bg-green-700 text-white">
                                   {isToggling ? <Loader2 className="h-3 w-3 animate-spin" /> : <><CheckCircle2 className="h-3 w-3 mr-1" /> Mark Arrived</>}
@@ -819,7 +804,7 @@ export default function AdminDashboard() {
                 </CardContent>
               </Card>
 
-              <Card>
+              <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]">
                 <CardHeader><CardTitle className="flex items-center gap-2"><Activity className="h-5 w-5" style={{ color: primaryText }} /> Live Activity Feed</CardTitle></CardHeader>
                 <CardContent>
                   {activity.length === 0 ? <p className="text-center text-[var(--text-secondary)] py-8">No activity today.</p> : (
@@ -854,20 +839,20 @@ export default function AdminDashboard() {
           {activeTab === "refund" && clinicData.is_transactional && (
             <div className="space-y-6">
               <div className="grid grid-cols-2 gap-3 md:gap-4 max-w-md">
-                <Card><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-amber-600">{pendingRefundCount}</div><p className="text-xs text-[var(--text-secondary)] mt-1">Pending Refunds</p></CardContent></Card>
-                <Card><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-green-600">{refundedCount}</div><p className="text-xs text-[var(--text-secondary)] mt-1">Refunded</p></CardContent></Card>
+                <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]"><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-amber-600">{pendingRefundCount}</div><p className="text-xs text-[var(--text-secondary)] mt-1">Pending Refunds</p></CardContent></Card>
+                <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]"><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-green-600">{refundedCount}</div><p className="text-xs text-[var(--text-secondary)] mt-1">Refunded</p></CardContent></Card>
               </div>
               {!clinicData.require_booking_fee && <div className="flex items-center gap-2 p-3 bg-blue-50 border border-blue-200 rounded-lg text-xs text-blue-700 max-w-md"><Info className="h-4 w-4 flex-shrink-0" /> Booking fee collection is currently OFF (doctor-fee-only mode).</div>}
-              <div className="flex items-center gap-2 p-3 bg-[var(--bg-subtle)] border border-[var(--border-default)] rounded-lg text-xs text-slate-600 max-w-md"><Info className="h-4 w-4 flex-shrink-0" /> Only the <strong>&nbsp;booking fee&nbsp;</strong> is refundable.</div>
-              <Card><CardContent className="p-4"><div className="relative max-w-md"><Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-tertiary)]" /><Input value={refundSearch} onChange={e => setRefundSearch(e.target.value)} placeholder="Search by patient name or contact number..." className="pl-9 h-10 text-sm" /></div></CardContent></Card>
+              <div className="flex items-center gap-2 p-3 bg-[var(--bg-subtle)] border border-[var(--border-default)] rounded-lg text-xs text-[var(--text-secondary)] max-w-md"><Info className="h-4 w-4 flex-shrink-0" /> Only the <strong>&nbsp;booking fee&nbsp;</strong> is refundable.</div>
+              <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]"><CardContent className="p-4"><div className="relative max-w-md"><Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-tertiary)]" /><Input value={refundSearch} onChange={e => setRefundSearch(e.target.value)} placeholder="Search by patient name or contact number..." className="pl-9 h-10 text-sm" /></div></CardContent></Card>
               {filteredRefunds.length === 0 ? (
-                <Card className="border-dashed"><CardContent className="flex flex-col items-center justify-center py-16 text-center"><RotateCcw className="h-12 w-12 text-slate-300 mb-3" /><h3 className="text-lg font-semibold text-[var(--text-primary)]">{refundSearch ? "No bookings match your search" : "No paid bookings found"}</h3><p className="text-[var(--text-secondary)] mt-1">{refundSearch ? "Try a different name or number." : "Bookings with a paid booking fee will appear here for refunds."}</p></CardContent></Card>
+                <Card className="border-dashed bg-[var(--bg-surface)]"><CardContent className="flex flex-col items-center justify-center py-16 text-center"><RotateCcw className="h-12 w-12 text-[var(--text-tertiary)] mb-3" /><h3 className="text-lg font-semibold text-[var(--text-primary)]">{refundSearch ? "No bookings match your search" : "No paid bookings found"}</h3><p className="text-[var(--text-secondary)] mt-1">{refundSearch ? "Try a different name or number." : "Bookings with a paid booking fee will appear here for refunds."}</p></CardContent></Card>
               ) : (
                 <div className="space-y-3">
                   {filteredRefunds.map((appt: any) => {
                     const bookingRefunded = !!appt.booking_fee_refunded
                     return (
-                      <Card key={appt.id} className={bookingRefunded ? "opacity-70 border-green-200" : ""}>
+                      <Card key={appt.id} className={`bg-[var(--bg-surface)] border-[var(--border-default)] ${bookingRefunded ? "opacity-70 border-green-200" : ""}`}>
                         <CardContent className="p-4">
                           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                             <div className="flex items-center gap-4 flex-1 min-w-0">
@@ -904,29 +889,29 @@ export default function AdminDashboard() {
                   const count = tab.key === "all" ? staffList.length : staffList.filter((s: any) => s.role === tab.key).length
                   return (
                     <button key={tab.key} onClick={() => setStaffFilter(tab.key)}
-                      className={`px-3 md:px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 flex-shrink-0 ${staffFilter === tab.key ? "text-white shadow-sm" : "text-slate-600 hover:bg-[var(--bg-page)]"}`}
+                      className={`px-3 md:px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 flex-shrink-0 ${staffFilter === tab.key ? "text-white shadow-sm" : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"}`}
                       style={staffFilter === tab.key ? { backgroundColor: primaryBg } : undefined}>
-                      {tab.label}<span className={`text-xs px-1.5 py-0.5 rounded-full ${staffFilter === tab.key ? "bg-[var(--bg-surface)]/20 text-white" : "bg-slate-200 text-slate-600"}`}>{count}</span>
+                      {tab.label}<span className={`text-xs px-1.5 py-0.5 rounded-full ${staffFilter === tab.key ? "bg-white/20 text-white" : "bg-[var(--bg-subtle)] text-[var(--text-secondary)]"}`}>{count}</span>
                     </button>
                   )
                 })}
               </div>
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                <Card className="lg:col-span-1 h-fit">
+                <Card className="lg:col-span-1 h-fit bg-[var(--bg-surface)] border-[var(--border-default)]">
                   <CardHeader><CardTitle className="flex items-center gap-2">{editingId ? <><Edit className="h-5 w-5" style={{ color: primaryText }} /> Edit Staff</> : <><Shield className="h-5 w-5" style={{ color: primaryText }} /> Add New Staff</>}</CardTitle></CardHeader>
                   <CardContent>
                     <form onSubmit={handleSaveStaff} className="space-y-4">
-                      <div><label className="text-xs font-medium text-slate-600">Role {editingId && "(Locked)"}</label><select value={form.role} onChange={e => setForm({ ...form, role: e.target.value, assignedDoctorIds: [] })} disabled={!!editingId} className="w-full border border-[var(--border-default)] rounded-md px-3 py-2 text-sm bg-[var(--bg-surface)] disabled:bg-[var(--bg-page)]"><option value="doctor">Doctor</option><option value="compounder">Compounder</option><option value="admin">Admin</option></select></div>
-                      <div><label className="text-xs font-medium text-slate-600">Full Name</label><Input value={form.fullName} onChange={e => setForm({ ...form, fullName: e.target.value })} placeholder={form.role === 'doctor' ? "Dr. John Doe" : "Jane Smith"} required /></div>
-                      <div><label className="text-xs font-medium text-slate-600">Email (Login)</label><Input type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="staff@drclinic.in" required disabled={!!editingId} className="disabled:bg-[var(--bg-page)]" /></div>
-                      <div><label className="text-xs font-medium text-slate-600">Phone Number</label><Input value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} placeholder="+91 98765 43210" /></div>
-                      {!editingId && <div><label className="text-xs font-medium text-slate-600">Temporary Password</label><Input type="password" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} placeholder="Min 6 chars" minLength={6} required /></div>}
+                      <div><label className="text-xs font-medium text-[var(--text-secondary)]">Role {editingId && "(Locked)"}</label><select value={form.role} onChange={e => setForm({ ...form, role: e.target.value, assignedDoctorIds: [] })} disabled={!!editingId} className="w-full border border-[var(--border-default)] rounded-md px-3 py-2 text-sm bg-[var(--bg-surface)] text-[var(--text-primary)] disabled:bg-[var(--bg-subtle)]"><option value="doctor">Doctor</option><option value="compounder">Compounder</option><option value="admin">Admin</option></select></div>
+                      <div><label className="text-xs font-medium text-[var(--text-secondary)]">Full Name</label><Input value={form.fullName} onChange={e => setForm({ ...form, fullName: e.target.value })} placeholder={form.role === 'doctor' ? "Dr. John Doe" : "Jane Smith"} required /></div>
+                      <div><label className="text-xs font-medium text-[var(--text-secondary)]">Email (Login)</label><Input type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="staff@drclinic.in" required disabled={!!editingId} className="disabled:bg-[var(--bg-subtle)]" /></div>
+                      <div><label className="text-xs font-medium text-[var(--text-secondary)]">Phone Number</label><Input value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} placeholder="+91 98765 43210" /></div>
+                      {!editingId && <div><label className="text-xs font-medium text-[var(--text-secondary)]">Temporary Password</label><Input type="password" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} placeholder="Min 6 chars" minLength={6} required /></div>}
                       {form.role === "doctor" && (
                         <div className="space-y-4 pt-4 border-t border-[var(--border-subtle)]">
                           <p className="text-xs font-bold uppercase tracking-wide" style={{ color: primaryText }}>Medical Profile</p>
-                          <div><label className="text-xs font-medium text-slate-600">Specialty</label><Input value={form.specialty} onChange={e => setForm({ ...form, specialty: e.target.value })} placeholder="e.g. Cardiology" /></div>
-                          <div className="grid grid-cols-2 gap-2"><div><label className="text-xs font-medium text-slate-600">Degree</label><Input value={form.degree} onChange={e => setForm({ ...form, degree: e.target.value })} placeholder="MBBS, MD" /></div><div><label className="text-xs font-medium text-slate-600">Designation</label><Input value={form.designation} onChange={e => setForm({ ...form, designation: e.target.value })} placeholder="Consultant" /></div></div>
-                          {clinicData.is_transactional && <div><label className="text-xs font-medium text-slate-600">Consultation Fee (₹)</label><Input type="number" value={form.fee} onChange={e => setForm({ ...form, fee: Number(e.target.value) })} /></div>}
+                          <div><label className="text-xs font-medium text-[var(--text-secondary)]">Specialty</label><Input value={form.specialty} onChange={e => setForm({ ...form, specialty: e.target.value })} placeholder="e.g. Cardiology" /></div>
+                          <div className="grid grid-cols-2 gap-2"><div><label className="text-xs font-medium text-[var(--text-secondary)]">Degree</label><Input value={form.degree} onChange={e => setForm({ ...form, degree: e.target.value })} placeholder="MBBS, MD" /></div><div><label className="text-xs font-medium text-[var(--text-secondary)]">Designation</label><Input value={form.designation} onChange={e => setForm({ ...form, designation: e.target.value })} placeholder="Consultant" /></div></div>
+                          {clinicData.is_transactional && <div><label className="text-xs font-medium text-[var(--text-secondary)]">Consultation Fee (₹)</label><Input type="number" value={form.fee} onChange={e => setForm({ ...form, fee: Number(e.target.value) })} /></div>}
                         </div>
                       )}
                       {form.role === "compounder" && (
@@ -948,7 +933,7 @@ export default function AdminDashboard() {
                     </form>
                   </CardContent>
                 </Card>
-                <Card className="lg:col-span-2">
+                <Card className="lg:col-span-2 bg-[var(--bg-surface)] border-[var(--border-default)]">
                   <CardHeader><CardTitle className="flex items-center gap-2">{staffFilter === "doctor" ? <Stethoscope className="h-5 w-5 text-blue-600" /> : staffFilter === "compounder" ? <Users className="h-5 w-5 text-emerald-600" /> : staffFilter === "admin" ? <Shield className="h-5 w-5" style={{ color: primaryText }} /> : <Users className="h-5 w-5" style={{ color: primaryText }} />}{staffFilter === "all" ? "All Staff" : `${staffFilter.charAt(0).toUpperCase() + staffFilter.slice(1)}s`}</CardTitle></CardHeader>
                   <CardContent>
                     {(() => {
@@ -974,8 +959,8 @@ export default function AdminDashboard() {
                                     {s.role === 'doctor' && doc && (
                                       <div className="flex flex-wrap gap-2 mt-2 text-xs">
                                         {doc.specialty && <Badge variant="outline" className="text-blue-600 border-blue-200">{doc.specialty}</Badge>}
-                                        {doc.degree && <Badge variant="outline" className="text-slate-600 border-[var(--border-default)] flex items-center gap-1"><GraduationCap className="h-3 w-3" /> {doc.degree}</Badge>}
-                                        {doc.designation && <Badge variant="outline" className="text-slate-600 border-[var(--border-default)] flex items-center gap-1"><Briefcase className="h-3 w-3" /> {doc.designation}</Badge>}
+                                        {doc.degree && <Badge variant="outline" className="text-[var(--text-secondary)] border-[var(--border-default)] flex items-center gap-1"><GraduationCap className="h-3 w-3" /> {doc.degree}</Badge>}
+                                        {doc.designation && <Badge variant="outline" className="text-[var(--text-secondary)] border-[var(--border-default)] flex items-center gap-1"><Briefcase className="h-3 w-3" /> {doc.designation}</Badge>}
                                         {clinicData.is_transactional && <span className="text-[var(--text-secondary)] self-center font-semibold">Fee: ₹{doc.consultation_fee}</span>}
                                       </div>
                                     )}
@@ -983,7 +968,7 @@ export default function AdminDashboard() {
                                 </div>
                                 <div className="flex items-center gap-1 flex-shrink-0">
                                   {staffPic && <Button variant="ghost" size="sm" onClick={() => removeStaffAvatar(s.id)} className="text-red-500 hover:text-red-700 hover:bg-red-50" title="Remove photo"><Trash2 className="h-4 w-4" /></Button>}
-                                  <Button variant="ghost" size="sm" onClick={() => handleEditClick(s)} className="hover:bg-[var(--bg-page)]" style={{ color: primaryText }}><Edit className="h-4 w-4" /></Button>
+                                  <Button variant="ghost" size="sm" onClick={() => handleEditClick(s)} className="hover:bg-[var(--bg-subtle)]" style={{ color: primaryText }}><Edit className="h-4 w-4" /></Button>
                                 </div>
                               </div>
                             )
@@ -999,8 +984,8 @@ export default function AdminDashboard() {
 
           {activeTab === "profile" && (
             <div className="max-w-2xl mx-auto">
-              <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><User className="h-5 w-5" style={{ color: primaryText }} /> My Profile</CardTitle><CardDescription>Your personal details and profile picture.</CardDescription></CardHeader>
+              <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]">
+                <CardHeader><CardTitle className="flex items-center gap-2"><User className="h-5 w-5" style={{ color: primaryText }} /> My Profile</CardTitle><CardDescription className="text-[var(--text-secondary)]">Your personal details and profile picture.</CardDescription></CardHeader>
                 <CardContent className="space-y-5">
                   <div className="flex items-center gap-5 p-4 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-default)]">
                     <div className="relative">
@@ -1019,8 +1004,8 @@ export default function AdminDashboard() {
                     </div>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div><label className="text-sm font-medium text-slate-700">Full Name</label><Input value={myProfile.full_name} onChange={e => setMyProfile({ ...myProfile, full_name: e.target.value })} className="mt-1" /></div>
-                    <div><label className="text-sm font-medium text-slate-700">Phone</label><Input value={myProfile.phone} onChange={e => setMyProfile({ ...myProfile, phone: e.target.value })} className="mt-1" /></div>
+                    <div><label className="text-sm font-medium text-[var(--text-primary)]">Full Name</label><Input value={myProfile.full_name} onChange={e => setMyProfile({ ...myProfile, full_name: e.target.value })} className="mt-1" /></div>
+                    <div><label className="text-sm font-medium text-[var(--text-primary)]">Phone</label><Input value={myProfile.phone} onChange={e => setMyProfile({ ...myProfile, phone: e.target.value })} className="mt-1" /></div>
                   </div>
                   <Button onClick={saveMyProfile} disabled={savingProfile} className="text-white" style={{ backgroundColor: primaryBg }}>{savingProfile ? "Saving..." : "Save Profile"}</Button>
                 </CardContent>
@@ -1030,19 +1015,19 @@ export default function AdminDashboard() {
 
           {activeTab === "clinic" && (
             <div className="max-w-2xl mx-auto">
-              <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><Building2 className="h-5 w-5" style={{ color: primaryText }} /> Clinic Settings</CardTitle><CardDescription>Manage your clinic details.</CardDescription></CardHeader>
+              <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]">
+                <CardHeader><CardTitle className="flex items-center gap-2"><Building2 className="h-5 w-5" style={{ color: primaryText }} /> Clinic Settings</CardTitle><CardDescription className="text-[var(--text-secondary)]">Manage your clinic details.</CardDescription></CardHeader>
                 <CardContent>
                   <form onSubmit={handleUpdateSettings} className="space-y-6">
-                    <div><label className="text-sm font-medium text-slate-700">Clinic Name</label><Input value={clinicData.name} onChange={e => setClinicData({ ...clinicData, name: e.target.value })} placeholder="e.g. Model Chamber, Bankura" required /></div>
-                    <div><label className="text-sm font-medium text-slate-700">Address</label><Textarea value={clinicData.address} onChange={e => setClinicData({ ...clinicData, address: e.target.value })} placeholder="Full address for prescriptions and receipts" rows={3} /></div>
+                    <div><label className="text-sm font-medium text-[var(--text-primary)]">Clinic Name</label><Input value={clinicData.name} onChange={e => setClinicData({ ...clinicData, name: e.target.value })} placeholder="e.g. Model Chamber, Bankura" required /></div>
+                    <div><label className="text-sm font-medium text-[var(--text-primary)]">Address</label><Textarea value={clinicData.address} onChange={e => setClinicData({ ...clinicData, address: e.target.value })} placeholder="Full address for prescriptions and receipts" rows={3} /></div>
                     {clinicData.is_transactional && (
                       <div className="flex items-center justify-between p-4 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-default)]">
-                        <div><p className="text-sm font-medium text-slate-700">Require Booking Fee (₹100)</p><p className="text-xs text-[var(--text-secondary)]">OFF = Doctor-fee-only mode.</p></div>
-                        <button type="button" onClick={toggleBookingMode} className={`relative h-7 w-12 rounded-full transition-colors ${clinicData.require_booking_fee ? "" : "bg-slate-300"}`} style={clinicData.require_booking_fee ? { backgroundColor: primaryBg } : undefined}><span className={`absolute top-1 h-5 w-5 rounded-full bg-[var(--bg-surface)] transition-all ${clinicData.require_booking_fee ? "left-6" : "left-1"}`} /></button>
+                        <div><p className="text-sm font-medium text-[var(--text-primary)]">Require Booking Fee (₹100)</p><p className="text-xs text-[var(--text-secondary)]">OFF = Doctor-fee-only mode.</p></div>
+                        <button type="button" onClick={toggleBookingMode} className={`relative h-7 w-12 rounded-full transition-colors ${clinicData.require_booking_fee ? "" : "bg-slate-300"}`} style={clinicData.require_booking_fee ? { backgroundColor: primaryBg } : undefined}><span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${clinicData.require_booking_fee ? "left-6" : "left-1"}`} /></button>
                       </div>
                     )}
-                    <div><label className="text-sm font-medium text-slate-700">Token Prefix</label><Input value={clinicData.token_prefix} onChange={e => setClinicData({ ...clinicData, token_prefix: e.target.value })} placeholder="A" maxLength={3} /><p className="text-xs text-[var(--text-secondary)] mt-1">The letter used before token numbers (e.g., 'A' makes tokens like A-1, A-2).</p></div>
+                    <div><label className="text-sm font-medium text-[var(--text-primary)]">Token Prefix</label><Input value={clinicData.token_prefix} onChange={e => setClinicData({ ...clinicData, token_prefix: e.target.value })} placeholder="A" maxLength={3} /><p className="text-xs text-[var(--text-secondary)] mt-1">The letter used before token numbers (e.g., 'A' makes tokens like A-1, A-2).</p></div>
                     <Button type="submit" disabled={savingSettings} className="text-white" style={{ backgroundColor: primaryBg }}>{savingSettings ? "Saving..." : "Save Settings"}</Button>
                   </form>
                 </CardContent>
@@ -1050,15 +1035,67 @@ export default function AdminDashboard() {
             </div>
           )}
 
+          {activeTab === "emergency" && (
+            <div className="max-w-2xl mx-auto">
+              <Card className={`border-2 ${emergency ? "border-red-300 bg-red-50/50" : "border-green-300 bg-green-50/50"}`}>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <AlertTriangle className={emergency ? "text-red-600" : "text-green-600"} />
+                    Emergency Mode
+                  </CardTitle>
+                  <CardDescription className={emergency ? "text-red-700" : "text-green-700"}>
+                    {emergency
+                      ? "Queue is PAUSED. Compounder cannot add or call patients."
+                      : "Clinic operating normally. You can pause the whole queue instantly."}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <div className={`h-12 w-12 rounded-full flex items-center justify-center ${emergency ? "bg-red-100" : "bg-green-100"}`}>
+                      <AlertTriangle className={`h-6 w-6 ${emergency ? "text-red-600" : "text-green-600"}`} />
+                    </div>
+                    <div>
+                      <p className={`font-bold text-lg ${emergency ? "text-red-700" : "text-green-700"}`}>
+                        {emergency ? "🚨 Emergency Active" : "✅ Normal Operations"}
+                      </p>
+                      <p className="text-sm text-[var(--text-secondary)] mt-1">
+                        {emergency
+                          ? "All patient queue operations are frozen."
+                          : "Click the button to freeze the queue immediately."}
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    onClick={toggleEmergency}
+                    className={emergency ? "bg-green-600 hover:bg-green-700 text-white" : "bg-red-600 hover:bg-red-700 text-white"}
+                    size="lg"
+                  >
+                    {emergency ? "Resolve Emergency" : "Activate Emergency"}
+                  </Button>
+                </CardContent>
+              </Card>
+
+              {emergency && (
+                <div className="mt-4 p-4 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800 flex items-start gap-2">
+                  <AlertTriangle className="h-5 w-5 flex-shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-semibold">Queue is currently frozen.</p>
+                    <p className="text-xs mt-1">Compounders cannot add new patients or call existing ones. Existing in-chamber consultations can still be completed.</p>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {activeTab === "password" && (
             <div className="max-w-2xl mx-auto">
-              <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><KeyRound className="h-5 w-5" style={{ color: primaryText }} /> Change Password</CardTitle><CardDescription>Update your login password. Minimum 6 characters required.</CardDescription></CardHeader>
+              <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]">
+                <CardHeader><CardTitle className="flex items-center gap-2"><KeyRound className="h-5 w-5" style={{ color: primaryText }} /> Change Password</CardTitle><CardDescription className="text-[var(--text-secondary)]">Update your login password. Minimum 6 characters required.</CardDescription></CardHeader>
                 <CardContent>
-                  <div className="flex items-center gap-3 p-3 bg-[var(--bg-subtle)] border border-[var(--border-default)] rounded-lg text-sm text-slate-600 mb-5"><Mail className="h-4 w-4 text-[var(--text-tertiary)] flex-shrink-0" /><span>Account: <strong className="text-slate-800">{currentEmail || "—"}</strong></span></div>
+                  <div className="flex items-center gap-3 p-3 bg-[var(--bg-subtle)] border border-[var(--border-default)] rounded-lg text-sm text-[var(--text-secondary)] mb-5"><Mail className="h-4 w-4 text-[var(--text-tertiary)] flex-shrink-0" /><span>Account: <strong className="text-[var(--text-primary)]">{currentEmail || "—"}</strong></span></div>
                   <form onSubmit={handleChangePassword} className="space-y-5 max-w-md">
-                    <div><label className="text-sm font-medium text-slate-700">New Password *</label><div className="relative mt-1"><Input type={showNewPass ? "text" : "password"} value={passwordForm.newPassword} onChange={e => setPasswordForm({ ...passwordForm, newPassword: e.target.value })} placeholder="Enter new password (min 6 chars)" minLength={6} required className="pr-10" /><button type="button" onClick={() => setShowNewPass(!showNewPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] hover:text-slate-600">{showNewPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></div></div>
-                    <div><label className="text-sm font-medium text-slate-700">Confirm Password *</label><div className="relative mt-1"><Input type={showConfirmPass ? "text" : "password"} value={passwordForm.confirmPassword} onChange={e => setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })} placeholder="Re-enter new password" minLength={6} required className="pr-10" /><button type="button" onClick={() => setShowConfirmPass(!showConfirmPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] hover:text-slate-600">{showConfirmPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></div>{passwordForm.confirmPassword && passwordForm.newPassword !== passwordForm.confirmPassword && <p className="text-xs text-red-600 mt-1.5 flex items-center gap-1"><AlertTriangle className="h-3 w-3" /> Passwords do not match</p>}{passwordForm.confirmPassword && passwordForm.newPassword === passwordForm.confirmPassword && passwordForm.newPassword.length >= 6 && <p className="text-xs text-green-600 mt-1.5 flex items-center gap-1"><CheckCircle2 className="h-3 w-3" /> Passwords match</p>}</div>
+                    <div><label className="text-sm font-medium text-[var(--text-primary)]">New Password *</label><div className="relative mt-1"><Input type={showNewPass ? "text" : "password"} value={passwordForm.newPassword} onChange={e => setPasswordForm({ ...passwordForm, newPassword: e.target.value })} placeholder="Enter new password (min 6 chars)" minLength={6} required className="pr-10" /><button type="button" onClick={() => setShowNewPass(!showNewPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] hover:text-[var(--text-primary)]">{showNewPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></div></div>
+                    <div><label className="text-sm font-medium text-[var(--text-primary)]">Confirm Password *</label><div className="relative mt-1"><Input type={showConfirmPass ? "text" : "password"} value={passwordForm.confirmPassword} onChange={e => setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })} placeholder="Re-enter new password" minLength={6} required className="pr-10" /><button type="button" onClick={() => setShowConfirmPass(!showConfirmPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] hover:text-[var(--text-primary)]">{showConfirmPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></div>{passwordForm.confirmPassword && passwordForm.newPassword !== passwordForm.confirmPassword && <p className="text-xs text-red-600 mt-1.5 flex items-center gap-1"><AlertTriangle className="h-3 w-3" /> Passwords do not match</p>}{passwordForm.confirmPassword && passwordForm.newPassword === passwordForm.confirmPassword && passwordForm.newPassword.length >= 6 && <p className="text-xs text-green-600 mt-1.5 flex items-center gap-1"><CheckCircle2 className="h-3 w-3" /> Passwords match</p>}</div>
                     <div className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-700"><AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" /><span>After changing your password, you will remain logged in. Use the new password the next time you sign in.</span></div>
                     <div className="flex justify-end pt-2 border-t border-[var(--border-subtle)]"><Button type="submit" disabled={changingPassword || passwordForm.newPassword !== passwordForm.confirmPassword || passwordForm.newPassword.length < 6} className="text-white" style={{ backgroundColor: primaryBg }}>{changingPassword ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Changing...</> : <><KeyRound className="mr-2 h-4 w-4" /> Change Password</>}</Button></div>
                   </form>
@@ -1069,10 +1106,10 @@ export default function AdminDashboard() {
 
           {activeTab === "theme" && (
             <div className="max-w-5xl mx-auto space-y-6">
-              <Card>
+              <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2"><Palette className="h-5 w-5" style={{ color: primaryText }} /> Dashboard Theme Colors</CardTitle>
-                  <CardDescription>Each role has its own dashboard + sidebar theme. Saving updates your view instantly and pushes to doctor & compounder dashboards in realtime.</CardDescription>
+                  <CardDescription className="text-[var(--text-secondary)]">Each role has its own dashboard + sidebar theme. Saving updates your view instantly and pushes to doctor & compounder dashboards in realtime.</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-5">
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -1087,7 +1124,7 @@ export default function AdminDashboard() {
                     <ThemePicker label="💊 Compounder Dashboard" value={themeCompounder} onChange={setThemeCompounder} customHex={customCompounderHex} onCustomHexChange={setCustomCompounderHex} />
                     <SidebarPicker label="🎨 Compounder Sidebar" value={sidebarCompounder} onChange={setSidebarCompounder} />
                   </div>
-                  <div className="flex items-center justify-between pt-4 border-t border-[var(--border-default)]">
+                  <div className="flex items-center justify-between pt-4 border-t border-[var(--border-subtle)]">
                     <p className="text-xs text-[var(--text-secondary)]"><Info className="h-3 w-3 inline mr-1" /> Changes apply to your dashboard instantly and to all others on save.</p>
                     <Button onClick={handleSaveTheme} disabled={savingTheme} className="text-white" style={{ backgroundColor: primaryBg }}>
                       {savingTheme ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...</> : <><Palette className="mr-2 h-4 w-4" /> Save Theme</>}
