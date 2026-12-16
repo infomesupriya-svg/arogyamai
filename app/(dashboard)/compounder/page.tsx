@@ -157,7 +157,7 @@ export default function CompounderDashboard() {
   useEffect(() => {
     const supabase = createClient()
     let cancelled = false
-    let chAppts: any = null, chRoster: any = null, chClinic: any = null, chStatus: any = null, chAssignments: any = null, chProfile: any = null, clockInterval: any = null
+    let chAppts: any = null, chRoster: any = null, chClinic: any = null, chStatus: any = null, chAssignments: any = null, chProfile: any = null, clockInterval: any = null, suspensionCheck: any = null
 
     const setup = async () => {
       const { data: { user } } = await supabase.auth.getUser()
@@ -204,17 +204,38 @@ export default function CompounderDashboard() {
         if (payload.new.compounder_sidebar_theme) applySidebarTheme(payload.new.compounder_sidebar_theme as SidebarKey)
       }).subscribe()
       chAssignments = supabase.channel(`assignments-live-comp-${user.id}`).on("postgres_changes", { event: "*", schema: "public", table: "compounder_assignments", filter: `compounder_id=eq.${user.id}` }, () => loadAll(supabase, profile.clinic_id, user.id)).subscribe()
-      chProfile = supabase.channel(`profile-live-comp-${user.id}`).on("postgres_changes", { event: "UPDATE", schema: "public", table: "profiles", filter: `id=eq.${user.id}` }, (payload: any) => {
-        if (payload.new.is_active === false) {
-          setIsSuspended(true)
-          toast.error("Your account has been suspended. Please contact your admin.")
-        } else {
-          setIsSuspended(false)
-        }
-        setMyProfile(prev => ({ ...prev, is_active: payload.new.is_active !== false }))
-      }).subscribe()
+      chProfile = supabase.channel(`profile-live-comp-${user.id}`)
+  .on("postgres_changes", { event: "UPDATE", schema: "public", table: "profiles", filter: `id=eq.${user.id}` }, (payload: any) => {
+    const nowActive = payload.new.is_active !== false
+    if (!nowActive && !isSuspended) {
+      setIsSuspended(true)
+      // 👇 Clear all operational state instantly
+      setQueue([]); setInConsult([]); setCompletedList([]); setDoctors([]); setRosters([]); setDailyStatus({})
+      toast.error("🚫 Your account has been suspended. Contact your admin.")
+    } else if (nowActive && isSuspended) {
+      setIsSuspended(false)
+      loadAll(supabase, clinicId!, compounderUserId!)
+      toast.success("✅ Your account has been reactivated.")
+    }
+    setMyProfile(prev => ({ ...prev, is_active: nowActive }))
+  })
+  .subscribe()
 
       clockInterval = setInterval(() => setNowTime(new Date()), 30000)
+      // 👇 Polling fallback: check suspension status every 10 seconds
+      const suspensionCheck = setInterval(async () => {
+        if (!compounderUserId) return
+        const { data: self } = await supabase.from("profiles").select("is_active").eq("id", compounderUserId).single()
+        if (self && self.is_active === false && !isSuspended) {
+          setIsSuspended(true)
+          setQueue([]); setInConsult([]); setCompletedList([]); setDoctors([]); setRosters([]); setDailyStatus({})
+          toast.error("🚫 Your account has been suspended.")
+        } else if (self && self.is_active !== false && isSuspended) {
+          setIsSuspended(false)
+          loadAll(supabase, clinicId!, compounderUserId!)
+          toast.success("✅ Account reactivated.")
+        }
+      }, 10000)
       setLoading(false)
     }
     setup()
@@ -227,6 +248,7 @@ export default function CompounderDashboard() {
       if (chAssignments) supabase.removeChannel(chAssignments)
       if (chProfile) supabase.removeChannel(chProfile)
       if (clockInterval) clearInterval(clockInterval)
+      if (suspensionCheck) clearInterval(suspensionCheck)
     }
   }, [])
 
