@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { LogOut, LayoutDashboard, CalendarDays, Users, AlertTriangle, Activity, Clock, Shield, Stethoscope, GraduationCap, Briefcase, Edit, X, Save, Settings, Building2, Menu, XCircle, RotateCcw, Search, Phone, Info, CheckCircle2, DoorOpen, Loader2, Camera, Upload, Trash2, User, MapPin, Calendar, KeyRound, Eye, EyeOff, ChevronDown, ChevronRight, Mail, Palette, Check } from "lucide-react"
+import { LogOut, LayoutDashboard, CalendarDays, Users, AlertTriangle, Activity, Clock, Shield, Stethoscope, GraduationCap, Briefcase, Edit, X, Save, Settings, Building2, Menu, XCircle, RotateCcw, Search, Phone, Info, CheckCircle2, DoorOpen, Loader2, Camera, Upload, Trash2, User, MapPin, Calendar, KeyRound, Eye, EyeOff, ChevronDown, ChevronRight, Mail, Palette, Check, UserX, UserCheck } from "lucide-react"
 import RosterManager from "@/components/roster-manager"
 import { toast } from "sonner"
 import { THEME_PRESETS, SIDEBAR_PRESETS, getPalette, applyTheme, applySidebarTheme, type ThemeKey, type SidebarKey } from "@/lib/theme"
@@ -75,6 +75,7 @@ export default function AdminDashboard() {
   const [savingProfile, setSavingProfile] = useState(false)
   const [uploadingPic, setUploadingPic] = useState(false)
   const [uploadingStaffId, setUploadingStaffId] = useState<string | null>(null)
+  const [suspendingStaffId, setSuspendingStaffId] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const staffFileInputRef = useRef<HTMLInputElement>(null)
   const [staffUploadTarget, setStaffUploadTarget] = useState<string | null>(null)
@@ -135,7 +136,7 @@ export default function AdminDashboard() {
       const results = await Promise.allSettled([
         supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).gte("created_at", today.toISOString()).order("created_at", { ascending: false }),
         supabase.from("clinics").select("*").eq("id", cId).single(),
-        supabase.from("profiles").select("id, email, role, full_name, phone, avatar_url, doctors(id, name, specialty, degree, designation, consultation_fee, profile_picture)").eq("clinic_id", cId).order("role"),
+        supabase.from("profiles").select("id, email, role, full_name, phone, avatar_url, is_active, doctors(id, name, specialty, degree, designation, consultation_fee, profile_picture)").eq("clinic_id", cId).order("role"),
         supabase.from("doctors").select("id, name, specialty, consultation_fee, profile_picture, user_id").eq("clinic_id", cId).eq("is_active", true).order("name"),
         supabase.from("roster").select("doctor_id, date, start_time").eq("clinic_id", cId),
         supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).eq("booking_fee_paid", true).order("created_at", { ascending: false }).limit(300),
@@ -200,7 +201,7 @@ export default function AdminDashboard() {
   useEffect(() => {
     const supabase = createClient()
     let cancelled = false
-    let ch1: any = null, ch2: any = null, ch3: any = null, ch4: any = null, clockInterval: any = null
+    let ch1: any = null, ch2: any = null, ch3: any = null, ch4: any = null, ch5: any = null, clockInterval: any = null
     const setup = async () => {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user || cancelled) return
@@ -243,6 +244,8 @@ export default function AdminDashboard() {
         .on("postgres_changes", { event: "*", schema: "public", table: "roster", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id)).subscribe()
       ch4 = supabase.channel(`status-live-admin-${user.id}`)
         .on("postgres_changes", { event: "*", schema: "public", table: "doctor_daily_status", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id)).subscribe()
+      ch5 = supabase.channel(`profiles-live-admin-${user.id}`)
+        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "profiles", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id)).subscribe()
       clockInterval = setInterval(() => setNowTime(new Date()), 30000)
     }
     setup()
@@ -252,9 +255,30 @@ export default function AdminDashboard() {
       if (ch2) supabase.removeChannel(ch2)
       if (ch3) supabase.removeChannel(ch3)
       if (ch4) supabase.removeChannel(ch4)
+      if (ch5) supabase.removeChannel(ch5)
       if (clockInterval) clearInterval(clockInterval)
     }
   }, [])
+
+  // 👇 Toggle compounder suspension
+  const toggleStaffSuspension = async (staffId: string, currentStatus: boolean) => {
+    if (staffId === currentUserId) {
+      toast.error("You cannot suspend your own account")
+      return
+    }
+    setSuspendingStaffId(staffId)
+    const supabase = createClient()
+    const { error } = await supabase.from("profiles").update({ is_active: !currentStatus }).eq("id", staffId)
+    if (error) {
+      toast.error("Failed to update status: " + error.message)
+    } else {
+      const staff = staffList.find((s: any) => s.id === staffId)
+      const action = !currentStatus ? "suspended" : "activated"
+      toast.success(`${staff?.full_name || 'Staff member'} has been ${action}`)
+      loadData(supabase, clinicId!)
+    }
+    setSuspendingStaffId(null)
+  }
 
   const handleSaveTheme = async () => {
     if (!clinicId) return
@@ -944,9 +968,11 @@ export default function AdminDashboard() {
                           {filtered.map((s: any) => {
                             const doc = getDoc(s)
                             const isUploading = uploadingStaffId === s.id
+                            const isSuspending = suspendingStaffId === s.id
+                            const isActive = s.is_active !== false
                             const staffPic = doc?.profile_picture || s.avatar_url
                             return (
-                              <div key={s.id} className="flex items-center justify-between p-4 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-subtle)] hover:shadow-sm transition-shadow gap-3">
+                              <div key={s.id} className={`flex items-center justify-between p-4 rounded-lg border transition-shadow gap-3 ${isActive ? 'bg-[var(--bg-subtle)] border-[var(--border-subtle)] hover:shadow-sm' : 'bg-red-50/50 border-red-200 opacity-75'}`}>
                                 <div className="flex items-center gap-3 flex-1 min-w-0">
                                   <div className="relative flex-shrink-0">
                                     {staffPic ? <img src={staffPic} alt={s.full_name} className="h-11 w-11 rounded-full object-cover border-2 border-white shadow-sm" /> : <div className={`h-11 w-11 rounded-full flex items-center justify-center font-bold text-white ${s.role === 'doctor' ? 'bg-blue-600' : s.role === 'compounder' ? 'bg-emerald-600' : ''}`} style={s.role === 'admin' ? { backgroundColor: primaryBg } : undefined}>{(s.full_name || doc?.name || s.email).charAt(0).toUpperCase()}</div>}
@@ -954,7 +980,13 @@ export default function AdminDashboard() {
                                     <button onClick={() => { setStaffUploadTarget(s.id); staffFileInputRef.current?.click() }} disabled={isUploading} className="absolute -bottom-1 -right-1 h-5 w-5 rounded-full text-white flex items-center justify-center shadow-md disabled:opacity-50" style={{ backgroundColor: primaryBg }} title="Change photo"><Camera className="h-2.5 w-2.5" /></button>
                                   </div>
                                   <div className="flex-1 min-w-0">
-                                    <div className="flex items-center gap-2 mb-1 flex-wrap"><p className="font-bold text-[var(--text-primary)] truncate">{s.full_name || doc?.name || s.email}</p>{staffFilter === "all" && getRoleBadge(s.role)}</div>
+                                    <div className="flex items-center gap-2 mb-1 flex-wrap">
+                                      <p className="font-bold text-[var(--text-primary)] truncate">{s.full_name || doc?.name || s.email}</p>
+                                      {staffFilter === "all" && getRoleBadge(s.role)}
+                                      <Badge className={isActive ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}>
+                                        {isActive ? 'Active' : 'Suspended'}
+                                      </Badge>
+                                    </div>
                                     <p className="text-sm text-[var(--text-secondary)] truncate">{s.email} {s.phone && `• 📞 ${s.phone}`}</p>
                                     {s.role === 'doctor' && doc && (
                                       <div className="flex flex-wrap gap-2 mt-2 text-xs">
@@ -969,6 +1001,18 @@ export default function AdminDashboard() {
                                 <div className="flex items-center gap-1 flex-shrink-0">
                                   {staffPic && <Button variant="ghost" size="sm" onClick={() => removeStaffAvatar(s.id)} className="text-red-500 hover:text-red-700 hover:bg-red-50" title="Remove photo"><Trash2 className="h-4 w-4" /></Button>}
                                   <Button variant="ghost" size="sm" onClick={() => handleEditClick(s)} className="hover:bg-[var(--bg-subtle)]" style={{ color: primaryText }}><Edit className="h-4 w-4" /></Button>
+                                  {s.role === 'compounder' && (
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      onClick={() => toggleStaffSuspension(s.id, isActive)}
+                                      disabled={isSuspending || s.id === currentUserId}
+                                      className={isActive ? 'text-red-600 hover:text-red-700 hover:bg-red-50' : 'text-green-600 hover:text-green-700 hover:bg-green-50'}
+                                      title={isActive ? 'Suspend this compounder' : 'Activate this compounder'}
+                                    >
+                                      {isSuspending ? <Loader2 className="h-4 w-4 animate-spin" /> : isActive ? <UserX className="h-4 w-4" /> : <UserCheck className="h-4 w-4" />}
+                                    </Button>
+                                  )}
                                 </div>
                               </div>
                             )

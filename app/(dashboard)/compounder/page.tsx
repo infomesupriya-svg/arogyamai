@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { LogOut, UserPlus, Users, Phone, XCircle, Clock, Stethoscope, Menu, X, IndianRupee, Globe, Lock, Hourglass, CheckCircle2, DoorOpen, Loader2, AlertTriangle, Ban, CalendarCheck, User, KeyRound, Eye, EyeOff, Mail, ChevronDown, ChevronRight, Settings } from "lucide-react"
+import { LogOut, UserPlus, Users, Phone, XCircle, Clock, Stethoscope, Menu, X, IndianRupee, Globe, Lock, Hourglass, CheckCircle2, DoorOpen, Loader2, AlertTriangle, Ban, CalendarCheck, User, KeyRound, Eye, EyeOff, Mail, ChevronDown, ChevronRight, Settings, UserX } from "lucide-react"
 import { toast } from "sonner"
 import { getPalette, applyTheme, applySidebarTheme, type SidebarKey } from "@/lib/theme"
 import DarkModeToggle from "@/components/dark-mode-toggle"
@@ -18,7 +18,7 @@ export default function CompounderDashboard() {
   const [loading, setLoading] = useState(true)
   const [clinicId, setClinicId] = useState<string | null>(null)
   const [compounderUserId, setCompounderUserId] = useState<string | null>(null)
-  const [myProfile, setMyProfile] = useState({ full_name: "", avatar_url: "", email: "", phone: "" })
+  const [myProfile, setMyProfile] = useState({ full_name: "", avatar_url: "", email: "", phone: "", is_active: true })
   const [doctors, setDoctors] = useState<any[]>([])
   const [rosters, setRosters] = useState<any[]>([])
   const [dailyStatus, setDailyStatus] = useState<Record<string, string>>({})
@@ -34,6 +34,7 @@ export default function CompounderDashboard() {
   const [activeSection, setActiveSection] = useState<"queue" | "profile" | "password">("queue")
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [emergency, setEmergency] = useState(false)
+  const [isSuspended, setIsSuspended] = useState(false)
 
   const [passwordForm, setPasswordForm] = useState({ newPassword: "", confirmPassword: "" })
   const [changingPassword, setChangingPassword] = useState(false)
@@ -156,13 +157,20 @@ export default function CompounderDashboard() {
   useEffect(() => {
     const supabase = createClient()
     let cancelled = false
-    let chAppts: any = null, chRoster: any = null, chClinic: any = null, chStatus: any = null, chAssignments: any = null, clockInterval: any = null
+    let chAppts: any = null, chRoster: any = null, chClinic: any = null, chStatus: any = null, chAssignments: any = null, chProfile: any = null, clockInterval: any = null
 
     const setup = async () => {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user || cancelled) return
-      const { data: profile } = await supabase.from("profiles").select("clinic_id, role, full_name, avatar_url, email, phone").eq("id", user.id).single()
+      const { data: profile } = await supabase.from("profiles").select("clinic_id, role, full_name, avatar_url, email, phone, is_active").eq("id", user.id).single()
       if (!profile || profile.role !== "compounder") { router.replace("/login"); return }
+
+      // 👇 Check if user is suspended
+      if (profile.is_active === false) {
+        setIsSuspended(true)
+        setLoading(false)
+        return
+      }
 
       setClinicId(profile.clinic_id)
       setCompounderUserId(user.id)
@@ -170,7 +178,8 @@ export default function CompounderDashboard() {
         full_name: profile.full_name || "",
         avatar_url: profile.avatar_url || "",
         email: profile.email || "",
-        phone: profile.phone || ""
+        phone: profile.phone || "",
+        is_active: profile.is_active !== false
       })
       setNowTime(new Date())
 
@@ -195,6 +204,15 @@ export default function CompounderDashboard() {
         if (payload.new.compounder_sidebar_theme) applySidebarTheme(payload.new.compounder_sidebar_theme as SidebarKey)
       }).subscribe()
       chAssignments = supabase.channel(`assignments-live-comp-${user.id}`).on("postgres_changes", { event: "*", schema: "public", table: "compounder_assignments", filter: `compounder_id=eq.${user.id}` }, () => loadAll(supabase, profile.clinic_id, user.id)).subscribe()
+      chProfile = supabase.channel(`profile-live-comp-${user.id}`).on("postgres_changes", { event: "UPDATE", schema: "public", table: "profiles", filter: `id=eq.${user.id}` }, (payload: any) => {
+        if (payload.new.is_active === false) {
+          setIsSuspended(true)
+          toast.error("Your account has been suspended. Please contact your admin.")
+        } else {
+          setIsSuspended(false)
+        }
+        setMyProfile(prev => ({ ...prev, is_active: payload.new.is_active !== false }))
+      }).subscribe()
 
       clockInterval = setInterval(() => setNowTime(new Date()), 30000)
       setLoading(false)
@@ -207,6 +225,7 @@ export default function CompounderDashboard() {
       if (chClinic) supabase.removeChannel(chClinic)
       if (chStatus) supabase.removeChannel(chStatus)
       if (chAssignments) supabase.removeChannel(chAssignments)
+      if (chProfile) supabase.removeChannel(chProfile)
       if (clockInterval) clearInterval(clockInterval)
     }
   }, [])
@@ -245,6 +264,7 @@ export default function CompounderDashboard() {
   const handleAddPatient = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!clinicId || !compounderUserId) return
+    if (isSuspended) { toast.error("Your account is suspended. Contact admin."); return }
     if (emergency) { toast.error("🚨 Queue is paused by admin. Cannot add patients."); return }
     if (!/^[0-9]{10}$/.test(form.phone)) { toast.error("Please enter a valid 10-digit mobile number"); return }
     if (!form.patientName || !form.doctorId) { toast.error("Patient name and Doctor are required"); return }
@@ -287,6 +307,7 @@ export default function CompounderDashboard() {
 
   const callPatient = async (appt: any) => {
     const supabase = createClient()
+    if (isSuspended) { toast.error("Your account is suspended. Contact admin."); return }
     if (emergency) { toast.error("🚨 Queue is paused by admin. Cannot call patients."); return }
     const todayStr = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-${String(new Date().getDate()).padStart(2, "0")}`
     const { data: statusRow } = await supabase.from("doctor_daily_status").select("status").eq("doctor_id", appt.doctor_id).eq("date", todayStr).single()
@@ -351,6 +372,33 @@ export default function CompounderDashboard() {
   const chamberCountFor = (doctorId: string) => inConsult.filter((a: any) => a.doctor_id === doctorId).length
 
   const isSettingsActive = activeSection === "profile" || activeSection === "password"
+
+  // 👇 Show suspended message
+  if (isSuspended) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-[var(--bg-page)]">
+        <Card className="max-w-md bg-[var(--bg-surface)] border-red-300">
+          <CardContent className="p-8 text-center">
+            <div className="h-16 w-16 rounded-full bg-red-100 flex items-center justify-center mx-auto mb-4">
+              <UserX className="h-8 w-8 text-red-600" />
+            </div>
+            <h2 className="text-2xl font-bold text-[var(--text-primary)] mb-2">Account Suspended</h2>
+            <p className="text-[var(--text-secondary)] mb-6">
+              Your account has been suspended by the clinic administrator. You cannot access the patient queue system at this time.
+            </p>
+            <div className="space-y-3">
+              <p className="text-sm text-[var(--text-secondary)]">
+                If you believe this is an error, please contact your clinic administrator.
+              </p>
+              <Button onClick={handleLogout} className="w-full bg-red-600 hover:bg-red-700 text-white">
+                <LogOut className="mr-2 h-4 w-4" /> Logout
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    )
+  }
 
   if (loading) return <div className="flex h-screen items-center justify-center bg-[var(--bg-page)]">Loading...</div>
 
