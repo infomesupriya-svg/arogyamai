@@ -780,6 +780,7 @@ export default function AdminDashboard() {
                         const isToggling = togglingDoctorId === doc.id
                         const showNext = st.status === 'off-duty' || st.status === 'left'
                         const next = showNext ? getNextSchedule(doc.id) : null
+                        const canMarkArrived = st.status === 'late' || st.status === 'left'   // 👈 ADD THIS
                         const cardBg = st.status === 'present' ? 'bg-green-50 border-green-200' : st.status === 'late' ? 'bg-red-50 border-red-200' : st.status === 'left' ? 'bg-[var(--bg-subtle)] border-[var(--border-default)]' : st.status === 'expected' ? 'bg-amber-50 border-amber-200' : 'bg-[var(--bg-subtle)] border-[var(--border-default)]'
                         const labelColor = st.color === 'green' ? 'text-green-700' : st.color === 'amber' ? 'text-amber-700' : st.color === 'red' ? 'text-red-700' : 'text-[var(--text-secondary)]'
                         return (
@@ -809,17 +810,25 @@ export default function AdminDashboard() {
                               </div>
                             )}
                             <div className="pt-2 border-t border-[var(--border-subtle)] flex gap-1.5 items-center">
-                              {!isPresent ? (
-                                <Button size="sm" onClick={() => toggleDoctorAttendance(doc.id)} disabled={isToggling} className="flex-1 h-7 text-xs bg-green-600 hover:bg-green-700 text-white">
-                                  {isToggling ? <Loader2 className="h-3 w-3 animate-spin" /> : <><CheckCircle2 className="h-3 w-3 mr-1" /> Mark Arrived</>}
-                                </Button>
-                              ) : (
-                                <Button size="sm" onClick={() => toggleDoctorAttendance(doc.id)} disabled={isToggling} className="flex-1 h-7 text-xs bg-red-600 hover:bg-red-700 text-white">
-                                  {isToggling ? <Loader2 className="h-3 w-3 animate-spin" /> : <><DoorOpen className="h-3 w-3 mr-1" /> Mark Left</>}
-                                </Button>
-                              )}
-                              {manualStatus && <Badge className={`${manualStatus === 'arrived' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'} text-[10px]`}>{manualStatus === 'arrived' ? '✅ Present' : '🚪 Left'}</Badge>}
+  {isPresent ? (
+    <Button size="sm" onClick={() => toggleDoctorAttendance(doc.id)} disabled={isToggling} className="flex-1 h-7 text-xs bg-red-600 hover:bg-red-700 text-white">
+      {isToggling ? <Loader2 className="h-3 w-3 animate-spin" /> : <><DoorOpen className="h-3 w-3 mr-1" /> Mark Left</>}
+    </Button>
+  ) : canMarkArrived ? (
+    <Button size="sm" onClick={() => toggleDoctorAttendance(doc.id)} disabled={isToggling} className="flex-1 h-7 text-xs bg-green-600 hover:bg-green-700 text-white">
+      {isToggling ? <Loader2 className="h-3 w-3 animate-spin" /> : <><CheckCircle2 className="h-3 w-3 mr-1" /> Mark Arrived</>}
+    </Button>
+  ) : (
+                            <div className="flex-1 h-7 text-[11px] font-medium text-[var(--text-tertiary)] bg-[var(--bg-subtle)] rounded border border-[var(--border-default)] flex items-center justify-center gap-1">
+                              {st.status === 'expected'
+                                ? <><Clock className="h-3 w-3" /> Awaits start time</>
+                                : st.status === 'off-duty'
+                                ? <><Calendar className="h-3 w-3" /> Not on duty today</>
+                                : <><Clock className="h-3 w-3" /> —</>}
                             </div>
+                          )}
+                          {manualStatus && <Badge className={`${manualStatus === 'arrived' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'} text-[10px]`}>{manualStatus === 'arrived' ? '✅ Present' : '🚪 Left'}</Badge>}
+                        </div>
                           </div>
                         )
                       })}
