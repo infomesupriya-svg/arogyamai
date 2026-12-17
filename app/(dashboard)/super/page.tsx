@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
-import { LogOut, Plus, Building2, Users, Search, Power, X, Save, Stethoscope, Phone, MapPin, ArrowLeft, AlertTriangle, Activity, Trash2, CalendarDays, SlidersHorizontal, Shield, Clock, MessageCircle, User } from "lucide-react"
+import { LogOut, Plus, Building2, Users, Search, Power, X, Save, Stethoscope, Phone, MapPin, ArrowLeft, AlertTriangle, Activity, Trash2, CalendarDays, SlidersHorizontal, Shield, Clock, MessageCircle, User, Loader2 } from "lucide-react"
 import RosterManager from "@/components/roster-manager"
 import { toast } from "sonner"
 
@@ -35,6 +35,7 @@ export default function SuperAdminDashboard() {
 
   const [createModal, setCreateModal] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [form, setForm] = useState({ 
     name: "", address: "", phone: "", whatsapp_number: "", owner_phone: "", 
     adminEmail: "", adminName: "", adminPassword: "" 
@@ -213,22 +214,26 @@ export default function SuperAdminDashboard() {
     else toast.success("Fee updated")
   }
 
+  // 👇 FIXED: Uses cascade RPC, only updates UI after DB confirms, returns to list
   const deleteClinic = async () => {
     if (!selectedClinic) return
     if (!confirm(`⚠️ DELETE "${selectedClinic.name}" permanently? All staff, doctors, rosters and appointments will be erased. This cannot be undone.`)) return
+    setDeleting(true)
     const supabase = createClient()
     const cId = selectedClinic.id
-    await supabase.from("appointments").delete().eq("clinic_id", cId)
-    await supabase.from("roster").delete().eq("clinic_id", cId)
-    await supabase.from("doctors").delete().eq("clinic_id", cId)
-    await supabase.from("profiles").delete().eq("clinic_id", cId)
-    const { error } = await supabase.from("clinics").delete().eq("id", cId)
-    if (error) toast.error("Delete failed: " + (error?.message || "Unknown error"))
-    else {
-      toast.success("Clinic deleted")
-      setSelectedClinic(null)
-      loadClinics()
+
+    const { error } = await supabase.rpc("delete_clinic_cascade", { p_clinic_id: cId })
+
+    if (error) {
+      toast.error("Delete failed: " + (error?.message || "Unknown error"))
+      setDeleting(false)
+      return
     }
+
+    toast.success(`🗑️ "${selectedClinic.name}" deleted with all related data`)
+    setSelectedClinic(null)
+    await loadClinics()
+    setDeleting(false)
   }
 
   const handleCreateClinic = async (e: React.FormEvent) => {
@@ -450,7 +455,6 @@ export default function SuperAdminDashboard() {
                         <div><Label className="text-xs">Clinic Name</Label><Input value={ctrl.name} onChange={e => setCtrl({ ...ctrl, name: e.target.value })} className="mt-1" /></div>
                         <div><Label className="text-xs">Address</Label><Textarea value={ctrl.address} onChange={e => setCtrl({ ...ctrl, address: e.target.value })} rows={2} className="mt-1" /></div>
                         
-                        {/* 👇 THREE PHONE FIELDS */}
                         <div className="space-y-3 p-3 bg-slate-50 rounded-lg border border-slate-200">
                           <p className="text-xs font-semibold text-slate-700">Contact Numbers</p>
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -515,8 +519,8 @@ export default function SuperAdminDashboard() {
                     </CardHeader>
                     <CardContent className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                       <p className="text-sm text-slate-600">Permanently delete this clinic with all staff, doctors, rosters and appointments.</p>
-                      <Button variant="destructive" onClick={deleteClinic}>
-                        <Trash2 className="mr-2 h-4 w-4" /> Delete Clinic
+                      <Button variant="destructive" onClick={deleteClinic} disabled={deleting}>
+                        {deleting ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Deleting...</> : <><Trash2 className="mr-2 h-4 w-4" /> Delete Clinic</>}
                       </Button>
                     </CardContent>
                   </Card>
@@ -655,7 +659,6 @@ export default function SuperAdminDashboard() {
               <div><Label className="text-sm font-medium">Clinic Name *</Label><Input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="e.g. City Care Clinic" required className="mt-1" /></div>
               <div><Label className="text-sm font-medium">Address</Label><Textarea value={form.address} onChange={e => setForm({ ...form, address: e.target.value })} rows={2} className="mt-1" /></div>
               
-              {/* 👇 THREE PHONE FIELDS IN MODAL */}
               <div className="space-y-3 p-3 bg-slate-50 rounded-lg border border-slate-200">
                 <p className="text-xs font-semibold text-slate-700">Contact Numbers</p>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
