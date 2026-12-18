@@ -75,7 +75,7 @@ export default function LoginPage() {
     <div className="flex items-center justify-center min-h-screen bg-gray-100">
       <Card className="w-[350px]">
         <CardHeader>
-          <CardTitle className="text-2xl text-center">DrClinic Login</CardTitle>
+          <CardTitle className="text-2xl text-center">ArogyamAI Login</CardTitle>
           <CardDescription className="text-center">Enter your credentials to access your dashboard</CardDescription>
         </CardHeader>
         <CardContent>
@@ -85,7 +85,7 @@ export default function LoginPage() {
               <Input 
                 id="email" 
                 type="email" 
-                placeholder="doctor@drclinic.in" 
+                placeholder="doctor@arogyamai.in" 
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required 

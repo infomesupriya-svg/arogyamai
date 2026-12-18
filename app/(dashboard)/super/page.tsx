@@ -310,7 +310,7 @@ export default function SuperAdminDashboard() {
           <div className="flex items-center gap-3">
             <div className="h-10 w-10 rounded-lg bg-purple-600 flex items-center justify-center text-white font-bold text-xl">S</div>
             <div>
-              <h1 className="font-bold text-lg">DrClinic</h1>
+              <h1 className="font-bold text-lg">arogyamai</h1>
               <p className="text-xs text-slate-400">Super Admin</p>
             </div>
           </div>

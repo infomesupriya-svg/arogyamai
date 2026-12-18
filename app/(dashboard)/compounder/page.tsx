@@ -445,7 +445,7 @@ export default function CompounderDashboard() {
               </div>
             )}
             <div className="min-w-0">
-              <h1 className="font-bold text-lg truncate">DrClinic</h1>
+              <h1 className="font-bold text-lg truncate">arogyamai</h1>
               <p className="text-xs truncate" style={{ color: 'var(--theme-sidebar-muted)' }}>Compounder Portal</p>
             </div>
           </div>

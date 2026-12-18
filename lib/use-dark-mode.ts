@@ -7,7 +7,7 @@ export function useDarkMode() {
   const [mounted, setMounted] = useState(false)
 
   useEffect(() => {
-    const stored = localStorage.getItem("drclinic-theme")
+    const stored = localStorage.getItem("arogyamai-theme")
     const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches
     const initial = stored ? stored === "dark" : prefersDark
     setIsDark(initial)
@@ -20,10 +20,10 @@ export function useDarkMode() {
       const next = !prev
       if (next) {
         document.documentElement.classList.add("dark")
-        localStorage.setItem("drclinic-theme", "dark")
+        localStorage.setItem("arogyamai-theme", "dark")
       } else {
         document.documentElement.classList.remove("dark")
-        localStorage.setItem("drclinic-theme", "light")
+        localStorage.setItem("arogyamai-theme", "light")
       }
       return next
     })

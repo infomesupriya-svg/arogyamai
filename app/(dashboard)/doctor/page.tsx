@@ -268,7 +268,7 @@ export default function DoctorDashboard() {
               <input ref={fileInputRef} type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
             </div>
             <div className="min-w-0">
-              <h1 className="font-bold text-lg truncate">DrClinic</h1>
+              <h1 className="font-bold text-lg truncate">arogyamai</h1>
               <p className="text-xs truncate" style={{ color: 'var(--theme-sidebar-muted)' }}>Doctor Portal</p>
             </div>
           </div>

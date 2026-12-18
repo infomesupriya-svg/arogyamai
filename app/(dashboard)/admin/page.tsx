@@ -655,7 +655,7 @@ export default function AdminDashboard() {
               </div>
             )}
             <div className="min-w-0">
-              <h1 className="font-bold text-lg">DrClinic</h1>
+              <h1 className="font-bold text-lg">arogyamai</h1>
               <p className="text-xs truncate" style={{ color: 'var(--theme-sidebar-muted)' }}>Admin Control Room</p>
             </div>
           </div>
@@ -936,7 +936,7 @@ export default function AdminDashboard() {
                     <form onSubmit={handleSaveStaff} className="space-y-4">
                       <div><label className="text-xs font-medium text-[var(--text-secondary)]">Role {editingId && "(Locked)"}</label><select value={form.role} onChange={e => setForm({ ...form, role: e.target.value, assignedDoctorIds: [] })} disabled={!!editingId} className="w-full border border-[var(--border-default)] rounded-md px-3 py-2 text-sm bg-[var(--bg-surface)] text-[var(--text-primary)] disabled:bg-[var(--bg-subtle)]"><option value="doctor">Doctor</option><option value="compounder">Compounder</option><option value="admin">Admin</option></select></div>
                       <div><label className="text-xs font-medium text-[var(--text-secondary)]">Full Name</label><Input value={form.fullName} onChange={e => setForm({ ...form, fullName: e.target.value })} placeholder={form.role === 'doctor' ? "Dr. John Doe" : "Jane Smith"} required /></div>
-                      <div><label className="text-xs font-medium text-[var(--text-secondary)]">Email (Login)</label><Input type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="staff@drclinic.in" required disabled={!!editingId} className="disabled:bg-[var(--bg-subtle)]" /></div>
+                      <div><label className="text-xs font-medium text-[var(--text-secondary)]">Email (Login)</label><Input type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="staff@arogyamai.in" required disabled={!!editingId} className="disabled:bg-[var(--bg-subtle)]" /></div>
                       <div><label className="text-xs font-medium text-[var(--text-secondary)]">Phone Number</label><Input value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} placeholder="+91 98765 43210" /></div>
                       {!editingId && <div><label className="text-xs font-medium text-[var(--text-secondary)]">Temporary Password</label><Input type="password" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} placeholder="Min 6 chars" minLength={6} required /></div>}
                       {form.role === "doctor" && (
