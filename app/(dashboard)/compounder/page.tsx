@@ -19,6 +19,7 @@ export default function CompounderDashboard() {
   const [clinicId, setClinicId] = useState<string | null>(null)
   const [compounderUserId, setCompounderUserId] = useState<string | null>(null)
   const [myProfile, setMyProfile] = useState({ full_name: "", avatar_url: "", email: "", phone: "", is_active: true })
+  const [clinicLogo, setClinicLogo] = useState("")
   const [doctors, setDoctors] = useState<any[]>([])
   const [rosters, setRosters] = useState<any[]>([])
   const [dailyStatus, setDailyStatus] = useState<Record<string, string>>({})
@@ -181,10 +182,11 @@ export default function CompounderDashboard() {
       })
       setNowTime(new Date())
 
-      const { data: clinic } = await supabase.from("clinics").select("is_transactional, require_booking_fee, compounder_theme, compounder_sidebar_theme, emergency_mode").eq("id", profile.clinic_id).single()
+      const { data: clinic } = await supabase.from("clinics").select("is_transactional, require_booking_fee, compounder_theme, compounder_sidebar_theme, emergency_mode, logo_url").eq("id", profile.clinic_id).single()
       if (clinic) {
         setClinicSettings({ is_transactional: clinic.is_transactional !== false, require_booking_fee: clinic.require_booking_fee !== false })
         setEmergency(!!clinic.emergency_mode)
+        if (clinic.logo_url) setClinicLogo(clinic.logo_url)
         if (clinic.compounder_theme) applyTheme(getPalette(clinic.compounder_theme))
         if (clinic.compounder_sidebar_theme) applySidebarTheme(clinic.compounder_sidebar_theme as SidebarKey)
       }
@@ -199,6 +201,7 @@ export default function CompounderDashboard() {
       chClinic = supabase.channel(`clinic-live-comp-${user.id}`).on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
         setClinicSettings({ is_transactional: payload.new.is_transactional !== false, require_booking_fee: payload.new.require_booking_fee !== false })
         setEmergency(!!payload.new.emergency_mode)
+        if (payload.new.logo_url) setClinicLogo(payload.new.logo_url)
         if (payload.new.compounder_theme) applyTheme(getPalette(payload.new.compounder_theme))
         if (payload.new.compounder_sidebar_theme) applySidebarTheme(payload.new.compounder_sidebar_theme as SidebarKey)
       }).subscribe()
@@ -437,7 +440,9 @@ export default function CompounderDashboard() {
         style={{ backgroundColor: 'var(--theme-sidebar-bg)', color: '#e2e8f0' }}>
         <div className="p-6 flex items-center justify-between" style={{ borderBottom: '1px solid var(--theme-sidebar-border)' }}>
           <div className="flex items-center gap-3 min-w-0">
-            {myProfile.avatar_url ? (
+            {clinicLogo ? (
+              <img src={clinicLogo} alt="Clinic Logo" className="h-10 w-10 rounded-lg object-contain bg-white p-0.5 flex-shrink-0" />
+            ) : myProfile.avatar_url ? (
               <img src={myProfile.avatar_url} alt="Compounder" className="h-10 w-10 rounded-full object-cover border-2 border-[var(--theme-primary-ring)] flex-shrink-0" />
             ) : (
               <div className="h-10 w-10 rounded-full bg-[var(--theme-primary)] flex items-center justify-center text-white font-bold text-xl flex-shrink-0">
@@ -445,7 +450,7 @@ export default function CompounderDashboard() {
               </div>
             )}
             <div className="min-w-0">
-              <h1 className="font-bold text-lg truncate">arogyamai</h1>
+              <h1 className="font-bold text-lg truncate">DrClinic</h1>
               <p className="text-xs truncate" style={{ color: 'var(--theme-sidebar-muted)' }}>Compounder Portal</p>
             </div>
           </div>

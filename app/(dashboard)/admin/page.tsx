@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { LogOut, LayoutDashboard, CalendarDays, Users, AlertTriangle, Activity, Clock, Shield, Stethoscope, GraduationCap, Briefcase, Edit, X, Save, Settings, Building2, Menu, XCircle, RotateCcw, Search, Phone, Info, CheckCircle2, DoorOpen, Loader2, Camera, Upload, Trash2, User, MapPin, Calendar, KeyRound, Eye, EyeOff, ChevronDown, ChevronRight, Mail, Palette, Check, UserX, UserCheck } from "lucide-react"
+import { LogOut, LayoutDashboard, CalendarDays, Users, AlertTriangle, Activity, Clock, Shield, Stethoscope, GraduationCap, Briefcase, Edit, X, Save, Settings, Building2, Menu, XCircle, RotateCcw, Search, Phone, Info, CheckCircle2, DoorOpen, Loader2, Camera, Upload, Trash2, User, MapPin, Calendar, KeyRound, Eye, EyeOff, ChevronDown, ChevronRight, Mail, Palette, Check } from "lucide-react"
 import RosterManager from "@/components/roster-manager"
 import { toast } from "sonner"
 import { THEME_PRESETS, SIDEBAR_PRESETS, getPalette, applyTheme, applySidebarTheme, type ThemeKey, type SidebarKey } from "@/lib/theme"
@@ -53,7 +53,7 @@ export default function AdminDashboard() {
   const [currentEmail, setCurrentEmail] = useState("")
 
   const [clinicData, setClinicData] = useState({
-    name: "", address: "", token_prefix: "A",
+    name: "", address: "", token_prefix: "A", logo_url: "",
     require_booking_fee: true, is_transactional: true,
     admin_theme: "purple", doctor_theme: "blue", compounder_theme: "purple",
     admin_sidebar_theme: "slate", doctor_sidebar_theme: "slate", compounder_sidebar_theme: "slate",
@@ -186,7 +186,7 @@ export default function AdminDashboard() {
         const dSide = clinic.doctor_sidebar_theme || "slate"
         const cSide = clinic.compounder_sidebar_theme || "slate"
         setClinicData({
-          name: clinic.name || "", address: clinic.address || "", token_prefix: clinic.token_prefix || "A",
+          name: clinic.name || "", address: clinic.address || "", token_prefix: clinic.token_prefix || "A", logo_url: clinic.logo_url || "",
           require_booking_fee: clinic.require_booking_fee !== false, is_transactional: clinic.is_transactional !== false,
           admin_theme: aTheme, doctor_theme: dTheme, compounder_theme: cTheme,
           admin_sidebar_theme: aSide, doctor_sidebar_theme: dSide, compounder_sidebar_theme: cSide,
@@ -231,7 +231,7 @@ export default function AdminDashboard() {
           const cSide = payload.new.compounder_sidebar_theme || "slate"
           setEmergency(!!payload.new.emergency_mode)
           setClinicData(prev => ({
-            ...prev, name: payload.new.name, address: payload.new.address, token_prefix: payload.new.token_prefix,
+            ...prev, name: payload.new.name, address: payload.new.address, token_prefix: payload.new.token_prefix, logo_url: payload.new.logo_url || "",
             require_booking_fee: payload.new.require_booking_fee !== false, is_transactional: payload.new.is_transactional !== false,
             admin_theme: aTheme, doctor_theme: dTheme, compounder_theme: cTheme,
             admin_sidebar_theme: aSide, doctor_sidebar_theme: dSide, compounder_sidebar_theme: cSide,
@@ -260,7 +260,6 @@ export default function AdminDashboard() {
     }
   }, [])
 
-  // 👇 Toggle compounder suspension
   const toggleStaffSuspension = async (staffId: string, currentStatus: boolean) => {
     if (staffId === currentUserId) {
       toast.error("You cannot suspend your own account")
@@ -647,15 +646,17 @@ export default function AdminDashboard() {
         style={{ backgroundColor: 'var(--theme-sidebar-bg)', color: '#e2e8f0' }}>
         <div className="p-6 flex items-center justify-between" style={{ borderBottom: '1px solid var(--theme-sidebar-border)' }}>
           <div className="flex items-center gap-3">
-            {myProfile.avatar_url ? (
+            {clinicData.logo_url ? (
+              <img src={clinicData.logo_url} alt="Clinic Logo" className="h-10 w-10 rounded-lg object-contain bg-white p-0.5 flex-shrink-0" />
+            ) : myProfile.avatar_url ? (
               <img src={myProfile.avatar_url} alt="Admin" className="h-10 w-10 rounded-full object-cover border-2" style={{ borderColor: primaryBg }} />
             ) : (
               <div className="h-10 w-10 rounded-full flex items-center justify-center text-white font-bold text-xl" style={{ backgroundColor: primaryBg }}>
-                {(myProfile.full_name || "A").charAt(0).toUpperCase()}
+                {(clinicData.name || "A").charAt(0).toUpperCase()}
               </div>
             )}
             <div className="min-w-0">
-              <h1 className="font-bold text-lg">arogyamai</h1>
+              <h1 className="font-bold text-lg truncate">{clinicData.name || "ArogyaMai"}</h1>
               <p className="text-xs truncate" style={{ color: 'var(--theme-sidebar-muted)' }}>Admin Control Room</p>
             </div>
           </div>
@@ -780,7 +781,7 @@ export default function AdminDashboard() {
                         const isToggling = togglingDoctorId === doc.id
                         const showNext = st.status === 'off-duty' || st.status === 'left'
                         const next = showNext ? getNextSchedule(doc.id) : null
-                        const canMarkArrived = st.status === 'late' || st.status === 'left'   // 👈 ADD THIS
+                        const canMarkArrived = st.status === 'late' || st.status === 'left'
                         const cardBg = st.status === 'present' ? 'bg-green-50 border-green-200' : st.status === 'late' ? 'bg-red-50 border-red-200' : st.status === 'left' ? 'bg-[var(--bg-subtle)] border-[var(--border-default)]' : st.status === 'expected' ? 'bg-amber-50 border-amber-200' : 'bg-[var(--bg-subtle)] border-[var(--border-default)]'
                         const labelColor = st.color === 'green' ? 'text-green-700' : st.color === 'amber' ? 'text-amber-700' : st.color === 'red' ? 'text-red-700' : 'text-[var(--text-secondary)]'
                         return (
@@ -810,25 +811,25 @@ export default function AdminDashboard() {
                               </div>
                             )}
                             <div className="pt-2 border-t border-[var(--border-subtle)] flex gap-1.5 items-center">
-  {isPresent ? (
-    <Button size="sm" onClick={() => toggleDoctorAttendance(doc.id)} disabled={isToggling} className="flex-1 h-7 text-xs bg-red-600 hover:bg-red-700 text-white">
-      {isToggling ? <Loader2 className="h-3 w-3 animate-spin" /> : <><DoorOpen className="h-3 w-3 mr-1" /> Mark Left</>}
-    </Button>
-  ) : canMarkArrived ? (
-    <Button size="sm" onClick={() => toggleDoctorAttendance(doc.id)} disabled={isToggling} className="flex-1 h-7 text-xs bg-green-600 hover:bg-green-700 text-white">
-      {isToggling ? <Loader2 className="h-3 w-3 animate-spin" /> : <><CheckCircle2 className="h-3 w-3 mr-1" /> Mark Arrived</>}
-    </Button>
-  ) : (
-                            <div className="flex-1 h-7 text-[11px] font-medium text-[var(--text-tertiary)] bg-[var(--bg-subtle)] rounded border border-[var(--border-default)] flex items-center justify-center gap-1">
-                              {st.status === 'expected'
-                                ? <><Clock className="h-3 w-3" /> Awaits start time</>
-                                : st.status === 'off-duty'
-                                ? <><Calendar className="h-3 w-3" /> Not on duty today</>
-                                : <><Clock className="h-3 w-3" /> —</>}
+                              {isPresent ? (
+                                <Button size="sm" onClick={() => toggleDoctorAttendance(doc.id)} disabled={isToggling} className="flex-1 h-7 text-xs bg-red-600 hover:bg-red-700 text-white">
+                                  {isToggling ? <Loader2 className="h-3 w-3 animate-spin" /> : <><DoorOpen className="h-3 w-3 mr-1" /> Mark Left</>}
+                                </Button>
+                              ) : canMarkArrived ? (
+                                <Button size="sm" onClick={() => toggleDoctorAttendance(doc.id)} disabled={isToggling} className="flex-1 h-7 text-xs bg-green-600 hover:bg-green-700 text-white">
+                                  {isToggling ? <Loader2 className="h-3 w-3 animate-spin" /> : <><CheckCircle2 className="h-3 w-3 mr-1" /> Mark Arrived</>}
+                                </Button>
+                              ) : (
+                                <div className="flex-1 h-7 text-[11px] font-medium text-[var(--text-tertiary)] bg-[var(--bg-subtle)] rounded border border-[var(--border-default)] flex items-center justify-center gap-1">
+                                  {st.status === 'expected'
+                                    ? <><Clock className="h-3 w-3" /> Awaits start time</>
+                                    : st.status === 'off-duty'
+                                    ? <><Calendar className="h-3 w-3" /> Not on duty today</>
+                                    : <><Clock className="h-3 w-3" /> —</>}
+                                </div>
+                              )}
+                              {manualStatus && <Badge className={`${manualStatus === 'arrived' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'} text-[10px]`}>{manualStatus === 'arrived' ? '✅ Present' : '🚪 Left'}</Badge>}
                             </div>
-                          )}
-                          {manualStatus && <Badge className={`${manualStatus === 'arrived' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'} text-[10px]`}>{manualStatus === 'arrived' ? '✅ Present' : '🚪 Left'}</Badge>}
-                        </div>
                           </div>
                         )
                       })}
@@ -1019,7 +1020,7 @@ export default function AdminDashboard() {
                                       className={isActive ? 'text-red-600 hover:text-red-700 hover:bg-red-50' : 'text-green-600 hover:text-green-700 hover:bg-green-50'}
                                       title={isActive ? 'Suspend this compounder' : 'Activate this compounder'}
                                     >
-                                      {isSuspending ? <Loader2 className="h-4 w-4 animate-spin" /> : isActive ? <UserX className="h-4 w-4" /> : <UserCheck className="h-4 w-4" />}
+                                      {isSuspending ? <Loader2 className="h-4 w-4 animate-spin" /> : isActive ? <User className="h-4 w-4" /> : <User className="h-4 w-4" />}
                                     </Button>
                                   )}
                                 </div>

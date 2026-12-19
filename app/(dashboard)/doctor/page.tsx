@@ -19,6 +19,7 @@ export default function DoctorDashboard() {
   const [loading, setLoading] = useState(true)
   const [clinicId, setClinicId] = useState<string | null>(null)
   const [doctorId, setDoctorId] = useState<string | null>(null)
+  const [clinicLogo, setClinicLogo] = useState("")
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [activeSection, setActiveSection] = useState<"queue" | "history" | "profile" | "password">("queue")
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -79,7 +80,8 @@ export default function DoctorDashboard() {
       if (!profile || profile.role !== "doctor") { router.replace("/login"); return }
       setClinicId(profile.clinic_id)
 
-      const { data: clinic } = await supabase.from("clinics").select("doctor_theme, doctor_sidebar_theme").eq("id", profile.clinic_id).single()
+      const { data: clinic } = await supabase.from("clinics").select("doctor_theme, doctor_sidebar_theme, logo_url").eq("id", profile.clinic_id).single()
+      if (clinic?.logo_url) setClinicLogo(clinic.logo_url)
       if (clinic?.doctor_theme) applyTheme(getPalette(clinic.doctor_theme))
       if (clinic?.doctor_sidebar_theme) applySidebarTheme(clinic.doctor_sidebar_theme as SidebarKey)
 
@@ -103,6 +105,7 @@ export default function DoctorDashboard() {
         .subscribe()
       clinicChannel = supabase.channel(`clinic-live-doc-${user.id}`)
         .on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
+          if (payload.new.logo_url) setClinicLogo(payload.new.logo_url)
           if (payload.new.doctor_theme) applyTheme(getPalette(payload.new.doctor_theme))
           if (payload.new.doctor_sidebar_theme) applySidebarTheme(payload.new.doctor_sidebar_theme as SidebarKey)
         })
@@ -250,25 +253,21 @@ export default function DoctorDashboard() {
     <div className="flex h-screen bg-[var(--bg-page)]">
       {sidebarOpen && <div className="fixed inset-0 bg-black/50 z-40 md:hidden" onClick={() => setSidebarOpen(false)} />}
 
-      {/* 👇 Sidebar stays dark always */}
       <aside className={`fixed md:static inset-y-0 left-0 z-50 w-64 flex flex-col transform transition-transform duration-200 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0`}
         style={{ backgroundColor: 'var(--theme-sidebar-bg)', color: '#e2e8f0' }}>
         <div className="p-6 flex items-center justify-between" style={{ borderBottom: '1px solid var(--theme-sidebar-border)' }}>
           <div className="flex items-center gap-3 min-w-0">
-            <div className="relative flex-shrink-0">
-              {profileForm.profile_picture ? (
-                <img src={profileForm.profile_picture} alt="Profile" className="h-10 w-10 rounded-full object-cover border-2 border-[var(--theme-primary-ring)]" />
-              ) : (
-                <div className="h-10 w-10 rounded-full bg-[var(--theme-primary)] flex items-center justify-center text-white font-bold text-xl">
-                  {(profileForm.name || "D").charAt(0).toUpperCase()}
-                </div>
-              )}
-              <button onClick={() => fileInputRef.current?.click()} className="absolute -bottom-1 -right-1 h-5 w-5 rounded-full bg-[var(--theme-primary)] text-white flex items-center justify-center hover:bg-[var(--theme-primary-hover)] shadow-md" title="Change photo"><Camera className="h-2.5 w-2.5" /></button>
-              {uploadingImage && <div className="absolute inset-0 rounded-full bg-black/50 flex items-center justify-center"><Loader2 className="h-4 w-4 animate-spin text-white" /></div>}
-              <input ref={fileInputRef} type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
-            </div>
+            {clinicLogo ? (
+              <img src={clinicLogo} alt="Clinic Logo" className="h-10 w-10 rounded-lg object-contain bg-white p-0.5 flex-shrink-0" />
+            ) : profileForm.profile_picture ? (
+              <img src={profileForm.profile_picture} alt="Profile" className="h-10 w-10 rounded-full object-cover border-2 border-[var(--theme-primary-ring)] flex-shrink-0" />
+            ) : (
+              <div className="h-10 w-10 rounded-full bg-[var(--theme-primary)] flex items-center justify-center text-white font-bold text-xl flex-shrink-0">
+                {(profileForm.name || "D").charAt(0).toUpperCase()}
+              </div>
+            )}
             <div className="min-w-0">
-              <h1 className="font-bold text-lg truncate">arogyamai</h1>
+              <h1 className="font-bold text-lg truncate">DrClinic</h1>
               <p className="text-xs truncate" style={{ color: 'var(--theme-sidebar-muted)' }}>Doctor Portal</p>
             </div>
           </div>

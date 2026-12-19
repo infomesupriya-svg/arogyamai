@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { createClient as createRawClient } from "@supabase/supabase-js"
 import { useRouter } from "next/navigation"
@@ -28,10 +28,12 @@ export default function SuperAdminDashboard() {
   const [ctrl, setCtrl] = useState({ 
     name: "", address: "", phone: "", whatsapp_number: "", owner_phone: "", 
     token_prefix: "A", is_active: true, emergency_mode: false, 
-    is_transactional: true, require_booking_fee: true 
+    is_transactional: true, require_booking_fee: true, logo_url: "" 
   })
   const [savingCtrl, setSavingCtrl] = useState(false)
   const [manageLoading, setManageLoading] = useState(false)
+  const [uploadingLogo, setUploadingLogo] = useState(false)
+  const logoInputRef = useRef<HTMLInputElement>(null)
 
   const [createModal, setCreateModal] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -112,7 +114,8 @@ export default function SuperAdminDashboard() {
       is_active: clinic.is_active !== false,
       emergency_mode: !!clinic.emergency_mode,
       is_transactional: clinic.is_transactional !== false,
-      require_booking_fee: clinic.require_booking_fee !== false
+      require_booking_fee: clinic.require_booking_fee !== false,
+      logo_url: clinic.logo_url || ""
     })
     loadClinicData(clinic.id)
   }
@@ -141,6 +144,30 @@ export default function SuperAdminDashboard() {
       token_prefix: ctrl.token_prefix
     }, "Clinic details saved")
     setSavingCtrl(false)
+    if (ok) loadClinics()
+  }
+
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file || !selectedClinic) return
+    if (!file.type.startsWith('image/')) { toast.error("Select an image"); return }
+    if (file.size > 2 * 1024 * 1024) { toast.error("Max 2MB"); return }
+    setUploadingLogo(true)
+    const supabase = createClient()
+    const ext = file.name.split('.').pop()
+    const path = `clinic-logos/${selectedClinic.id}-${Date.now()}.${ext}`
+    const { error: upErr } = await supabase.storage.from('doctor-profiles').upload(path, file, { upsert: true })
+    if (upErr) { toast.error("Upload failed: " + upErr.message); setUploadingLogo(false); return }
+    const { data: { publicUrl } } = supabase.storage.from('doctor-profiles').getPublicUrl(path)
+    const ok = await updateClinic({ logo_url: publicUrl }, "Logo updated")
+    if (ok) loadClinics()
+    setUploadingLogo(false)
+    if (logoInputRef.current) logoInputRef.current.value = ""
+  }
+
+  const removeLogo = async () => {
+    if (!selectedClinic) return
+    const ok = await updateClinic({ logo_url: null }, "Logo removed")
     if (ok) loadClinics()
   }
 
@@ -214,7 +241,6 @@ export default function SuperAdminDashboard() {
     else toast.success("Fee updated")
   }
 
-  // 👇 FIXED: Uses cascade RPC, only updates UI after DB confirms, returns to list
   const deleteClinic = async () => {
     if (!selectedClinic) return
     if (!confirm(`⚠️ DELETE "${selectedClinic.name}" permanently? All staff, doctors, rosters and appointments will be erased. This cannot be undone.`)) return
@@ -310,7 +336,7 @@ export default function SuperAdminDashboard() {
           <div className="flex items-center gap-3">
             <div className="h-10 w-10 rounded-lg bg-purple-600 flex items-center justify-center text-white font-bold text-xl">S</div>
             <div>
-              <h1 className="font-bold text-lg">arogyamai</h1>
+              <h1 className="font-bold text-lg">ArogyaMai</h1>
               <p className="text-xs text-slate-400">Super Admin</p>
             </div>
           </div>
@@ -477,6 +503,34 @@ export default function SuperAdminDashboard() {
                           <Label className="text-xs">Token Prefix</Label>
                           <Input value={ctrl.token_prefix} onChange={e => setCtrl({ ...ctrl, token_prefix: e.target.value })} maxLength={3} className="mt-1" />
                         </div>
+
+                        {/* 👇 CLINIC LOGO */}
+                        <div className="space-y-3 p-3 bg-slate-50 rounded-lg border border-slate-200">
+                          <p className="text-xs font-semibold text-slate-700">Clinic Logo</p>
+                          <div className="flex items-center gap-4">
+                            <div className="h-16 w-16 rounded-lg bg-white border border-slate-200 flex items-center justify-center overflow-hidden flex-shrink-0">
+                              {ctrl.logo_url ? (
+                                <img src={ctrl.logo_url} alt="Logo" className="h-full w-full object-contain p-1" />
+                              ) : (
+                                <Building2 className="h-6 w-6 text-slate-300" />
+                              )}
+                            </div>
+                            <div className="flex-1">
+                              <p className="text-xs text-slate-500 mb-2">Shown in the admin sidebar. PNG/SVG, max 2MB.</p>
+                              <div className="flex gap-2">
+                                <Button type="button" variant="outline" size="sm" onClick={() => logoInputRef.current?.click()} disabled={uploadingLogo}>
+                                  {uploadingLogo ? <><Loader2 className="mr-1 h-3 w-3 animate-spin" /> Uploading...</> : <><Plus className="mr-1 h-3 w-3" /> Upload</>}
+                                </Button>
+                                {ctrl.logo_url && (
+                                  <Button type="button" variant="outline" size="sm" onClick={removeLogo} disabled={uploadingLogo}>
+                                    <Trash2 className="mr-1 h-3 w-3" /> Remove
+                                  </Button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
                         <Button type="submit" disabled={savingCtrl} className="bg-purple-600 hover:bg-purple-700">
                           <Save className="mr-2 h-4 w-4" /> {savingCtrl ? "Saving..." : "Save Details"}
                         </Button>
@@ -695,6 +749,8 @@ export default function SuperAdminDashboard() {
           </div>
         </div>
       )}
+
+      <input ref={logoInputRef} type="file" accept="image/*" onChange={handleLogoUpload} className="hidden" />
     </div>
   )
 }
