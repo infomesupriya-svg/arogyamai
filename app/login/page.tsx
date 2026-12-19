@@ -7,7 +7,9 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { toast } from "sonner"
-import { Mail, Lock, Eye, EyeOff, Loader2, ShieldCheck, CalendarDays, Stethoscope, AlertTriangle } from "lucide-react"
+import { Mail, Lock, Eye, EyeOff, Loader2, ShieldCheck, CalendarDays, Stethoscope, AlertTriangle, HeartPulse, Pill, CalendarCheck } from "lucide-react"
+
+const PHRASES = ["clinic dashboard", "patient queue", "digital prescriptions", "clinic billing"]
 
 export default function LoginPage() {
   const router = useRouter()
@@ -19,6 +21,7 @@ export default function LoginPage() {
   const [error, setError] = useState("")
   const [brandLogo, setBrandLogo] = useState("")
   const [year, setYear] = useState(2026)
+  const [phraseIdx, setPhraseIdx] = useState(0)
 
   useEffect(() => {
     setYear(new Date().getFullYear())
@@ -30,6 +33,8 @@ export default function LoginPage() {
     supabase.from("platform_settings").select("brand_logo_url").limit(1).single()
       .then(({ data }) => { if (data?.brand_logo_url) setBrandLogo(data.brand_logo_url) })
 
+    const t = setInterval(() => setPhraseIdx(i => (i + 1) % PHRASES.length), 2600)
+
     supabase.auth.getUser().then(async ({ data: { user } }) => {
       if (!user) return
       const { data: profile } = await supabase.from("profiles").select("role, platform_admin").eq("id", user.id).single()
@@ -38,6 +43,8 @@ export default function LoginPage() {
       else if (profile?.role === "doctor") router.replace("/doctor")
       else if (profile?.role === "compounder") router.replace("/compounder")
     })
+
+    return () => clearInterval(t)
   }, [router])
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -86,38 +93,79 @@ export default function LoginPage() {
     { icon: Stethoscope, title: "Digital prescriptions", desc: "Patient history and Rx at your fingertips" },
   ]
 
+  const floatChips = [
+    { icon: HeartPulse, cls: "top-[16%] right-[10%]", delay: "0s" },
+    { icon: Stethoscope, cls: "top-[40%] right-[24%]", delay: "1.4s" },
+    { icon: CalendarCheck, cls: "bottom-[28%] right-[8%]", delay: "2.2s" },
+    { icon: Pill, cls: "top-[62%] right-[38%]", delay: ".8s" },
+  ]
+
   return (
     <div className="flex min-h-screen bg-white dark:bg-slate-950">
 
-      {/* Left: brand panel */}
-      <div
-        className="relative hidden lg:flex lg:w-1/2 flex-col justify-between overflow-hidden p-12 text-white"
-        style={{ background: "linear-gradient(135deg, #1e3a8a 0%, #0f766e 55%, #15803d 100%)" }}
-      >
-        <div className="pointer-events-none absolute -top-24 -left-24 h-96 w-96 rounded-full bg-white/10 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-32 -right-16 h-[28rem] w-[28rem] rounded-full bg-teal-300/20 blur-3xl" />
+      {/* animations */}
+      <style>{`
+        @keyframes gradient-shift{0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%}}
+        @keyframes float-slow{0%,100%{transform:translate(0,0) scale(1)}50%{transform:translate(30px,-30px) scale(1.08)}}
+        @keyframes float-icon{0%,100%{transform:translateY(0) rotate(-3deg)}50%{transform:translateY(-14px) rotate(3deg)}}
+        @keyframes fade-up{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:translateY(0)}}
+        @keyframes pulse-ring{0%{transform:scale(.92);opacity:.45}70%{transform:scale(1.22);opacity:0}100%{transform:scale(1.22);opacity:0}}
+        @keyframes ecg-draw{from{stroke-dashoffset:1200}to{stroke-dashoffset:0}}
+        .login-gradient{background:linear-gradient(135deg,#1e3a8a 0%,#0f766e 40%,#15803d 70%,#0f766e 100%);background-size:300% 300%;animation:gradient-shift 14s ease infinite}
+        .dot-grid{background-image:radial-gradient(circle,rgba(255,255,255,.13) 1px,transparent 1px);background-size:26px 26px}
+        .anim-fade-up{animation:fade-up .7s cubic-bezier(.22,1,.36,1) both}
+        .orb{animation:float-slow 10s ease-in-out infinite}
+        .float-chip{animation:float-icon 6s ease-in-out infinite}
+        .pulse-ring{animation:pulse-ring 2.6s ease-out infinite}
+        .ecg-path{stroke-dasharray:1200;animation:ecg-draw 6s linear infinite}
+        .phrase-swap{display:inline-block;animation:fade-up .5s ease both}
+      `}</style>
 
-        <div className="relative">
+      {/* ── Left: brand panel ───────────────────────────── */}
+      <div className="login-gradient relative hidden lg:flex lg:w-1/2 flex-col justify-between overflow-hidden p-12 text-white">
+        {/* depth layers */}
+        <div className="dot-grid pointer-events-none absolute inset-0" />
+        <div className="orb pointer-events-none absolute -top-24 -left-24 h-96 w-96 rounded-full bg-white/10 blur-3xl" />
+        <div className="orb pointer-events-none absolute -bottom-32 -right-16 h-[28rem] w-[28rem] rounded-full bg-teal-300/20 blur-3xl" style={{ animationDelay: "3s" }} />
+
+        {/* floating medical chips */}
+        {floatChips.map((c, i) => (
+          <span key={i} className={`float-chip pointer-events-none absolute ${c.cls} flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10 ring-1 ring-white/15 backdrop-blur-sm text-white/70`} style={{ animationDelay: c.delay }}>
+            <c.icon className="h-5 w-5" />
+          </span>
+        ))}
+
+        {/* animated ECG line */}
+        <svg className="pointer-events-none absolute bottom-24 left-0 right-0 w-full opacity-50" viewBox="0 0 600 80" fill="none" preserveAspectRatio="none">
+          <path className="ecg-path" d="M0 40 H120 L140 40 L152 12 L166 66 L180 40 H300 L318 40 L330 20 L344 58 L358 40 H600" stroke="rgba(255,255,255,.7)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+
+        {/* logo with pulse ring */}
+        <div className="relative anim-fade-up">
+          <span className="pulse-ring absolute -inset-3 rounded-3xl bg-white/25" />
           {brandLogo ? (
-            <div className="inline-block rounded-2xl bg-white px-8 py-6 shadow-2xl">
+            <div className="relative inline-block rounded-2xl bg-white px-8 py-6 shadow-2xl">
               <img src={brandLogo} alt="ArogyaMai" className="h-24 w-auto max-w-[340px] object-contain" />
             </div>
           ) : (
-            <div className="inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-white text-3xl font-bold text-teal-700 shadow-xl">A</div>
+            <div className="relative inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-white text-3xl font-bold text-teal-700 shadow-xl">A</div>
           )}
         </div>
 
+        {/* headline + glass feature cards */}
         <div className="relative space-y-10">
           <div>
-            <h1 className="text-4xl font-bold leading-tight">Smarter Clinic Management,<br />Better Patient Care.</h1>
-            <p className="mt-4 max-w-md text-white/80">
+            <h1 className="anim-fade-up text-4xl font-bold leading-tight" style={{ animationDelay: ".1s" }}>
+              Smarter Clinic Management,<br />Better Patient Care.
+            </h1>
+            <p className="anim-fade-up mt-4 max-w-md text-white/80" style={{ animationDelay: ".2s" }}>
               One secure platform for appointments, rosters, prescriptions and billing — built for modern Indian clinics.
             </p>
           </div>
-          <ul className="space-y-5">
+          <ul className="space-y-4">
             {features.map((f, i) => (
-              <li key={i} className="flex items-start gap-4">
-                <span className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl bg-white/15 backdrop-blur-sm ring-1 ring-white/20">
+              <li key={i} className="anim-fade-up flex items-start gap-4 rounded-2xl bg-white/10 p-4 ring-1 ring-white/15 backdrop-blur-sm transition-all duration-300 hover:-translate-y-1 hover:bg-white/15" style={{ animationDelay: `${.3 + i * .12}s` }}>
+                <span className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl bg-white/15 ring-1 ring-white/20">
                   <f.icon className="h-5 w-5" />
                 </span>
                 <div>
@@ -132,11 +180,11 @@ export default function LoginPage() {
         <p className="relative text-xs text-white/60">© {year} ArogyaMai. All rights reserved.</p>
       </div>
 
-      {/* Right: form panel */}
+      {/* ── Right: form panel ───────────────────────────── */}
       <div className="flex w-full lg:w-1/2 items-center justify-center p-6 sm:p-12">
         <div className="w-full max-w-md">
 
-          <div className="mb-8 flex justify-center lg:hidden">
+          <div className="anim-fade-up mb-8 flex justify-center lg:hidden">
             {brandLogo ? (
               <div className="rounded-2xl bg-white px-6 py-4 shadow-lg ring-1 ring-slate-200 dark:ring-slate-700">
                 <img src={brandLogo} alt="ArogyaMai" className="h-16 w-auto max-w-[240px] object-contain" />
@@ -146,9 +194,12 @@ export default function LoginPage() {
             )}
           </div>
 
-          <div className="mb-8 text-center lg:text-left">
+          <div className="anim-fade-up mb-8 text-center lg:text-left" style={{ animationDelay: ".15s" }}>
             <h2 className="text-2xl font-bold text-slate-900 dark:text-white">Welcome back</h2>
-            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Sign in to your clinic dashboard</p>
+            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+              Sign in to your{" "}
+              <span key={phraseIdx} className="phrase-swap font-semibold text-teal-700 dark:text-teal-400">{PHRASES[phraseIdx]}</span>
+            </p>
           </div>
 
           {error && (
@@ -158,7 +209,7 @@ export default function LoginPage() {
             </div>
           )}
 
-          <form onSubmit={handleLogin} className="space-y-5">
+          <form onSubmit={handleLogin} className="anim-fade-up space-y-5" style={{ animationDelay: ".25s" }}>
             <div className="space-y-2">
               <Label className="text-sm font-medium text-slate-700 dark:text-slate-300">Email address</Label>
               <div className="relative">
@@ -170,7 +221,7 @@ export default function LoginPage() {
                   placeholder="you@clinic.in"
                   autoComplete="email"
                   required
-                  className="pl-10 h-11"
+                  className="pl-10 h-11 transition-shadow focus-visible:ring-teal-500"
                 />
               </div>
             </div>
@@ -186,7 +237,7 @@ export default function LoginPage() {
                   placeholder="••••••••"
                   autoComplete="current-password"
                   required
-                  className="pl-10 pr-10 h-11"
+                  className="pl-10 pr-10 h-11 transition-shadow focus-visible:ring-teal-500"
                 />
                 <button
                   type="button"
@@ -213,14 +264,15 @@ export default function LoginPage() {
             <Button
               type="submit"
               disabled={loading}
-              className="w-full h-11 text-white font-semibold shadow-md transition-all hover:shadow-lg"
+              className="group relative w-full h-11 overflow-hidden text-white font-semibold shadow-md transition-all hover:shadow-xl"
               style={{ background: "linear-gradient(to right, #1d4ed8, #0f766e)" }}
             >
+              <span className="pointer-events-none absolute inset-0 -translate-x-full bg-white/20 transition-transform duration-700 group-hover:translate-x-full" />
               {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Signing in…</> : "Sign In"}
             </Button>
           </form>
 
-          <p className="mt-8 text-center text-xs text-slate-400 dark:text-slate-500">
+          <p className="anim-fade-up mt-8 text-center text-xs text-slate-400 dark:text-slate-500" style={{ animationDelay: ".35s" }}>
             Protected by role-based access · © {year} ArogyaMai
           </p>
         </div>
