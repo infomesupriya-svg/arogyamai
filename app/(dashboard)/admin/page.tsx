@@ -584,14 +584,19 @@ export default function AdminDashboard() {
       <aside className={`fixed md:static inset-y-0 left-0 z-50 w-64 flex flex-col transform transition-transform duration-200 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0 ${!sidebarVisible ? "md:hidden" : ""}`}
         style={{ backgroundColor: 'var(--theme-sidebar-bg)', color: '#e2e8f0' }}>
 
-        {/* Brand strip — subtle platform mark */}
-        <div className="px-5 py-3 flex items-center" style={{ borderBottom: '1px solid var(--theme-sidebar-border)' }}>
-          {brandLogo ? (
-            <img src={brandLogo} alt="ArogyaMai" className="h-5 w-5 rounded object-contain" />
-          ) : (
-            <div className="h-5 w-5 rounded bg-purple-600 flex items-center justify-center text-white font-bold text-[10px]">A</div>
-          )}
-        </div>
+        {/* Brand strip — natural aspect ratio, transparent-friendly */}
+<div className="px-5 py-4 flex items-center" style={{ borderBottom: '1px solid var(--theme-sidebar-border)' }}>
+  {brandLogo ? (
+    <img
+      src={brandLogo}
+      alt="ArogyaMai"
+      className="h-8 w-auto max-w-[170px] object-contain"
+      style={{ filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.35))' }}
+    />
+  ) : (
+    <div className="h-8 w-8 rounded-lg bg-purple-600 flex items-center justify-center text-white font-bold text-sm">A</div>
+  )}
+</div>
 
         {/* Clinic workspace — hero */}
         <div className="px-5 py-4 flex items-center gap-3" style={{ borderBottom: '1px solid var(--theme-sidebar-border)' }}>

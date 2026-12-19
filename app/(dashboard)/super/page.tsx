@@ -385,10 +385,10 @@ export default function SuperAdminDashboard() {
           <div className="flex items-center gap-3">
             <button onClick={() => brandLogoInputRef.current?.click()} className="relative group flex-shrink-0" title="Change brand logo">
               {brandLogo ? (
-                <img src={brandLogo} alt="Brand" className="h-10 w-10 rounded-lg object-contain bg-white p-1" />
-              ) : (
-                <div className="h-10 w-10 rounded-lg bg-purple-600 flex items-center justify-center text-white font-bold text-xl">A</div>
-              )}
+                  <img src={brandLogo} alt="Brand" className="h-9 w-auto max-w-[150px] object-contain" />
+                ) : (
+                  <div className="h-10 w-10 rounded-lg bg-purple-600 flex items-center justify-center text-white font-bold text-xl">A</div>
+                )}
               {uploadingBrand && <div className="absolute inset-0 rounded-lg bg-black/50 flex items-center justify-center"><Loader2 className="h-4 w-4 animate-spin text-white" /></div>}
             </button>
             <div>
