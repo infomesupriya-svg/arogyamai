@@ -14,6 +14,7 @@ export default function LoginPage() {
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [showPass, setShowPass] = useState(false)
+  const [remember, setRemember] = useState(true)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const [brandLogo, setBrandLogo] = useState("")
@@ -22,6 +23,10 @@ export default function LoginPage() {
   useEffect(() => {
     setYear(new Date().getFullYear())
     const supabase = createClient()
+
+    // Prefill saved email
+    const savedEmail = localStorage.getItem("am_email")
+    if (savedEmail) { setEmail(savedEmail); setRemember(true) }
 
     // Load brand logo
     supabase.from("platform_settings").select("brand_logo_url").limit(1).single()
@@ -59,6 +64,18 @@ export default function LoginPage() {
       setError("Your account is suspended. Contact your clinic administrator.")
       await supabase.auth.signOut(); setLoading(false); return
     }
+
+    // Remember-me logic
+    if (remember) {
+      localStorage.setItem("am_email", email.trim())
+      localStorage.removeItem("am_session_only")
+      sessionStorage.removeItem("am_alive")
+    } else {
+      localStorage.removeItem("am_email")
+      localStorage.setItem("am_session_only", "1")
+      sessionStorage.setItem("am_alive", "1")
+    }
+
     toast.success("Welcome back!")
     if (profile.platform_admin) router.replace("/super")
     else if (profile.role === "admin") router.replace("/admin")
@@ -81,11 +98,9 @@ export default function LoginPage() {
         className="relative hidden lg:flex lg:w-1/2 flex-col justify-between overflow-hidden p-12 text-white"
         style={{ background: "linear-gradient(135deg, #1e3a8a 0%, #0f766e 55%, #15803d 100%)" }}
       >
-        {/* decorative glows */}
         <div className="pointer-events-none absolute -top-24 -left-24 h-96 w-96 rounded-full bg-white/10 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-32 -right-16 h-[28rem] w-[28rem] rounded-full bg-teal-300/20 blur-3xl" />
 
-        {/* logo */}
         <div className="relative">
           {brandLogo ? (
             <div className="inline-block rounded-2xl bg-white px-8 py-6 shadow-2xl">
@@ -96,7 +111,6 @@ export default function LoginPage() {
           )}
         </div>
 
-        {/* headline + features */}
         <div className="relative space-y-10">
           <div>
             <h1 className="text-4xl font-bold leading-tight">Smarter Clinic Management,<br />Better Patient Care.</h1>
@@ -126,7 +140,6 @@ export default function LoginPage() {
       <div className="flex w-full lg:w-1/2 items-center justify-center p-6 sm:p-12">
         <div className="w-full max-w-md">
 
-          {/* mobile logo */}
           <div className="mb-8 flex justify-center lg:hidden">
             {brandLogo ? (
               <div className="rounded-2xl bg-white px-6 py-4 shadow-lg ring-1 ring-slate-200 dark:ring-slate-700">
@@ -189,6 +202,19 @@ export default function LoginPage() {
               </div>
             </div>
 
+            {/* Remember me */}
+            <div className="flex items-center justify-between">
+              <label className="flex cursor-pointer select-none items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
+                <input
+                  type="checkbox"
+                  checked={remember}
+                  onChange={e => setRemember(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 accent-teal-600"
+                />
+                Remember me on this device
+              </label>
+            </div>
+
             <Button
               type="submit"
               disabled={loading}
@@ -200,7 +226,7 @@ export default function LoginPage() {
           </form>
 
           <p className="mt-8 text-center text-xs text-slate-400 dark:text-slate-500">
-            Protected by role-based access · © {year} ArogyamAI
+            Protected by role-based access · © {year} ArogyaMai
           </p>
         </div>
       </div>
