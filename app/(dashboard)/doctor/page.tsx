@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
-import { LogOut, Phone, Stethoscope, Clock, Menu, X, FileText, Plus, Trash2, Save, Eye, History, Calendar, Search, User, Camera, DoorOpen, Loader2, CalendarCheck, Edit, Mail, GraduationCap, Briefcase, KeyRound, EyeOff, AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Settings } from "lucide-react"
+import { LogOut, Phone, Stethoscope, Clock, Menu, X, FileText, Plus, Trash2, Save, Eye, History, Calendar, Search, User, Camera, DoorOpen, Loader2, CalendarCheck, Edit, Mail, GraduationCap, Briefcase, KeyRound, EyeOff, AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Settings, UserCircle, MoreVertical } from "lucide-react"
 import { toast } from "sonner"
 import { getPalette, applyTheme, applySidebarTheme, type SidebarKey } from "@/lib/theme"
 import DarkModeToggle from "@/components/dark-mode-toggle"
@@ -20,10 +20,12 @@ export default function DoctorDashboard() {
   const [clinicId, setClinicId] = useState<string | null>(null)
   const [doctorId, setDoctorId] = useState<string | null>(null)
   const [clinicLogo, setClinicLogo] = useState("")
+  const [clinicName, setClinicName] = useState("")
   const [brandLogo, setBrandLogo] = useState("")
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [activeSection, setActiveSection] = useState<"queue" | "history" | "profile" | "password">("queue")
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [userMenu, setUserMenu] = useState(false)
 
   const [chamberQueue, setChamberQueue] = useState<any[]>([])
   const [outsideCount, setOutsideCount] = useState(0)
@@ -73,12 +75,12 @@ export default function DoctorDashboard() {
       if (!profile || profile.role !== "doctor") { router.replace("/login"); return }
       setClinicId(profile.clinic_id)
 
-      // Fetch brand logo
       const { data: platform } = await supabase.from("platform_settings").select("brand_logo_url").limit(1).single()
       if (platform?.brand_logo_url) setBrandLogo(platform.brand_logo_url)
 
-      const { data: clinic } = await supabase.from("clinics").select("doctor_theme, doctor_sidebar_theme, logo_url").eq("id", profile.clinic_id).single()
+      const { data: clinic } = await supabase.from("clinics").select("doctor_theme, doctor_sidebar_theme, logo_url, name").eq("id", profile.clinic_id).single()
       if (clinic?.logo_url) setClinicLogo(clinic.logo_url)
+      if (clinic?.name) setClinicName(clinic.name)
       if (clinic?.doctor_theme) applyTheme(getPalette(clinic.doctor_theme))
       if (clinic?.doctor_sidebar_theme) applySidebarTheme(clinic.doctor_sidebar_theme as SidebarKey)
 
@@ -91,6 +93,7 @@ export default function DoctorDashboard() {
       realtimeChannel = supabase.channel(`doctor-queue-${user.id}`).on("postgres_changes", { event: "*", schema: "public", table: "appointments", filter: `clinic_id=eq.${profile.clinic_id}` }, () => fetchQueueData(profile.clinic_id, doctor.id)).subscribe()
       clinicChannel = supabase.channel(`clinic-live-doc-${user.id}`).on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
         if (payload.new.logo_url) setClinicLogo(payload.new.logo_url)
+        if (payload.new.name) setClinicName(payload.new.name)
         if (payload.new.doctor_theme) applyTheme(getPalette(payload.new.doctor_theme))
         if (payload.new.doctor_sidebar_theme) applySidebarTheme(payload.new.doctor_sidebar_theme as SidebarKey)
       }).subscribe()
@@ -207,66 +210,58 @@ export default function DoctorDashboard() {
     setHistoryModal({ open: true, phone, patientName: name, history: data || [] })
   }
 
-  const handleLogout = async () => { const supabase = createClient(); await supabase.auth.signOut(); router.push("/login") }
+  const handleLogout = async () => { setUserMenu(false); const supabase = createClient(); await supabase.auth.signOut(); router.push("/login") }
 
   const isSettingsActive = activeSection === "profile" || activeSection === "password"
 
   if (loading) return <div className="flex h-screen items-center justify-center bg-[var(--bg-page)]">Loading...</div>
 
+  const userMenuItems = [
+    { label: "My Profile", icon: UserCircle, action: () => { setActiveSection("profile"); setUserMenu(false) } },
+    { label: "Change Password", icon: KeyRound, action: () => { setActiveSection("password"); setUserMenu(false) } },
+    { label: "Logout", icon: LogOut, action: handleLogout, danger: true },
+  ]
+
   return (
     <div className="flex h-screen bg-[var(--bg-page)]">
       {sidebarOpen && <div className="fixed inset-0 bg-black/50 z-40 md:hidden" onClick={() => setSidebarOpen(false)} />}
+      {userMenu && <div className="fixed inset-0 z-40" onClick={() => setUserMenu(false)} />}
 
       <aside className={`fixed md:static inset-y-0 left-0 z-50 w-64 flex flex-col transform transition-transform duration-200 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0`}
         style={{ backgroundColor: 'var(--theme-sidebar-bg)', color: '#e2e8f0' }}>
 
-        {/* Three-logo sidebar */}
-        <div className="p-4 space-y-3" style={{ borderBottom: '1px solid var(--theme-sidebar-border)' }}>
-          {/* Brand */}
-          <div className="flex items-center gap-2.5">
-            {brandLogo ? (
-              <img src={brandLogo} alt="Brand" className="h-7 w-7 rounded-md object-contain bg-white/10 p-0.5 flex-shrink-0" />
-            ) : (
-              <div className="h-7 w-7 rounded-md bg-purple-600 flex items-center justify-center text-white font-bold text-xs flex-shrink-0">A</div>
-            )}
-            <div className="min-w-0"><h1 className="font-bold text-sm text-white truncate">ArogyaMai</h1><p className="text-[10px] truncate" style={{ color: 'var(--theme-sidebar-muted)' }}>Platform</p></div>
-          </div>
-
-          {/* Clinic */}
-          <div className="flex items-center gap-2.5 pt-2" style={{ borderTop: '1px solid var(--theme-sidebar-border)' }}>
-            {clinicLogo ? (
-              <img src={clinicLogo} alt="Clinic" className="h-9 w-9 rounded-lg object-contain bg-white p-0.5 flex-shrink-0" />
-            ) : (
-              <div className="h-9 w-9 rounded-lg flex items-center justify-center text-white font-bold text-sm" style={{ backgroundColor: 'var(--theme-primary)' }}>{(profileForm.name || "D").charAt(0).toUpperCase()}</div>
-            )}
-            <div className="min-w-0 flex-1"><h2 className="font-semibold text-sm text-white truncate">{profileForm.name || "Doctor"}</h2><p className="text-[10px] truncate" style={{ color: 'var(--theme-sidebar-muted)' }}>Doctor Portal</p></div>
-          </div>
-
-          {/* Profile */}
-          <div className="flex items-center gap-2.5 pt-2" style={{ borderTop: '1px solid var(--theme-sidebar-border)' }}>
-            <button onClick={() => fileInputRef.current?.click()} className="relative group flex-shrink-0" title="Change profile picture">
-              {profileForm.profile_picture ? (
-                <img src={profileForm.profile_picture} alt="Profile" className="h-8 w-8 rounded-full object-cover border-2" style={{ borderColor: 'var(--theme-primary-ring)' }} />
-              ) : (
-                <div className="h-8 w-8 rounded-full flex items-center justify-center text-white font-bold text-xs" style={{ backgroundColor: 'var(--theme-primary)' }}>{(profileForm.name || "D").charAt(0).toUpperCase()}</div>
-              )}
-              {uploadingImage && <div className="absolute inset-0 rounded-full bg-black/50 flex items-center justify-center"><Loader2 className="h-3 w-3 animate-spin text-white" /></div>}
-            </button>
-            <div className="min-w-0 flex-1"><p className="text-xs font-medium text-white truncate">{profileForm.name || "Doctor"}</p><p className="text-[10px] truncate" style={{ color: 'var(--theme-sidebar-muted)' }}>{profileForm.specialty || "Medical Professional"}</p></div>
-          </div>
-
-          <button onClick={() => setSidebarOpen(false)} className="md:hidden absolute top-4 right-4 hover:text-white" style={{ color: 'var(--theme-sidebar-muted)' }}><X className="h-5 w-5" /></button>
+        {/* Brand strip */}
+        <div className="px-5 py-3 flex items-center" style={{ borderBottom: '1px solid var(--theme-sidebar-border)' }}>
+          {brandLogo ? (
+            <img src={brandLogo} alt="ArogyaMai" className="h-5 w-5 rounded object-contain" />
+          ) : (
+            <div className="h-5 w-5 rounded bg-purple-600 flex items-center justify-center text-white font-bold text-[10px]">A</div>
+          )}
         </div>
 
-        <nav className="flex-1 p-4 space-y-1">
-          <button onClick={() => { setActiveSection("queue"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeSection === "queue" ? "text-white" : "hover:text-white"}`}
+        {/* Clinic workspace */}
+        <div className="px-5 py-4 flex items-center gap-3" style={{ borderBottom: '1px solid var(--theme-sidebar-border)' }}>
+          {clinicLogo ? (
+            <img src={clinicLogo} alt="Clinic" className="h-10 w-10 rounded-xl object-contain bg-white p-1 shadow-sm flex-shrink-0" />
+          ) : (
+            <div className="h-10 w-10 rounded-xl flex items-center justify-center text-white font-bold text-lg shadow-sm" style={{ backgroundColor: 'var(--theme-primary)' }}>{(clinicName || "C").charAt(0).toUpperCase()}</div>
+          )}
+          <div className="min-w-0 flex-1">
+            <h1 className="font-bold text-sm text-white truncate leading-tight">{clinicName || "Clinic"}</h1>
+            <p className="text-[11px] truncate mt-0.5" style={{ color: 'var(--theme-sidebar-muted)' }}>Doctor Portal</p>
+          </div>
+        </div>
+
+        {/* Navigation */}
+        <nav className="flex-1 p-3 space-y-1">
+          <button onClick={() => { setActiveSection("queue"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeSection === "queue" ? "text-white" : "hover:text-white"}`}
             style={activeSection === "queue" ? { backgroundColor: 'var(--theme-primary)' } : { color: 'var(--theme-sidebar-muted)', backgroundColor: 'transparent' }}
             onMouseEnter={(e) => { if (activeSection !== "queue") (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--theme-sidebar-hover)' }}
             onMouseLeave={(e) => { if (activeSection !== "queue") (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent' }}>
             <Stethoscope className="h-5 w-5" /> Patient Queue
             {chamberQueue.length > 0 && <Badge className="ml-auto bg-white/20 text-white">{chamberQueue.length}</Badge>}
           </button>
-          <button onClick={() => { setActiveSection("history"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeSection === "history" ? "text-white" : "hover:text-white"}`}
+          <button onClick={() => { setActiveSection("history"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeSection === "history" ? "text-white" : "hover:text-white"}`}
             style={activeSection === "history" ? { backgroundColor: 'var(--theme-primary)' } : { color: 'var(--theme-sidebar-muted)', backgroundColor: 'transparent' }}
             onMouseEnter={(e) => { if (activeSection !== "history") (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--theme-sidebar-hover)' }}
             onMouseLeave={(e) => { if (activeSection !== "history") (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent' }}>
@@ -284,13 +279,13 @@ export default function DoctorDashboard() {
             </button>
             {settingsOpen && (
               <div className="mt-1 space-y-1 pl-2">
-                <button onClick={() => { setActiveSection("profile"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeSection === "profile" ? "text-white" : "hover:text-white"}`}
+                <button onClick={() => { setActiveSection("profile"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${activeSection === "profile" ? "text-white" : "hover:text-white"}`}
                   style={activeSection === "profile" ? { backgroundColor: 'var(--theme-primary)' } : { color: 'var(--theme-sidebar-muted)', backgroundColor: 'transparent' }}
                   onMouseEnter={(e) => { if (activeSection !== "profile") (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--theme-sidebar-hover)' }}
                   onMouseLeave={(e) => { if (activeSection !== "profile") (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent' }}>
                   <User className="h-4 w-4" /> Profile
                 </button>
-                <button onClick={() => { setActiveSection("password"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeSection === "password" ? "text-white" : "hover:text-white"}`}
+                <button onClick={() => { setActiveSection("password"); setSidebarOpen(false) }} className={`w-full flex items-center gap-3 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${activeSection === "password" ? "text-white" : "hover:text-white"}`}
                   style={activeSection === "password" ? { backgroundColor: 'var(--theme-primary)' } : { color: 'var(--theme-sidebar-muted)', backgroundColor: 'transparent' }}
                   onMouseEnter={(e) => { if (activeSection !== "password") (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--theme-sidebar-hover)' }}
                   onMouseLeave={(e) => { if (activeSection !== "password") (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent' }}>
@@ -301,12 +296,36 @@ export default function DoctorDashboard() {
           </div>
         </nav>
 
-        <div className="p-4" style={{ borderTop: '1px solid var(--theme-sidebar-border)' }}>
-          <Button variant="ghost" onClick={handleLogout} className="w-full justify-start hover:text-white" style={{ color: 'var(--theme-sidebar-muted)' }}
-            onMouseEnter={(e) => (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--theme-sidebar-hover)'}
-            onMouseLeave={(e) => (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent'}>
-            <LogOut className="mr-2 h-4 w-4" /> Logout
-          </Button>
+        {/* User card with dropdown */}
+        <div className="p-3 relative" style={{ borderTop: '1px solid var(--theme-sidebar-border)' }}>
+          {userMenu && (
+            <div className="absolute bottom-full left-3 right-3 mb-2 rounded-xl overflow-hidden shadow-2xl border" style={{ backgroundColor: 'var(--theme-sidebar-bg)', borderColor: 'var(--theme-sidebar-border)' }}>
+              {userMenuItems.map((item, i) => (
+                <button key={i} onClick={item.action} className={`w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium transition-colors ${item.danger ? 'text-red-400' : 'text-slate-200 hover:text-white'}`}
+                  style={{ backgroundColor: 'transparent' }}
+                  onMouseEnter={(e) => (e.currentTarget as HTMLButtonElement).style.backgroundColor = item.danger ? 'rgba(239,68,68,0.1)' : 'var(--theme-sidebar-hover)'}
+                  onMouseLeave={(e) => (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent'}>
+                  <item.icon className="h-4 w-4" /> {item.label}
+                </button>
+              ))}
+            </div>
+          )}
+          <button onClick={() => setUserMenu(!userMenu)} className="w-full flex items-center gap-3 p-2 rounded-lg transition-colors hover:bg-white/5"
+            style={{ backgroundColor: userMenu ? 'var(--theme-sidebar-hover)' : 'transparent' }}>
+            <div className="relative flex-shrink-0">
+              {profileForm.profile_picture ? (
+                <img src={profileForm.profile_picture} alt="Profile" className="h-9 w-9 rounded-full object-cover border-2" style={{ borderColor: 'var(--theme-primary-ring)' }} />
+              ) : (
+                <div className="h-9 w-9 rounded-full flex items-center justify-center text-white font-bold text-sm" style={{ backgroundColor: 'var(--theme-primary)' }}>{(profileForm.name || "D").charAt(0).toUpperCase()}</div>
+              )}
+              {uploadingImage && <div className="absolute inset-0 rounded-full bg-black/50 flex items-center justify-center"><Loader2 className="h-3 w-3 animate-spin text-white" /></div>}
+            </div>
+            <div className="min-w-0 flex-1 text-left">
+              <p className="text-sm font-semibold text-white truncate leading-tight">{profileForm.name || "Doctor"}</p>
+              <p className="text-[11px] truncate" style={{ color: 'var(--theme-sidebar-muted)' }}>{profileForm.specialty || "Medical Professional"}</p>
+            </div>
+            <MoreVertical className="h-4 w-4 flex-shrink-0" style={{ color: 'var(--theme-sidebar-muted)' }} />
+          </button>
         </div>
       </aside>
 
