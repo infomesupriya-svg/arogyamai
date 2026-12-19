@@ -7,9 +7,9 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { toast } from "sonner"
-import { Mail, Lock, Eye, EyeOff, Loader2, ShieldCheck, CalendarDays, Stethoscope, AlertTriangle, HeartPulse, Pill, CalendarCheck } from "lucide-react"
+import { Mail, Lock, Eye, EyeOff, Loader2, ShieldCheck, CalendarDays, Stethoscope, AlertTriangle, HeartPulse, Pill, CalendarCheck, LayoutDashboard, Users, FileText } from "lucide-react"
 
-const PHRASES = ["clinic dashboard", "patient queue", "digital prescriptions", "clinic billing"]
+const PHRASES = ["Clinic Dashboard", "Patient Queue", "Digital Prescriptions"]
 
 export default function LoginPage() {
   const router = useRouter()
@@ -111,6 +111,7 @@ export default function LoginPage() {
         @keyframes fade-up{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:translateY(0)}}
         @keyframes pulse-ring{0%{transform:scale(.92);opacity:.45}70%{transform:scale(1.22);opacity:0}100%{transform:scale(1.22);opacity:0}}
         @keyframes ecg-draw{from{stroke-dashoffset:1200}to{stroke-dashoffset:0}}
+        @keyframes blink-soft{0%,100%{opacity:.35}50%{opacity:.95}}
         .login-gradient{background:linear-gradient(135deg,#1e3a8a 0%,#0f766e 40%,#15803d 70%,#0f766e 100%);background-size:300% 300%;animation:gradient-shift 14s ease infinite}
         .dot-grid{background-image:radial-gradient(circle,rgba(255,255,255,.13) 1px,transparent 1px);background-size:26px 26px}
         .anim-fade-up{animation:fade-up .7s cubic-bezier(.22,1,.36,1) both}
@@ -119,6 +120,7 @@ export default function LoginPage() {
         .pulse-ring{animation:pulse-ring 2.6s ease-out infinite}
         .ecg-path{stroke-dasharray:1200;animation:ecg-draw 6s linear infinite}
         .phrase-swap{display:inline-block;animation:fade-up .5s ease both}
+        .bubble{animation:float-icon 7s ease-in-out infinite, blink-soft 3.2s ease-in-out infinite}
       `}</style>
 
       {/* ── Left: brand panel ───────────────────────────── */}
@@ -181,8 +183,23 @@ export default function LoginPage() {
       </div>
 
       {/* ── Right: form panel ───────────────────────────── */}
-      <div className="flex w-full lg:w-1/2 items-center justify-center p-6 sm:p-12">
-        <div className="w-full max-w-md">
+      <div className="relative flex w-full lg:w-1/2 items-center justify-center overflow-hidden p-6 sm:p-12">
+
+        {/* floating feature bubbles */}
+        <span className="bubble pointer-events-none absolute top-[10%] left-[6%] z-0 flex items-center gap-2 rounded-full bg-teal-50/90 px-4 py-2 text-xs font-semibold text-teal-700 ring-1 ring-teal-200 shadow-sm backdrop-blur dark:bg-teal-950/60 dark:text-teal-300 dark:ring-teal-800" style={{ animationDelay: "0s, 0s" }}>
+          <LayoutDashboard className="h-3.5 w-3.5" /> Clinic Dashboard
+        </span>
+        <span className="bubble pointer-events-none absolute top-[18%] right-[5%] z-0 flex items-center gap-2 rounded-full bg-blue-50/90 px-4 py-2 text-xs font-semibold text-blue-700 ring-1 ring-blue-200 shadow-sm backdrop-blur dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800" style={{ animationDelay: "1.2s, .8s" }}>
+          <Users className="h-3.5 w-3.5" /> Patient Queue
+        </span>
+        <span className="bubble pointer-events-none absolute bottom-[12%] left-[8%] z-0 flex items-center gap-2 rounded-full bg-green-50/90 px-4 py-2 text-xs font-semibold text-green-700 ring-1 ring-green-200 shadow-sm backdrop-blur dark:bg-green-950/60 dark:text-green-300 dark:ring-green-800" style={{ animationDelay: "2.1s, 1.6s" }}>
+          <FileText className="h-3.5 w-3.5" /> Digital Prescriptions
+        </span>
+        <span className="bubble pointer-events-none absolute bottom-[20%] right-[7%] z-0 flex items-center gap-2 rounded-full bg-purple-50/90 px-4 py-2 text-xs font-semibold text-purple-700 ring-1 ring-purple-200 shadow-sm backdrop-blur dark:bg-purple-950/60 dark:text-purple-300 dark:ring-purple-800" style={{ animationDelay: ".6s, 2.4s" }}>
+          <ShieldCheck className="h-3.5 w-3.5" /> Role-based Access
+        </span>
+
+        <div className="relative z-10 w-full max-w-md">
 
           <div className="anim-fade-up mb-8 flex justify-center lg:hidden">
             {brandLogo ? (
