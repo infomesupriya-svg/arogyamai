@@ -88,8 +88,8 @@ export default function LoginPage() {
         {/* logo */}
         <div className="relative">
           {brandLogo ? (
-            <div className="inline-block rounded-2xl bg-white px-6 py-4 shadow-xl">
-              <img src={brandLogo} alt="ArogyaMai" className="h-14 w-auto object-contain" />
+            <div className="inline-block rounded-2xl bg-white px-8 py-6 shadow-2xl">
+              <img src={brandLogo} alt="ArogyaMai" className="h-24 w-auto max-w-[340px] object-contain" />
             </div>
           ) : (
             <div className="inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-white text-3xl font-bold text-teal-700 shadow-xl">A</div>
@@ -129,8 +129,8 @@ export default function LoginPage() {
           {/* mobile logo */}
           <div className="mb-8 flex justify-center lg:hidden">
             {brandLogo ? (
-              <div className="rounded-2xl bg-white px-5 py-3 shadow-lg ring-1 ring-slate-200 dark:ring-slate-700">
-                <img src={brandLogo} alt="ArogyaMai" className="h-12 w-auto object-contain" />
+              <div className="rounded-2xl bg-white px-6 py-4 shadow-lg ring-1 ring-slate-200 dark:ring-slate-700">
+                <img src={brandLogo} alt="ArogyaMai" className="h-16 w-auto max-w-[240px] object-contain" />
               </div>
             ) : (
               <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-teal-600 text-2xl font-bold text-white shadow-lg">A</div>
@@ -200,7 +200,7 @@ export default function LoginPage() {
           </form>
 
           <p className="mt-8 text-center text-xs text-slate-400 dark:text-slate-500">
-            Protected by role-based access · © {year} ArogyaMai
+            Protected by role-based access · © {year} ArogyamAI
           </p>
         </div>
       </div>
