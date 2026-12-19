@@ -388,15 +388,13 @@ export default function SuperAdminDashboard() {
     title="Change brand logo"
   >
     {brandLogo ? (
-      <img 
-        src={brandLogo} 
-        alt="ArogyaMai" 
-        className="w-full h-auto max-h-[80px] object-contain"
-        style={{ 
-          filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.3))',
-          mixBlendMode: 'multiply'
-        }}
-      />
+      <div className="bg-white rounded-lg px-4 py-3 flex items-center justify-center w-full">
+        <img 
+          src={brandLogo} 
+          alt="ArogyaMai" 
+          className="h-12 w-auto max-w-full object-contain"
+        />
+      </div>
     ) : (
       <div className="h-12 w-12 rounded-lg bg-purple-600 flex items-center justify-center text-white font-bold text-2xl">A</div>
     )}
