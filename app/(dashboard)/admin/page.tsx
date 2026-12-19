@@ -585,18 +585,16 @@ export default function AdminDashboard() {
         style={{ backgroundColor: 'var(--theme-sidebar-bg)', color: '#e2e8f0' }}>
 
         {/* Brand strip — natural aspect ratio, transparent-friendly */}
-<div className="px-5 py-4 flex items-center" style={{ borderBottom: '1px solid var(--theme-sidebar-border)' }}>
-  {brandLogo ? (
-    <img
-      src={brandLogo}
-      alt="ArogyaMai"
-      className="h-8 w-auto max-w-[170px] object-contain"
-      style={{ filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.35))' }}
-    />
-  ) : (
-    <div className="h-8 w-8 rounded-lg bg-purple-600 flex items-center justify-center text-white font-bold text-sm">A</div>
-  )}
-</div>
+        {/* Brand strip — white container for full color visibility */}
+        <div className="px-4 py-4 flex items-center justify-center" style={{ borderBottom: '1px solid var(--theme-sidebar-border)' }}>
+          {brandLogo ? (
+            <div className="bg-white rounded-lg px-4 py-3 flex items-center justify-center w-full">
+              <img src={brandLogo} alt="ArogyaMai" className="h-12 w-auto max-w-full object-contain" />
+            </div>
+          ) : (
+            <div className="h-12 w-12 rounded-lg bg-purple-600 flex items-center justify-center text-white font-bold text-xl">A</div>
+          )}
+        </div>  
 
         {/* Clinic workspace — hero */}
         <div className="px-5 py-4 flex items-center gap-3" style={{ borderBottom: '1px solid var(--theme-sidebar-border)' }}>

@@ -382,29 +382,29 @@ export default function SuperAdminDashboard() {
     <div className="flex h-screen bg-slate-100">
       <aside className="hidden md:flex w-64 bg-slate-900 text-slate-100 flex-col">
         <div className="px-3 py-4 border-b border-slate-800">
-  <button 
-    onClick={() => brandLogoInputRef.current?.click()} 
-    className="relative group flex items-center justify-center w-full" 
-    title="Change brand logo"
-  >
-    {brandLogo ? (
-      <div className="bg-white rounded-lg px-4 py-3 flex items-center justify-center w-full">
-        <img 
-          src={brandLogo} 
-          alt="ArogyaMai" 
-          className="h-12 w-auto max-w-full object-contain"
-        />
-      </div>
-    ) : (
-      <div className="h-12 w-12 rounded-lg bg-purple-600 flex items-center justify-center text-white font-bold text-2xl">A</div>
-    )}
-    {uploadingBrand && (
-      <div className="absolute inset-0 rounded-lg bg-black/50 flex items-center justify-center">
-        <Loader2 className="h-5 w-5 animate-spin text-white" />
-      </div>
-    )}
-  </button>
-</div>
+              <button 
+                onClick={() => brandLogoInputRef.current?.click()} 
+                className="relative group flex items-center justify-center w-full" 
+                title="Change brand logo"
+              >
+                {brandLogo ? (
+                  <div className="bg-white rounded-lg px-4 py-3 flex items-center justify-center w-full">
+                    <img 
+                      src={brandLogo} 
+                      alt="ArogyaMai" 
+                      className="h-12 w-auto max-w-full object-contain"
+                    />
+                  </div>
+                ) : (
+                  <div className="h-12 w-12 rounded-lg bg-purple-600 flex items-center justify-center text-white font-bold text-2xl">A</div>
+                )}
+                {uploadingBrand && (
+                  <div className="absolute inset-0 rounded-lg bg-black/50 flex items-center justify-center">
+                    <Loader2 className="h-5 w-5 animate-spin text-white" />
+                  </div>
+                )}
+              </button>
+            </div>
         <nav className="flex-1 p-4 space-y-2">
           <button onClick={() => setSelectedClinic(null)} className="w-full flex items-center gap-3 px-4 py-3 rounded-lg bg-purple-600 text-white text-sm font-medium">
             <Building2 className="h-5 w-5" /> All Clinics
