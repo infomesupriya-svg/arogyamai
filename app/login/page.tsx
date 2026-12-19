@@ -24,15 +24,12 @@ export default function LoginPage() {
     setYear(new Date().getFullYear())
     const supabase = createClient()
 
-    // Prefill saved email
     const savedEmail = localStorage.getItem("am_email")
     if (savedEmail) { setEmail(savedEmail); setRemember(true) }
 
-    // Load brand logo
     supabase.from("platform_settings").select("brand_logo_url").limit(1).single()
       .then(({ data }) => { if (data?.brand_logo_url) setBrandLogo(data.brand_logo_url) })
 
-    // If already logged in, go straight to dashboard
     supabase.auth.getUser().then(async ({ data: { user } }) => {
       if (!user) return
       const { data: profile } = await supabase.from("profiles").select("role, platform_admin").eq("id", user.id).single()
@@ -65,7 +62,6 @@ export default function LoginPage() {
       await supabase.auth.signOut(); setLoading(false); return
     }
 
-    // Remember-me logic
     if (remember) {
       localStorage.setItem("am_email", email.trim())
       localStorage.removeItem("am_session_only")
@@ -93,7 +89,7 @@ export default function LoginPage() {
   return (
     <div className="flex min-h-screen bg-white dark:bg-slate-950">
 
-      {/* ── Left: brand panel ───────────────────────────── */}
+      {/* Left: brand panel */}
       <div
         className="relative hidden lg:flex lg:w-1/2 flex-col justify-between overflow-hidden p-12 text-white"
         style={{ background: "linear-gradient(135deg, #1e3a8a 0%, #0f766e 55%, #15803d 100%)" }}
@@ -136,7 +132,7 @@ export default function LoginPage() {
         <p className="relative text-xs text-white/60">© {year} ArogyaMai. All rights reserved.</p>
       </div>
 
-      {/* ── Right: form panel ───────────────────────────── */}
+      {/* Right: form panel */}
       <div className="flex w-full lg:w-1/2 items-center justify-center p-6 sm:p-12">
         <div className="w-full max-w-md">
 
@@ -202,7 +198,6 @@ export default function LoginPage() {
               </div>
             </div>
 
-            {/* Remember me */}
             <div className="flex items-center justify-between">
               <label className="flex cursor-pointer select-none items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
                 <input
