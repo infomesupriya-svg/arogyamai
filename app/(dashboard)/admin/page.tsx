@@ -18,7 +18,6 @@ const getDoc = (staff: any) => {
   if (!staff.doctors) return null
   return Array.isArray(staff.doctors) ? staff.doctors[0] : staff.doctors
 }
-
 const pad = (n: number) => String(n).padStart(2, "0")
 const localDateKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 const normalizeDate = (val: any) => {
@@ -51,6 +50,7 @@ export default function AdminDashboard() {
   const [sidebarVisible, setSidebarVisible] = useState(true)
   const [currentUserId, setCurrentUserId] = useState<string | null>(null)
   const [currentEmail, setCurrentEmail] = useState("")
+  const [brandLogo, setBrandLogo] = useState("")
 
   const [clinicData, setClinicData] = useState({
     name: "", address: "", token_prefix: "A", logo_url: "",
@@ -79,6 +79,7 @@ export default function AdminDashboard() {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const staffFileInputRef = useRef<HTMLInputElement>(null)
   const [staffUploadTarget, setStaffUploadTarget] = useState<string | null>(null)
+  const clinicLogoInputRef = useRef<HTMLInputElement>(null)
 
   const [passwordForm, setPasswordForm] = useState({ newPassword: "", confirmPassword: "" })
   const [changingPassword, setChangingPassword] = useState(false)
@@ -122,11 +123,7 @@ export default function AdminDashboard() {
     if (upcoming.length === 0) return null
     const next = upcoming[0]
     const d = new Date(next.key + "T00:00:00")
-    return {
-      dayName: d.toLocaleDateString("en-US", { weekday: "long" }),
-      dateLabel: d.toLocaleDateString("en-US", { day: "numeric", month: "short" }),
-      time: formatTime12(next.time),
-    }
+    return { dayName: d.toLocaleDateString("en-US", { weekday: "long" }), dateLabel: d.toLocaleDateString("en-US", { day: "numeric", month: "short" }), time: formatTime12(next.time) }
   }
 
   const loadData = async (supabase: any, cId: string) => {
@@ -152,12 +149,7 @@ export default function AdminDashboard() {
 
       if (appts) {
         setActivity(appts)
-        setStats({
-          total: appts.length,
-          completed: appts.filter((a: any) => a.status === "completed").length,
-          waiting: appts.filter((a: any) => a.status === "checked_in" || a.status === "booked" || a.status === "waiting").length,
-          withDoctor: appts.filter((a: any) => a.status === "in_consultation").length,
-        })
+        setStats({ total: appts.length, completed: appts.filter((a: any) => a.status === "completed").length, waiting: appts.filter((a: any) => a.status === "checked_in" || a.status === "booked" || a.status === "waiting").length, withDoctor: appts.filter((a: any) => a.status === "in_consultation").length })
       }
       if (staff) setStaffList(staff)
       if (docs) {
@@ -171,26 +163,13 @@ export default function AdminDashboard() {
       }
       if (ros) setRosters(ros)
       if (refunds) setRefundList(refunds)
-      if (statusData) {
-        const map: Record<string, string> = {}
-        statusData.forEach((s: any) => { map[s.doctor_id] = s.status })
-        setDailyStatus(map)
-      } else setDailyStatus({})
+      if (statusData) { const map: Record<string, string> = {}; statusData.forEach((s: any) => { map[s.doctor_id] = s.status }); setDailyStatus(map) } else setDailyStatus({})
 
       if (clinic) {
         setEmergency(!!clinic.emergency_mode)
-        const aTheme = clinic.admin_theme || "purple"
-        const dTheme = clinic.doctor_theme || "blue"
-        const cTheme = clinic.compounder_theme || "purple"
-        const aSide = clinic.admin_sidebar_theme || "slate"
-        const dSide = clinic.doctor_sidebar_theme || "slate"
-        const cSide = clinic.compounder_sidebar_theme || "slate"
-        setClinicData({
-          name: clinic.name || "", address: clinic.address || "", token_prefix: clinic.token_prefix || "A", logo_url: clinic.logo_url || "",
-          require_booking_fee: clinic.require_booking_fee !== false, is_transactional: clinic.is_transactional !== false,
-          admin_theme: aTheme, doctor_theme: dTheme, compounder_theme: cTheme,
-          admin_sidebar_theme: aSide, doctor_sidebar_theme: dSide, compounder_sidebar_theme: cSide,
-        })
+        const aTheme = clinic.admin_theme || "purple", dTheme = clinic.doctor_theme || "blue", cTheme = clinic.compounder_theme || "purple"
+        const aSide = clinic.admin_sidebar_theme || "slate", dSide = clinic.doctor_sidebar_theme || "slate", cSide = clinic.compounder_sidebar_theme || "slate"
+        setClinicData({ name: clinic.name || "", address: clinic.address || "", token_prefix: clinic.token_prefix || "A", logo_url: clinic.logo_url || "", require_booking_fee: clinic.require_booking_fee !== false, is_transactional: clinic.is_transactional !== false, admin_theme: aTheme, doctor_theme: dTheme, compounder_theme: cTheme, admin_sidebar_theme: aSide, doctor_sidebar_theme: dSide, compounder_sidebar_theme: cSide })
         setThemeAdmin(aTheme as ThemeKey); setThemeDoctor(dTheme as ThemeKey); setThemeCompounder(cTheme as ThemeKey)
         setSidebarAdmin(aSide as SidebarKey); setSidebarDoctor(dSide as SidebarKey); setSidebarCompounder(cSide as SidebarKey)
         applyTheme(getPalette(aTheme)); applySidebarTheme(aSide as SidebarKey)
@@ -205,9 +184,7 @@ export default function AdminDashboard() {
     const setup = async () => {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user || cancelled) return
-      const { data: profile, error } = await supabase.from("profiles")
-        .select("clinic_id, role, platform_admin, full_name, phone, avatar_url, email")
-        .eq("id", user.id).single()
+      const { data: profile, error } = await supabase.from("profiles").select("clinic_id, role, platform_admin, full_name, phone, avatar_url, email").eq("id", user.id).single()
       if (error || !profile) { setLoading(false); return }
       if (profile.platform_admin) { router.replace("/super"); return }
       if (profile.role !== "admin") { setLoading(false); return }
@@ -217,65 +194,37 @@ export default function AdminDashboard() {
       setMyProfile({ full_name: profile.full_name || "", phone: profile.phone || "", avatar_url: profile.avatar_url || "" })
       setClinicId(profile.clinic_id)
       setNowTime(new Date())
+      // Fetch brand logo
+      const { data: platform } = await supabase.from("platform_settings").select("brand_logo_url").limit(1).single()
+      if (platform?.brand_logo_url) setBrandLogo(platform.brand_logo_url)
       await loadData(supabase, profile.clinic_id)
       if (cancelled) return
-      ch1 = supabase.channel(`appts-live-admin-${user.id}`)
-        .on("postgres_changes", { event: "*", schema: "public", table: "appointments", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id)).subscribe()
-      ch2 = supabase.channel(`clinic-live-admin-${user.id}`)
-        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
-          const aTheme = payload.new.admin_theme || "purple"
-          const dTheme = payload.new.doctor_theme || "blue"
-          const cTheme = payload.new.compounder_theme || "purple"
-          const aSide = payload.new.admin_sidebar_theme || "slate"
-          const dSide = payload.new.doctor_sidebar_theme || "slate"
-          const cSide = payload.new.compounder_sidebar_theme || "slate"
-          setEmergency(!!payload.new.emergency_mode)
-          setClinicData(prev => ({
-            ...prev, name: payload.new.name, address: payload.new.address, token_prefix: payload.new.token_prefix, logo_url: payload.new.logo_url || "",
-            require_booking_fee: payload.new.require_booking_fee !== false, is_transactional: payload.new.is_transactional !== false,
-            admin_theme: aTheme, doctor_theme: dTheme, compounder_theme: cTheme,
-            admin_sidebar_theme: aSide, doctor_sidebar_theme: dSide, compounder_sidebar_theme: cSide,
-          }))
-          setThemeAdmin(aTheme as ThemeKey); setThemeDoctor(dTheme as ThemeKey); setThemeCompounder(cTheme as ThemeKey)
-          setSidebarAdmin(aSide as SidebarKey); setSidebarDoctor(dSide as SidebarKey); setSidebarCompounder(cSide as SidebarKey)
-          applyTheme(getPalette(aTheme)); applySidebarTheme(aSide as SidebarKey)
-        }).subscribe()
-      ch3 = supabase.channel(`roster-live-admin-${user.id}`)
-        .on("postgres_changes", { event: "*", schema: "public", table: "roster", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id)).subscribe()
-      ch4 = supabase.channel(`status-live-admin-${user.id}`)
-        .on("postgres_changes", { event: "*", schema: "public", table: "doctor_daily_status", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id)).subscribe()
-      ch5 = supabase.channel(`profiles-live-admin-${user.id}`)
-        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "profiles", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id)).subscribe()
+      ch1 = supabase.channel(`appts-live-admin-${user.id}`).on("postgres_changes", { event: "*", schema: "public", table: "appointments", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id)).subscribe()
+      ch2 = supabase.channel(`clinic-live-admin-${user.id}`).on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
+        const aTheme = payload.new.admin_theme || "purple", dTheme = payload.new.doctor_theme || "blue", cTheme = payload.new.compounder_theme || "purple"
+        const aSide = payload.new.admin_sidebar_theme || "slate", dSide = payload.new.doctor_sidebar_theme || "slate", cSide = payload.new.compounder_sidebar_theme || "slate"
+        setEmergency(!!payload.new.emergency_mode)
+        setClinicData(prev => ({ ...prev, name: payload.new.name, address: payload.new.address, token_prefix: payload.new.token_prefix, logo_url: payload.new.logo_url || "", require_booking_fee: payload.new.require_booking_fee !== false, is_transactional: payload.new.is_transactional !== false, admin_theme: aTheme, doctor_theme: dTheme, compounder_theme: cTheme, admin_sidebar_theme: aSide, doctor_sidebar_theme: dSide, compounder_sidebar_theme: cSide }))
+        setThemeAdmin(aTheme as ThemeKey); setThemeDoctor(dTheme as ThemeKey); setThemeCompounder(cTheme as ThemeKey)
+        setSidebarAdmin(aSide as SidebarKey); setSidebarDoctor(dSide as SidebarKey); setSidebarCompounder(cSide as SidebarKey)
+        applyTheme(getPalette(aTheme)); applySidebarTheme(aSide as SidebarKey)
+      }).subscribe()
+      ch3 = supabase.channel(`roster-live-admin-${user.id}`).on("postgres_changes", { event: "*", schema: "public", table: "roster", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id)).subscribe()
+      ch4 = supabase.channel(`status-live-admin-${user.id}`).on("postgres_changes", { event: "*", schema: "public", table: "doctor_daily_status", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id)).subscribe()
+      ch5 = supabase.channel(`profiles-live-admin-${user.id}`).on("postgres_changes", { event: "UPDATE", schema: "public", table: "profiles", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id)).subscribe()
       clockInterval = setInterval(() => setNowTime(new Date()), 30000)
     }
     setup()
-    return () => {
-      cancelled = true
-      if (ch1) supabase.removeChannel(ch1)
-      if (ch2) supabase.removeChannel(ch2)
-      if (ch3) supabase.removeChannel(ch3)
-      if (ch4) supabase.removeChannel(ch4)
-      if (ch5) supabase.removeChannel(ch5)
-      if (clockInterval) clearInterval(clockInterval)
-    }
+    return () => { cancelled = true; if (ch1) supabase.removeChannel(ch1); if (ch2) supabase.removeChannel(ch2); if (ch3) supabase.removeChannel(ch3); if (ch4) supabase.removeChannel(ch4); if (ch5) supabase.removeChannel(ch5); if (clockInterval) clearInterval(clockInterval) }
   }, [])
 
   const toggleStaffSuspension = async (staffId: string, currentStatus: boolean) => {
-    if (staffId === currentUserId) {
-      toast.error("You cannot suspend your own account")
-      return
-    }
+    if (staffId === currentUserId) { toast.error("You cannot suspend your own account"); return }
     setSuspendingStaffId(staffId)
     const supabase = createClient()
     const { error } = await supabase.from("profiles").update({ is_active: !currentStatus }).eq("id", staffId)
-    if (error) {
-      toast.error("Failed to update status: " + error.message)
-    } else {
-      const staff = staffList.find((s: any) => s.id === staffId)
-      const action = !currentStatus ? "suspended" : "activated"
-      toast.success(`${staff?.full_name || 'Staff member'} has been ${action}`)
-      loadData(supabase, clinicId!)
-    }
+    if (error) { toast.error("Failed to update status: " + error.message) }
+    else { const staff = staffList.find((s: any) => s.id === staffId); toast.success(`${staff?.full_name || 'Staff member'} has been ${!currentStatus ? "suspended" : "activated"}`); loadData(supabase, clinicId!) }
     setSuspendingStaffId(null)
   }
 
@@ -283,28 +232,23 @@ export default function AdminDashboard() {
     if (!clinicId) return
     setSavingTheme(true)
     const supabase = createClient()
-    const { error } = await supabase.from("clinics").update({
-      admin_theme: themeAdmin, doctor_theme: themeDoctor, compounder_theme: themeCompounder,
-      admin_sidebar_theme: sidebarAdmin, doctor_sidebar_theme: sidebarDoctor, compounder_sidebar_theme: sidebarCompounder,
-    }).eq("id", clinicId)
+    const { error } = await supabase.from("clinics").update({ admin_theme: themeAdmin, doctor_theme: themeDoctor, compounder_theme: themeCompounder, admin_sidebar_theme: sidebarAdmin, doctor_sidebar_theme: sidebarDoctor, compounder_sidebar_theme: sidebarCompounder }).eq("id", clinicId)
     if (error) toast.error("Failed to save theme: " + error.message)
-    else {
-      toast.success("🎨 Theme colors updated — all dashboards refreshed")
-      applyTheme(getPalette(themeAdmin)); applySidebarTheme(sidebarAdmin)
-    }
+    else { toast.success("🎨 Theme colors updated"); applyTheme(getPalette(themeAdmin)); applySidebarTheme(sidebarAdmin) }
     setSavingTheme(false)
   }
 
-  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAdminAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
+    if (!currentUserId) { toast.error("Session expired. Please log in again."); return }
     if (!file.type.startsWith('image/')) { toast.error("Please select an image file"); return }
     if (file.size > 5 * 1024 * 1024) { toast.error("Image must be less than 5MB"); return }
     setUploadingPic(true)
     try {
       const supabase = createClient()
       const ext = file.name.split('.').pop()
-      const path = `admin-avatars/${currentUserId}-${Date.now()}.${ext}`
+      const path = `admin-avatars/${currentUserId}.${ext}`
       const { error: upErr } = await supabase.storage.from('doctor-profiles').upload(path, file, { upsert: true })
       if (upErr) throw upErr
       const { data: { publicUrl } } = supabase.storage.from('doctor-profiles').getPublicUrl(path)
@@ -333,7 +277,7 @@ export default function AdminDashboard() {
     try {
       const supabase = createClient()
       const ext = file.name.split('.').pop()
-      const path = `staff-avatars/${staffUploadTarget}-${Date.now()}.${ext}`
+      const path = `staff-avatars/${staffUploadTarget}.${ext}`
       const { error: upErr } = await supabase.storage.from('doctor-profiles').upload(path, file, { upsert: true })
       if (upErr) throw upErr
       const { data: { publicUrl } } = supabase.storage.from('doctor-profiles').getPublicUrl(path)
@@ -371,6 +315,27 @@ export default function AdminDashboard() {
     toast.success("Picture removed")
   }
 
+  const handleClinicLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file || !clinicId) return
+    if (!file.type.startsWith('image/')) { toast.error("Select an image"); return }
+    if (file.size > 2 * 1024 * 1024) { toast.error("Max 2MB"); return }
+    try {
+      const supabase = createClient()
+      const ext = file.name.split('.').pop()
+      const path = `clinic-logos/${clinicId}-logo.${ext}`
+      const { error: upErr } = await supabase.storage.from('doctor-profiles').upload(path, file, { upsert: true })
+      if (upErr) throw upErr
+      const { data: { publicUrl } } = supabase.storage.from('doctor-profiles').getPublicUrl(path)
+      const { error } = await supabase.from("clinics").update({ logo_url: publicUrl }).eq("id", clinicId)
+      if (error) throw error
+      setClinicData(prev => ({ ...prev, logo_url: publicUrl }))
+      toast.success("Clinic logo updated")
+    } catch (err: any) { toast.error("Upload failed: " + (err?.message || "Unknown error")) } finally {
+      if (clinicLogoInputRef.current) clinicLogoInputRef.current.value = ""
+    }
+  }
+
   const saveMyProfile = async () => {
     if (!currentUserId) return
     setSavingProfile(true)
@@ -400,15 +365,9 @@ export default function AdminDashboard() {
     const currentStatus = dailyStatus[doctorId]
     const todayStr = localDateKey(new Date())
     const newStatus = currentStatus === 'arrived' ? 'left' : 'arrived'
-    const { error } = await supabase.from("doctor_daily_status").upsert({
-      clinic_id: clinicId, doctor_id: doctorId, date: todayStr, status: newStatus
-    }, { onConflict: 'clinic_id,doctor_id,date' })
+    const { error } = await supabase.from("doctor_daily_status").upsert({ clinic_id: clinicId, doctor_id: doctorId, date: todayStr, status: newStatus }, { onConflict: 'clinic_id,doctor_id,date' })
     if (error) toast.error("Failed to update status: " + error.message)
-    else {
-      const doctor = doctors.find((d: any) => d.id === doctorId)
-      toast.success(`${doctor?.name || 'Doctor'} marked ${newStatus === 'arrived' ? '✅ Arrived' : '🚪 Left'}`)
-      loadData(supabase, clinicId)
-    }
+    else { const doctor = doctors.find((d: any) => d.id === doctorId); toast.success(`${doctor?.name || 'Doctor'} marked ${newStatus === 'arrived' ? '✅ Arrived' : '🚪 Left'}`); loadData(supabase, clinicId) }
     setTogglingDoctorId(null)
   }
 
@@ -444,10 +403,7 @@ export default function AdminDashboard() {
     if (!clinicId) return
     setSavingSettings(true)
     const supabase = createClient()
-    const { error } = await supabase.from("clinics").update({
-      name: clinicData.name, address: clinicData.address, token_prefix: clinicData.token_prefix,
-      require_booking_fee: clinicData.require_booking_fee
-    }).eq("id", clinicId)
+    const { error } = await supabase.from("clinics").update({ name: clinicData.name, address: clinicData.address, token_prefix: clinicData.token_prefix, require_booking_fee: clinicData.require_booking_fee }).eq("id", clinicId)
     if (error) toast.error("Failed to save settings")
     else toast.success("Clinic settings updated successfully")
     setSavingSettings(false)
@@ -464,19 +420,10 @@ export default function AdminDashboard() {
       assignedIds = data?.map((a: any) => a.doctor_id) || []
     }
     setEditingId(staff.id)
-    setForm({
-      email: staff.email, password: "", role: staff.role,
-      fullName: staff.full_name || doc?.name || "", phone: staff.phone || "",
-      specialty: doc?.specialty || "", degree: doc?.degree || "",
-      designation: doc?.designation || "", fee: doc?.consultation_fee || 300,
-      assignedDoctorIds: assignedIds
-    })
+    setForm({ email: staff.email, password: "", role: staff.role, fullName: staff.full_name || doc?.name || "", phone: staff.phone || "", specialty: doc?.specialty || "", degree: doc?.degree || "", designation: doc?.designation || "", fee: doc?.consultation_fee || 300, assignedDoctorIds: assignedIds })
   }
 
-  const handleCancelEdit = () => {
-    setEditingId(null)
-    setForm({ email: "", password: "", role: "doctor", fullName: "", phone: "", specialty: "", degree: "", designation: "", fee: 300, assignedDoctorIds: [] })
-  }
+  const handleCancelEdit = () => { setEditingId(null); setForm({ email: "", password: "", role: "doctor", fullName: "", phone: "", specialty: "", degree: "", designation: "", fee: 300, assignedDoctorIds: [] }) }
 
   const saveCompounderAssignments = async (compounderId: string, doctorIds: string[]) => {
     const supabase = createClient()
@@ -522,9 +469,7 @@ export default function AdminDashboard() {
     if (authError) { toast.error("Auth Error: " + authError.message); return }
     if (!authData.user) { toast.error("Failed to create user"); return }
     const userId = authData.user.id
-    const { error: profileError } = await supabase.rpc('create_staff_profile', {
-      p_id: userId, p_email: form.email, p_role: form.role, p_clinic_id: clinicId, p_full_name: form.fullName, p_phone: form.phone
-    })
+    const { error: profileError } = await supabase.rpc('create_staff_profile', { p_id: userId, p_email: form.email, p_role: form.role, p_clinic_id: clinicId, p_full_name: form.fullName, p_phone: form.phone })
     if (profileError) { toast.error("Profile Error: " + profileError.message); return }
     if (form.role === "doctor") {
       const { error: docError } = await supabase.from("doctors").insert({ clinic_id: clinicId, user_id: userId, name: form.fullName, specialty: form.specialty, degree: form.degree, designation: form.designation, consultation_fee: form.fee, is_active: true })
@@ -566,27 +511,19 @@ export default function AdminDashboard() {
 
   if (loading) return <div className="flex h-screen items-center justify-center">Loading...</div>
 
-  const ThemePicker = ({ label, value, onChange, customHex, onCustomHexChange }: {
-    label: string; value: ThemeKey; onChange: (v: ThemeKey) => void;
-    customHex: string; onCustomHexChange: (v: string) => void;
-  }) => {
+  const ThemePicker = ({ label, value, onChange, customHex, onCustomHexChange }: { label: string; value: ThemeKey; onChange: (v: ThemeKey) => void; customHex: string; onCustomHexChange: (v: string) => void }) => {
     const preview = getPalette(value, customHex)
     return (
       <div className="p-4 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-default)]">
         <div className="flex items-center justify-between mb-3">
           <h4 className="text-sm font-semibold text-[var(--text-primary)]">{label}</h4>
-          <div className="flex items-center gap-2">
-            <div className="h-6 w-6 rounded-full border-2 border-white shadow-sm" style={{ backgroundColor: preview.primary }} />
-            <span className="text-xs font-mono text-[var(--text-secondary)]">{preview.primary}</span>
-          </div>
+          <div className="flex items-center gap-2"><div className="h-6 w-6 rounded-full border-2 border-white shadow-sm" style={{ backgroundColor: preview.primary }} /><span className="text-xs font-mono text-[var(--text-secondary)]">{preview.primary}</span></div>
         </div>
         <div className="grid grid-cols-4 gap-2">
           {(Object.keys(THEME_PRESETS) as Array<keyof typeof THEME_PRESETS>).map((key) => {
-            const preset = THEME_PRESETS[key]
-            const isActive = value === key
+            const preset = THEME_PRESETS[key]; const isActive = value === key
             return (
-              <button key={key} type="button" onClick={() => onChange(key as ThemeKey)}
-                className={`relative flex flex-col items-center gap-1 p-2 rounded-lg border-2 transition-all ${isActive ? 'border-slate-900 bg-[var(--bg-surface)] shadow-sm' : 'border-transparent bg-[var(--bg-surface)] hover:border-[var(--border-default)]'}`}>
+              <button key={key} type="button" onClick={() => onChange(key as ThemeKey)} className={`relative flex flex-col items-center gap-1 p-2 rounded-lg border-2 transition-all ${isActive ? 'border-slate-900 bg-[var(--bg-surface)] shadow-sm' : 'border-transparent bg-[var(--bg-surface)] hover:border-[var(--border-default)]'}`}>
                 <div className="h-8 w-8 rounded-full border-2 border-white shadow-sm" style={{ backgroundColor: preset.primary }} />
                 <span className="text-[10px] font-medium text-[var(--text-secondary)] capitalize">{key}</span>
                 {isActive && <Check className="absolute top-1 right-1 h-3 w-3 text-[var(--text-primary)]" />}
@@ -609,18 +546,13 @@ export default function AdminDashboard() {
     <div className="p-4 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-default)]">
       <div className="flex items-center justify-between mb-3">
         <h4 className="text-sm font-semibold text-[var(--text-primary)]">{label}</h4>
-        <div className="flex items-center gap-2">
-          <div className="h-6 w-6 rounded-full border-2 border-white shadow-sm" style={{ backgroundColor: SIDEBAR_PRESETS[value].bg }} />
-          <span className="text-xs font-mono text-[var(--text-secondary)]">{SIDEBAR_PRESETS[value].label}</span>
-        </div>
+        <div className="flex items-center gap-2"><div className="h-6 w-6 rounded-full border-2 border-white shadow-sm" style={{ backgroundColor: SIDEBAR_PRESETS[value].bg }} /><span className="text-xs font-mono text-[var(--text-secondary)]">{SIDEBAR_PRESETS[value].label}</span></div>
       </div>
       <div className="grid grid-cols-4 gap-2">
         {(Object.keys(SIDEBAR_PRESETS) as SidebarKey[]).map((key) => {
-          const preset = SIDEBAR_PRESETS[key]
-          const isActive = value === key
+          const preset = SIDEBAR_PRESETS[key]; const isActive = value === key
           return (
-            <button key={key} type="button" onClick={() => onChange(key)}
-              className={`relative flex flex-col items-center gap-1 p-2 rounded-lg border-2 transition-all ${isActive ? 'border-slate-900 bg-[var(--bg-surface)] shadow-sm' : 'border-transparent bg-[var(--bg-surface)] hover:border-[var(--border-default)]'}`}>
+            <button key={key} type="button" onClick={() => onChange(key)} className={`relative flex flex-col items-center gap-1 p-2 rounded-lg border-2 transition-all ${isActive ? 'border-slate-900 bg-[var(--bg-surface)] shadow-sm' : 'border-transparent bg-[var(--bg-surface)] hover:border-[var(--border-default)]'}`}>
               <div className="h-8 w-8 rounded-full border-2 border-white shadow-sm" style={{ backgroundColor: preset.bg }} />
               <span className="text-[10px] font-medium text-[var(--text-secondary)]">{preset.label}</span>
               {isActive && <Check className="absolute top-1 right-1 h-3 w-3 text-[var(--text-primary)]" />}
@@ -644,24 +576,56 @@ export default function AdminDashboard() {
 
       <aside className={`fixed md:static inset-y-0 left-0 z-50 w-64 flex flex-col transform transition-transform duration-200 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0 ${!sidebarVisible ? "md:hidden" : ""}`}
         style={{ backgroundColor: 'var(--theme-sidebar-bg)', color: '#e2e8f0' }}>
-        <div className="p-6 flex items-center justify-between" style={{ borderBottom: '1px solid var(--theme-sidebar-border)' }}>
-          <div className="flex items-center gap-3">
-            {clinicData.logo_url ? (
-              <img src={clinicData.logo_url} alt="Clinic Logo" className="h-10 w-10 rounded-lg object-contain bg-white p-0.5 flex-shrink-0" />
-            ) : myProfile.avatar_url ? (
-              <img src={myProfile.avatar_url} alt="Admin" className="h-10 w-10 rounded-full object-cover border-2" style={{ borderColor: primaryBg }} />
+
+        {/* Three-logo sidebar header */}
+        <div className="p-4 space-y-3" style={{ borderBottom: '1px solid var(--theme-sidebar-border)' }}>
+          {/* Brand — Super Admin controls */}
+          <div className="flex items-center gap-2.5">
+            {brandLogo ? (
+              <img src={brandLogo} alt="Brand" className="h-7 w-7 rounded-md object-contain bg-white/10 p-0.5 flex-shrink-0" />
             ) : (
-              <div className="h-10 w-10 rounded-full flex items-center justify-center text-white font-bold text-xl" style={{ backgroundColor: primaryBg }}>
-                {(clinicData.name || "A").charAt(0).toUpperCase()}
-              </div>
+              <div className="h-7 w-7 rounded-md bg-purple-600 flex items-center justify-center text-white font-bold text-xs flex-shrink-0">A</div>
             )}
             <div className="min-w-0">
-              <h1 className="font-bold text-lg truncate">{clinicData.name || "ArogyaMai"}</h1>
-              <p className="text-xs truncate" style={{ color: 'var(--theme-sidebar-muted)' }}>Admin Control Room</p>
+              <h1 className="font-bold text-sm text-white truncate">ArogyaMai</h1>
+              <p className="text-[10px] truncate" style={{ color: 'var(--theme-sidebar-muted)' }}>Platform</p>
             </div>
           </div>
-          <button onClick={() => setSidebarOpen(false)} className="md:hidden hover:text-white" style={{ color: 'var(--theme-sidebar-muted)' }}><X className="h-5 w-5" /></button>
+
+          {/* Clinic — Admin controls (clickable) */}
+          <div className="flex items-center gap-2.5 pt-2" style={{ borderTop: '1px solid var(--theme-sidebar-border)' }}>
+            <button onClick={() => clinicLogoInputRef.current?.click()} className="relative group flex-shrink-0" title="Change clinic logo">
+              {clinicData.logo_url ? (
+                <img src={clinicData.logo_url} alt="Clinic" className="h-9 w-9 rounded-lg object-contain bg-white p-0.5" />
+              ) : (
+                <div className="h-9 w-9 rounded-lg flex items-center justify-center text-white font-bold text-sm" style={{ backgroundColor: primaryBg }}>{(clinicData.name || "C").charAt(0).toUpperCase()}</div>
+              )}
+            </button>
+            <div className="min-w-0 flex-1">
+              <h2 className="font-semibold text-sm text-white truncate">{clinicData.name || "Clinic"}</h2>
+              <p className="text-[10px] truncate" style={{ color: 'var(--theme-sidebar-muted)' }}>Admin Control Room</p>
+            </div>
+          </div>
+
+          {/* Profile — User controls (clickable) */}
+          <div className="flex items-center gap-2.5 pt-2" style={{ borderTop: '1px solid var(--theme-sidebar-border)' }}>
+            <button onClick={() => fileInputRef.current?.click()} className="relative group flex-shrink-0" title="Change profile picture">
+              {myProfile.avatar_url ? (
+                <img src={myProfile.avatar_url} alt="Profile" className="h-8 w-8 rounded-full object-cover border-2" style={{ borderColor: primaryBg }} />
+              ) : (
+                <div className="h-8 w-8 rounded-full flex items-center justify-center text-white font-bold text-xs" style={{ backgroundColor: primaryBg }}>{(myProfile.full_name || currentEmail || "U").charAt(0).toUpperCase()}</div>
+              )}
+              {uploadingPic && <div className="absolute inset-0 rounded-full bg-black/50 flex items-center justify-center"><Loader2 className="h-3 w-3 animate-spin text-white" /></div>}
+            </button>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-medium text-white truncate">{myProfile.full_name || currentEmail || "User"}</p>
+              <p className="text-[10px] truncate" style={{ color: 'var(--theme-sidebar-muted)' }}>Administrator</p>
+            </div>
+          </div>
+
+          <button onClick={() => setSidebarOpen(false)} className="md:hidden absolute top-4 right-4 hover:text-white" style={{ color: 'var(--theme-sidebar-muted)' }}><X className="h-5 w-5" /></button>
         </div>
+
         <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
           {navItems.map(item => (
             <button key={item.id} onClick={() => { setActiveTab(item.id as any); setSidebarOpen(false) }}
@@ -673,8 +637,7 @@ export default function AdminDashboard() {
             </button>
           ))}
           <div className="pt-2">
-            <button onClick={() => setSettingsOpen(!settingsOpen)}
-              className="w-full flex items-center justify-between px-4 py-3 rounded-lg text-sm font-medium transition-colors hover:text-white"
+            <button onClick={() => setSettingsOpen(!settingsOpen)} className="w-full flex items-center justify-between px-4 py-3 rounded-lg text-sm font-medium transition-colors hover:text-white"
               style={{ color: isSettingsActive ? '#e2e8f0' : 'var(--theme-sidebar-muted)', backgroundColor: isSettingsActive ? primaryBg : 'transparent' }}
               onMouseEnter={(e) => { if (!isSettingsActive) (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--theme-sidebar-hover)' }}
               onMouseLeave={(e) => { if (!isSettingsActive) (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent' }}>
@@ -697,8 +660,7 @@ export default function AdminDashboard() {
           </div>
         </nav>
         <div className="p-4" style={{ borderTop: '1px solid var(--theme-sidebar-border)' }}>
-          <Button variant="ghost" onClick={handleLogout} className="w-full justify-start hover:text-white"
-            style={{ color: 'var(--theme-sidebar-muted)' }}
+          <Button variant="ghost" onClick={handleLogout} className="w-full justify-start hover:text-white" style={{ color: 'var(--theme-sidebar-muted)' }}
             onMouseEnter={(e) => (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--theme-sidebar-hover)'}
             onMouseLeave={(e) => (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent'}>
             <LogOut className="mr-2 h-4 w-4" /> Logout
@@ -714,18 +676,13 @@ export default function AdminDashboard() {
               style={{ color: primaryText }}
               onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.backgroundColor = primaryLight; (e.currentTarget as HTMLButtonElement).style.borderColor = primaryBorder }}
               onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--bg-subtle)'; (e.currentTarget as HTMLButtonElement).style.borderColor = 'var(--border-default)' }}>
-              <Menu className="h-5 w-5" />
-              <span className="text-xs font-semibold hidden sm:inline">{sidebarVisible ? "Hide Menu" : "Show Menu"}</span>
+              <Menu className="h-5 w-5" /><span className="text-xs font-semibold hidden sm:inline">{sidebarVisible ? "Hide Menu" : "Show Menu"}</span>
             </button>
             <div>
               <h2 className="text-lg md:text-xl font-bold text-[var(--text-primary)]">
                 {activeTab === "overview" ? "Clinic Overview" : activeTab === "roster" ? "Roster Management" : activeTab === "staff" ? "Staff Management" : activeTab === "refund" ? "Refund Booking" : activeTab === "profile" ? "My Profile" : activeTab === "clinic" ? "Clinic Settings" : activeTab === "emergency" ? "Emergency Mode" : activeTab === "password" ? "Change Password" : "Theme Colors"}
               </h2>
-              {clinicData.name && (
-                <p className="text-xs md:text-sm font-semibold flex items-center gap-1 mt-0.5" style={{ color: primaryText }}>
-                  <Building2 className="h-3 w-3" /> {clinicData.name}
-                </p>
-              )}
+              {clinicData.name && <p className="text-xs md:text-sm font-semibold flex items-center gap-1 mt-0.5" style={{ color: primaryText }}><Building2 className="h-3 w-3" /> {clinicData.name}</p>}
             </div>
           </div>
           <div className="flex items-center gap-2 md:gap-3">
@@ -740,15 +697,10 @@ export default function AdminDashboard() {
               <div className="flex items-center justify-between gap-4 flex-wrap">
                 <div className="flex items-center gap-3">
                   <div className="h-12 w-12 rounded-lg bg-white/20 flex items-center justify-center"><Building2 className="h-6 w-6" /></div>
-                  <div>
-                    <h3 className="text-lg md:text-xl font-bold">{clinicData.name}</h3>
-                    {clinicData.address && <p className="text-xs md:text-sm text-white/80 flex items-center gap-1 mt-0.5"><MapPin className="h-3 w-3" /> {clinicData.address}</p>}
-                  </div>
+                  <div><h3 className="text-lg md:text-xl font-bold">{clinicData.name}</h3>{clinicData.address && <p className="text-xs md:text-sm text-white/80 flex items-center gap-1 mt-0.5"><MapPin className="h-3 w-3" /> {clinicData.address}</p>}</div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Badge className={clinicData.is_transactional ? "bg-green-500 text-white" : "bg-slate-500 text-white"}>
-                    {clinicData.is_transactional ? "💰 Transactions ON" : "🔒 Privacy Mode"}
-                  </Badge>
+                  <Badge className={clinicData.is_transactional ? "bg-green-500 text-white" : "bg-slate-500 text-white"}>{clinicData.is_transactional ? "💰 Transactions ON" : "🔒 Privacy Mode"}</Badge>
                   {clinicData.is_transactional && !clinicData.require_booking_fee && <Badge className="bg-blue-500 text-white">Doctor-Fee Only</Badge>}
                 </div>
               </div>
@@ -767,21 +719,13 @@ export default function AdminDashboard() {
               </div>
 
               <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]">
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2"><Stethoscope className="h-5 w-5" style={{ color: primaryText }} /> Doctor Attendance & Chamber</CardTitle>
-                  <CardDescription className="text-[var(--text-secondary)]">Green = doctor physically present. Past scheduled time without arrival shows <strong className="text-red-600">Late — Not Arrived</strong>.</CardDescription>
-                </CardHeader>
+                <CardHeader><CardTitle className="flex items-center gap-2"><Stethoscope className="h-5 w-5" style={{ color: primaryText }} /> Doctor Attendance & Chamber</CardTitle><CardDescription className="text-[var(--text-secondary)]">Green = doctor physically present. Past scheduled time without arrival shows <strong className="text-red-600">Late — Not Arrived</strong>.</CardDescription></CardHeader>
                 <CardContent>
                   {doctors.length === 0 ? <p className="text-center text-[var(--text-secondary)] py-8">No doctors in the clinic.</p> : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                       {doctors.map((doc: any) => {
-                        const st = getDoctorStatus(doc.id)
-                        const manualStatus = dailyStatus[doc.id]
-                        const isPresent = manualStatus === 'arrived'
-                        const isToggling = togglingDoctorId === doc.id
-                        const showNext = st.status === 'off-duty' || st.status === 'left'
-                        const next = showNext ? getNextSchedule(doc.id) : null
-                        const canMarkArrived = st.status === 'late' || st.status === 'left'
+                        const st = getDoctorStatus(doc.id); const manualStatus = dailyStatus[doc.id]; const isPresent = manualStatus === 'arrived'; const isToggling = togglingDoctorId === doc.id
+                        const showNext = st.status === 'off-duty' || st.status === 'left'; const next = showNext ? getNextSchedule(doc.id) : null; const canMarkArrived = st.status === 'late' || st.status === 'left'
                         const cardBg = st.status === 'present' ? 'bg-green-50 border-green-200' : st.status === 'late' ? 'bg-red-50 border-red-200' : st.status === 'left' ? 'bg-[var(--bg-subtle)] border-[var(--border-default)]' : st.status === 'expected' ? 'bg-amber-50 border-amber-200' : 'bg-[var(--bg-subtle)] border-[var(--border-default)]'
                         const labelColor = st.color === 'green' ? 'text-green-700' : st.color === 'amber' ? 'text-amber-700' : st.color === 'red' ? 'text-red-700' : 'text-[var(--text-secondary)]'
                         return (
@@ -789,43 +733,22 @@ export default function AdminDashboard() {
                             <div className="flex items-start gap-3 mb-2">
                               <div className="relative flex-shrink-0">
                                 {doc.avatar ? <img src={doc.avatar} alt={doc.name} className="h-12 w-12 rounded-full object-cover border-2 border-white shadow-sm" /> :
-                                  <div className={`h-12 w-12 rounded-full flex items-center justify-center font-bold text-white text-lg border-2 border-white shadow-sm ${st.color === 'green' ? 'bg-green-500' : st.color === 'amber' ? 'bg-amber-500' : st.color === 'red' ? 'bg-red-500' : 'bg-slate-400'}`}>
-                                    {(doc.name || "D").charAt(0).toUpperCase()}
-                                  </div>}
+                                  <div className={`h-12 w-12 rounded-full flex items-center justify-center font-bold text-white text-lg border-2 border-white shadow-sm ${st.color === 'green' ? 'bg-green-500' : st.color === 'amber' ? 'bg-amber-500' : st.color === 'red' ? 'bg-red-500' : 'bg-slate-400'}`}>{(doc.name || "D").charAt(0).toUpperCase()}</div>}
                                 <span className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-white ${st.color === 'green' ? 'bg-green-500' : st.color === 'amber' ? 'bg-amber-400' : st.color === 'red' ? 'bg-red-500' : 'bg-slate-400'}`} />
                               </div>
-                              <div className="min-w-0 flex-1">
-                                <p className="font-bold text-[var(--text-primary)] truncate">{doc.name || "Doctor"}</p>
-                                <p className="text-xs text-[var(--text-secondary)] truncate">{doc.specialty || 'General'}</p>
-                              </div>
+                              <div className="min-w-0 flex-1"><p className="font-bold text-[var(--text-primary)] truncate">{doc.name || "Doctor"}</p><p className="text-xs text-[var(--text-secondary)] truncate">{doc.specialty || 'General'}</p></div>
                             </div>
-                            <div className="flex items-center justify-between gap-2 mb-2">
-                              <span className={`text-xs font-semibold ${labelColor}`}>{st.label}</span>
-                              {clinicData.is_transactional && <span className="text-xs text-[var(--text-tertiary)]">₹{doc.consultation_fee}</span>}
-                            </div>
+                            <div className="flex items-center justify-between gap-2 mb-2"><span className={`text-xs font-semibold ${labelColor}`}>{st.label}</span>{clinicData.is_transactional && <span className="text-xs text-[var(--text-tertiary)]">₹{doc.consultation_fee}</span>}</div>
                             {st.status === 'late' && <div className="flex items-center gap-1 text-[10px] text-red-600 mb-2"><AlertTriangle className="h-3 w-3" /> Doctor hasn't arrived yet</div>}
-                            {showNext && (
-                              <div className={`mb-2 flex items-center gap-1 text-[10px] font-medium ${next ? 'text-indigo-600' : 'text-[var(--text-tertiary)] italic'}`}>
-                                <Calendar className="h-3 w-3 flex-shrink-0" />
-                                {next ? `Next: ${next.dayName}, ${next.dateLabel} · ${next.time}` : 'No upcoming schedule'}
-                              </div>
-                            )}
+                            {showNext && <div className={`mb-2 flex items-center gap-1 text-[10px] font-medium ${next ? 'text-indigo-600' : 'text-[var(--text-tertiary)] italic'}`}><Calendar className="h-3 w-3 flex-shrink-0" />{next ? `Next: ${next.dayName}, ${next.dateLabel} · ${next.time}` : 'No upcoming schedule'}</div>}
                             <div className="pt-2 border-t border-[var(--border-subtle)] flex gap-1.5 items-center">
                               {isPresent ? (
-                                <Button size="sm" onClick={() => toggleDoctorAttendance(doc.id)} disabled={isToggling} className="flex-1 h-7 text-xs bg-red-600 hover:bg-red-700 text-white">
-                                  {isToggling ? <Loader2 className="h-3 w-3 animate-spin" /> : <><DoorOpen className="h-3 w-3 mr-1" /> Mark Left</>}
-                                </Button>
+                                <Button size="sm" onClick={() => toggleDoctorAttendance(doc.id)} disabled={isToggling} className="flex-1 h-7 text-xs bg-red-600 hover:bg-red-700 text-white">{isToggling ? <Loader2 className="h-3 w-3 animate-spin" /> : <><DoorOpen className="h-3 w-3 mr-1" /> Mark Left</>}</Button>
                               ) : canMarkArrived ? (
-                                <Button size="sm" onClick={() => toggleDoctorAttendance(doc.id)} disabled={isToggling} className="flex-1 h-7 text-xs bg-green-600 hover:bg-green-700 text-white">
-                                  {isToggling ? <Loader2 className="h-3 w-3 animate-spin" /> : <><CheckCircle2 className="h-3 w-3 mr-1" /> Mark Arrived</>}
-                                </Button>
+                                <Button size="sm" onClick={() => toggleDoctorAttendance(doc.id)} disabled={isToggling} className="flex-1 h-7 text-xs bg-green-600 hover:bg-green-700 text-white">{isToggling ? <Loader2 className="h-3 w-3 animate-spin" /> : <><CheckCircle2 className="h-3 w-3 mr-1" /> Mark Arrived</>}</Button>
                               ) : (
                                 <div className="flex-1 h-7 text-[11px] font-medium text-[var(--text-tertiary)] bg-[var(--bg-subtle)] rounded border border-[var(--border-default)] flex items-center justify-center gap-1">
-                                  {st.status === 'expected'
-                                    ? <><Clock className="h-3 w-3" /> Awaits start time</>
-                                    : st.status === 'off-duty'
-                                    ? <><Calendar className="h-3 w-3" /> Not on duty today</>
-                                    : <><Clock className="h-3 w-3" /> —</>}
+                                  {st.status === 'expected' ? <><Clock className="h-3 w-3" /> Awaits start time</> : st.status === 'off-duty' ? <><Calendar className="h-3 w-3" /> Not on duty today</> : <><Clock className="h-3 w-3" /> —</>}
                                 </div>
                               )}
                               {manualStatus && <Badge className={`${manualStatus === 'arrived' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'} text-[10px]`}>{manualStatus === 'arrived' ? '✅ Present' : '🚪 Left'}</Badge>}
@@ -847,18 +770,9 @@ export default function AdminDashboard() {
                         <div key={a.id} className="flex items-center justify-between p-3 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-subtle)] gap-2">
                           <div className="flex items-center gap-3 flex-1 min-w-0">
                             <div className="h-8 w-8 rounded-full flex items-center justify-center font-bold text-xs flex-shrink-0" style={{ backgroundColor: primaryLight, color: primaryText }}>{a.token_number || "-"}</div>
-                            <div className="flex-1 min-w-0">
-                              <p className="font-medium text-[var(--text-primary)] text-sm truncate">{a.patient_name}</p>
-                              <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)] mt-0.5 flex-wrap">
-                                {a.patient_phone && <span className="flex items-center gap-1">📞 {a.patient_phone}</span>}
-                                {a.doctors?.name && <span style={{ color: primaryText }}>• 🩺 {a.doctors.name}</span>}
-                              </div>
-                            </div>
+                            <div className="flex-1 min-w-0"><p className="font-medium text-[var(--text-primary)] text-sm truncate">{a.patient_name}</p><div className="flex items-center gap-2 text-xs text-[var(--text-secondary)] mt-0.5 flex-wrap">{a.patient_phone && <span className="flex items-center gap-1">📞 {a.patient_phone}</span>}{a.doctors?.name && <span style={{ color: primaryText }}>• 🩺 {a.doctors.name}</span>}</div></div>
                           </div>
-                          <div className="flex items-center gap-2 flex-shrink-0">
-                            <span className="text-xs text-[var(--text-tertiary)] hidden sm:flex items-center gap-1"><Clock className="h-3 w-3" /> {new Date(a.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                            <Badge variant={a.status === 'completed' ? 'default' : 'secondary'} className={a.status === 'completed' ? 'bg-green-100 text-green-700' : ''}>{a.status}</Badge>
-                          </div>
+                          <div className="flex items-center gap-2 flex-shrink-0"><span className="text-xs text-[var(--text-tertiary)] hidden sm:flex items-center gap-1"><Clock className="h-3 w-3" /> {new Date(a.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span><Badge variant={a.status === 'completed' ? 'default' : 'secondary'} className={a.status === 'completed' ? 'bg-green-100 text-green-700' : ''}>{a.status}</Badge></div>
                         </div>
                       ))}
                     </div>
@@ -922,9 +836,7 @@ export default function AdminDashboard() {
                 ] as const).map(tab => {
                   const count = tab.key === "all" ? staffList.length : staffList.filter((s: any) => s.role === tab.key).length
                   return (
-                    <button key={tab.key} onClick={() => setStaffFilter(tab.key)}
-                      className={`px-3 md:px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 flex-shrink-0 ${staffFilter === tab.key ? "text-white shadow-sm" : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"}`}
-                      style={staffFilter === tab.key ? { backgroundColor: primaryBg } : undefined}>
+                    <button key={tab.key} onClick={() => setStaffFilter(tab.key)} className={`px-3 md:px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 flex-shrink-0 ${staffFilter === tab.key ? "text-white shadow-sm" : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"}`} style={staffFilter === tab.key ? { backgroundColor: primaryBg } : undefined}>
                       {tab.label}<span className={`text-xs px-1.5 py-0.5 rounded-full ${staffFilter === tab.key ? "bg-white/20 text-white" : "bg-[var(--bg-subtle)] text-[var(--text-secondary)]"}`}>{count}</span>
                     </button>
                   )
@@ -976,11 +888,7 @@ export default function AdminDashboard() {
                       return (
                         <div className="space-y-3">
                           {filtered.map((s: any) => {
-                            const doc = getDoc(s)
-                            const isUploading = uploadingStaffId === s.id
-                            const isSuspending = suspendingStaffId === s.id
-                            const isActive = s.is_active !== false
-                            const staffPic = doc?.profile_picture || s.avatar_url
+                            const doc = getDoc(s); const isUploading = uploadingStaffId === s.id; const isSuspending = suspendingStaffId === s.id; const isActive = s.is_active !== false; const staffPic = doc?.profile_picture || s.avatar_url
                             return (
                               <div key={s.id} className={`flex items-center justify-between p-4 rounded-lg border transition-shadow gap-3 ${isActive ? 'bg-[var(--bg-subtle)] border-[var(--border-subtle)] hover:shadow-sm' : 'bg-red-50/50 border-red-200 opacity-75'}`}>
                                 <div className="flex items-center gap-3 flex-1 min-w-0">
@@ -990,13 +898,7 @@ export default function AdminDashboard() {
                                     <button onClick={() => { setStaffUploadTarget(s.id); staffFileInputRef.current?.click() }} disabled={isUploading} className="absolute -bottom-1 -right-1 h-5 w-5 rounded-full text-white flex items-center justify-center shadow-md disabled:opacity-50" style={{ backgroundColor: primaryBg }} title="Change photo"><Camera className="h-2.5 w-2.5" /></button>
                                   </div>
                                   <div className="flex-1 min-w-0">
-                                    <div className="flex items-center gap-2 mb-1 flex-wrap">
-                                      <p className="font-bold text-[var(--text-primary)] truncate">{s.full_name || doc?.name || s.email}</p>
-                                      {staffFilter === "all" && getRoleBadge(s.role)}
-                                      <Badge className={isActive ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}>
-                                        {isActive ? 'Active' : 'Suspended'}
-                                      </Badge>
-                                    </div>
+                                    <div className="flex items-center gap-2 mb-1 flex-wrap"><p className="font-bold text-[var(--text-primary)] truncate">{s.full_name || doc?.name || s.email}</p>{staffFilter === "all" && getRoleBadge(s.role)}<Badge className={isActive ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}>{isActive ? 'Active' : 'Suspended'}</Badge></div>
                                     <p className="text-sm text-[var(--text-secondary)] truncate">{s.email} {s.phone && `• 📞 ${s.phone}`}</p>
                                     {s.role === 'doctor' && doc && (
                                       <div className="flex flex-wrap gap-2 mt-2 text-xs">
@@ -1012,15 +914,8 @@ export default function AdminDashboard() {
                                   {staffPic && <Button variant="ghost" size="sm" onClick={() => removeStaffAvatar(s.id)} className="text-red-500 hover:text-red-700 hover:bg-red-50" title="Remove photo"><Trash2 className="h-4 w-4" /></Button>}
                                   <Button variant="ghost" size="sm" onClick={() => handleEditClick(s)} className="hover:bg-[var(--bg-subtle)]" style={{ color: primaryText }}><Edit className="h-4 w-4" /></Button>
                                   {s.role === 'compounder' && (
-                                    <Button
-                                      variant="ghost"
-                                      size="sm"
-                                      onClick={() => toggleStaffSuspension(s.id, isActive)}
-                                      disabled={isSuspending || s.id === currentUserId}
-                                      className={isActive ? 'text-red-600 hover:text-red-700 hover:bg-red-50' : 'text-green-600 hover:text-green-700 hover:bg-green-50'}
-                                      title={isActive ? 'Suspend this compounder' : 'Activate this compounder'}
-                                    >
-                                      {isSuspending ? <Loader2 className="h-4 w-4 animate-spin" /> : isActive ? <User className="h-4 w-4" /> : <User className="h-4 w-4" />}
+                                    <Button variant="ghost" size="sm" onClick={() => toggleStaffSuspension(s.id, isActive)} disabled={isSuspending || s.id === currentUserId} className={isActive ? 'text-red-600 hover:text-red-700 hover:bg-red-50' : 'text-green-600 hover:text-green-700 hover:bg-green-50'} title={isActive ? 'Suspend this compounder' : 'Activate this compounder'}>
+                                      {isSuspending ? <Loader2 className="h-4 w-4 animate-spin" /> : <User className="h-4 w-4" />}
                                     </Button>
                                   )}
                                 </div>
@@ -1046,7 +941,7 @@ export default function AdminDashboard() {
                       {myProfile.avatar_url ? <img src={myProfile.avatar_url} alt="Profile" className="h-20 w-20 rounded-full object-cover border-4 border-white shadow-md" /> : <div className="h-20 w-20 rounded-full flex items-center justify-center text-white font-bold text-2xl border-4 border-white shadow-md" style={{ background: `linear-gradient(to bottom right, ${primaryBg}, ${primaryHover})` }}>{(myProfile.full_name || "A").charAt(0).toUpperCase()}</div>}
                       {uploadingPic && <div className="absolute inset-0 rounded-full bg-black/50 flex items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-white" /></div>}
                       <button onClick={() => fileInputRef.current?.click()} className="absolute -bottom-1 -right-1 h-7 w-7 rounded-full text-white flex items-center justify-center shadow-md" style={{ backgroundColor: primaryBg }} title="Change photo"><Camera className="h-3.5 w-3.5" /></button>
-                      <input ref={fileInputRef} type="file" accept="image/*" onChange={handleAvatarUpload} className="hidden" />
+                      <input ref={fileInputRef} type="file" accept="image/*" onChange={handleAdminAvatarUpload} className="hidden" />
                     </div>
                     <div className="flex-1">
                       <h4 className="font-semibold text-[var(--text-primary)]">Profile Picture</h4>
@@ -1092,51 +987,17 @@ export default function AdminDashboard() {
           {activeTab === "emergency" && (
             <div className="max-w-2xl mx-auto">
               <Card className={`border-2 ${emergency ? "border-red-300 bg-red-50/50" : "border-green-300 bg-green-50/50"}`}>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <AlertTriangle className={emergency ? "text-red-600" : "text-green-600"} />
-                    Emergency Mode
-                  </CardTitle>
-                  <CardDescription className={emergency ? "text-red-700" : "text-green-700"}>
-                    {emergency
-                      ? "Queue is PAUSED. Compounder cannot add or call patients."
-                      : "Clinic operating normally. You can pause the whole queue instantly."}
-                  </CardDescription>
-                </CardHeader>
+                <CardHeader><CardTitle className="flex items-center gap-2"><AlertTriangle className={emergency ? "text-red-600" : "text-green-600"} />Emergency Mode</CardTitle><CardDescription className={emergency ? "text-red-700" : "text-green-700"}>{emergency ? "Queue is PAUSED. Compounder cannot add or call patients." : "Clinic operating normally. You can pause the whole queue instantly."}</CardDescription></CardHeader>
                 <CardContent className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div className="flex items-center gap-3">
-                    <div className={`h-12 w-12 rounded-full flex items-center justify-center ${emergency ? "bg-red-100" : "bg-green-100"}`}>
-                      <AlertTriangle className={`h-6 w-6 ${emergency ? "text-red-600" : "text-green-600"}`} />
-                    </div>
-                    <div>
-                      <p className={`font-bold text-lg ${emergency ? "text-red-700" : "text-green-700"}`}>
-                        {emergency ? "🚨 Emergency Active" : "✅ Normal Operations"}
-                      </p>
-                      <p className="text-sm text-[var(--text-secondary)] mt-1">
-                        {emergency
-                          ? "All patient queue operations are frozen."
-                          : "Click the button to freeze the queue immediately."}
-                      </p>
-                    </div>
+                    <div className={`h-12 w-12 rounded-full flex items-center justify-center ${emergency ? "bg-red-100" : "bg-green-100"}`}><AlertTriangle className={`h-6 w-6 ${emergency ? "text-red-600" : "text-green-600"}`} /></div>
+                    <div><p className={`font-bold text-lg ${emergency ? "text-red-700" : "text-green-700"}`}>{emergency ? "🚨 Emergency Active" : "✅ Normal Operations"}</p><p className="text-sm text-[var(--text-secondary)] mt-1">{emergency ? "All patient queue operations are frozen." : "Click the button to freeze the queue immediately."}</p></div>
                   </div>
-                  <Button
-                    onClick={toggleEmergency}
-                    className={emergency ? "bg-green-600 hover:bg-green-700 text-white" : "bg-red-600 hover:bg-red-700 text-white"}
-                    size="lg"
-                  >
-                    {emergency ? "Resolve Emergency" : "Activate Emergency"}
-                  </Button>
+                  <Button onClick={toggleEmergency} className={emergency ? "bg-green-600 hover:bg-green-700 text-white" : "bg-red-600 hover:bg-red-700 text-white"} size="lg">{emergency ? "Resolve Emergency" : "Activate Emergency"}</Button>
                 </CardContent>
               </Card>
-
               {emergency && (
-                <div className="mt-4 p-4 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800 flex items-start gap-2">
-                  <AlertTriangle className="h-5 w-5 flex-shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-semibold">Queue is currently frozen.</p>
-                    <p className="text-xs mt-1">Compounders cannot add new patients or call existing ones. Existing in-chamber consultations can still be completed.</p>
-                  </div>
-                </div>
+                <div className="mt-4 p-4 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800 flex items-start gap-2"><AlertTriangle className="h-5 w-5 flex-shrink-0 mt-0.5" /><div><p className="font-semibold">Queue is currently frozen.</p><p className="text-xs mt-1">Compounders cannot add new patients or call existing ones. Existing in-chamber consultations can still be completed.</p></div></div>
               )}
             </div>
           )}
@@ -1161,10 +1022,7 @@ export default function AdminDashboard() {
           {activeTab === "theme" && (
             <div className="max-w-5xl mx-auto space-y-6">
               <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]">
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2"><Palette className="h-5 w-5" style={{ color: primaryText }} /> Dashboard Theme Colors</CardTitle>
-                  <CardDescription className="text-[var(--text-secondary)]">Each role has its own dashboard + sidebar theme. Saving updates your view instantly and pushes to doctor & compounder dashboards in realtime.</CardDescription>
-                </CardHeader>
+                <CardHeader><CardTitle className="flex items-center gap-2"><Palette className="h-5 w-5" style={{ color: primaryText }} /> Dashboard Theme Colors</CardTitle><CardDescription className="text-[var(--text-secondary)]">Each role has its own dashboard + sidebar theme. Saving updates your view instantly and pushes to doctor & compounder dashboards in realtime.</CardDescription></CardHeader>
                 <CardContent className="space-y-5">
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                     <ThemePicker label="👤 Admin Dashboard" value={themeAdmin} onChange={setThemeAdmin} customHex={customAdminHex} onCustomHexChange={setCustomAdminHex} />
@@ -1180,9 +1038,7 @@ export default function AdminDashboard() {
                   </div>
                   <div className="flex items-center justify-between pt-4 border-t border-[var(--border-subtle)]">
                     <p className="text-xs text-[var(--text-secondary)]"><Info className="h-3 w-3 inline mr-1" /> Changes apply to your dashboard instantly and to all others on save.</p>
-                    <Button onClick={handleSaveTheme} disabled={savingTheme} className="text-white" style={{ backgroundColor: primaryBg }}>
-                      {savingTheme ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...</> : <><Palette className="mr-2 h-4 w-4" /> Save Theme</>}
-                    </Button>
+                    <Button onClick={handleSaveTheme} disabled={savingTheme} className="text-white" style={{ backgroundColor: primaryBg }}>{savingTheme ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...</> : <><Palette className="mr-2 h-4 w-4" /> Save Theme</>}</Button>
                   </div>
                 </CardContent>
               </Card>
@@ -1192,6 +1048,7 @@ export default function AdminDashboard() {
       </main>
 
       <input ref={staffFileInputRef} type="file" accept="image/*" onChange={handleStaffAvatarUpload} className="hidden" />
+      <input ref={clinicLogoInputRef} type="file" accept="image/*" onChange={handleClinicLogoUpload} className="hidden" />
     </div>
   )
 }

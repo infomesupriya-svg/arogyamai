@@ -20,6 +20,7 @@ export default function DoctorDashboard() {
   const [clinicId, setClinicId] = useState<string | null>(null)
   const [doctorId, setDoctorId] = useState<string | null>(null)
   const [clinicLogo, setClinicLogo] = useState("")
+  const [brandLogo, setBrandLogo] = useState("")
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [activeSection, setActiveSection] = useState<"queue" | "history" | "profile" | "password">("queue")
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -30,9 +31,7 @@ export default function DoctorDashboard() {
   const [pastHistory, setPastHistory] = useState<any[]>([])
   const [historySearch, setHistorySearch] = useState("")
 
-  const [profileForm, setProfileForm] = useState({
-    name: "", specialty: "", designation: "", degree: "", phone: "", email: "", bio: "", profile_picture: ""
-  })
+  const [profileForm, setProfileForm] = useState({ name: "", specialty: "", designation: "", degree: "", phone: "", email: "", bio: "", profile_picture: "" })
   const [savingProfile, setSavingProfile] = useState(false)
   const [uploadingImage, setUploadingImage] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -46,21 +45,15 @@ export default function DoctorDashboard() {
   const [viewPrescription, setViewPrescription] = useState<{ open: boolean; data: any }>({ open: false, data: null })
   const [historyModal, setHistoryModal] = useState<{ open: boolean; phone: string; patientName: string; history: any[] }>({ open: false, phone: "", patientName: "", history: [] })
 
-  const [prescriptionForm, setPrescriptionForm] = useState({
-    symptoms: "", diagnosis: "",
-    medications: [{ name: "", dosage: "", frequency: "", duration: "" }],
-    notes: "", followUp: ""
-  })
+  const [prescriptionForm, setPrescriptionForm] = useState({ symptoms: "", diagnosis: "", medications: [{ name: "", dosage: "", frequency: "", duration: "" }], notes: "", followUp: "" })
 
   useEffect(() => {
     const supabase = createClient()
     let cancelled = false
-    let realtimeChannel: any = null
-    let clinicChannel: any = null
+    let realtimeChannel: any = null, clinicChannel: any = null
 
     const fetchQueueData = async (cId: string, docId: string) => {
-      const today = new Date()
-      today.setHours(0, 0, 0, 0)
+      const today = new Date(); today.setHours(0, 0, 0, 0)
       const [chamberRes, completedRes, historyRes, outsideRes] = await Promise.all([
         supabase.from("appointments").select("*").eq("clinic_id", cId).eq("doctor_id", docId).eq("status", "in_consultation").order("created_at", { ascending: true }),
         supabase.from("appointments").select("*").eq("clinic_id", cId).eq("doctor_id", docId).eq("status", "completed").gte("created_at", today.toISOString()).order("created_at", { ascending: false }),
@@ -80,6 +73,10 @@ export default function DoctorDashboard() {
       if (!profile || profile.role !== "doctor") { router.replace("/login"); return }
       setClinicId(profile.clinic_id)
 
+      // Fetch brand logo
+      const { data: platform } = await supabase.from("platform_settings").select("brand_logo_url").limit(1).single()
+      if (platform?.brand_logo_url) setBrandLogo(platform.brand_logo_url)
+
       const { data: clinic } = await supabase.from("clinics").select("doctor_theme, doctor_sidebar_theme, logo_url").eq("id", profile.clinic_id).single()
       if (clinic?.logo_url) setClinicLogo(clinic.logo_url)
       if (clinic?.doctor_theme) applyTheme(getPalette(clinic.doctor_theme))
@@ -88,36 +85,19 @@ export default function DoctorDashboard() {
       const { data: doctor } = await supabase.from("doctors").select("*").eq("user_id", user.id).eq("clinic_id", profile.clinic_id).single()
       if (!doctor) { toast.error("Doctor profile not found."); setLoading(false); return }
       setDoctorId(doctor.id)
-      setProfileForm({
-        name: doctor.name || profile.full_name || "",
-        specialty: doctor.specialty || "",
-        designation: doctor.designation || "",
-        degree: doctor.degree || "",
-        phone: profile.phone || doctor.phone || "",
-        email: profile.email || doctor.email || "",
-        bio: doctor.bio || "",
-        profile_picture: doctor.profile_picture || ""
-      })
+      setProfileForm({ name: doctor.name || profile.full_name || "", specialty: doctor.specialty || "", designation: doctor.designation || "", degree: doctor.degree || "", phone: profile.phone || doctor.phone || "", email: profile.email || doctor.email || "", bio: doctor.bio || "", profile_picture: doctor.profile_picture || "" })
       await fetchQueueData(profile.clinic_id, doctor.id)
       if (cancelled) return
-      realtimeChannel = supabase.channel(`doctor-queue-${user.id}`)
-        .on("postgres_changes", { event: "*", schema: "public", table: "appointments", filter: `clinic_id=eq.${profile.clinic_id}` }, () => fetchQueueData(profile.clinic_id, doctor.id))
-        .subscribe()
-      clinicChannel = supabase.channel(`clinic-live-doc-${user.id}`)
-        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
-          if (payload.new.logo_url) setClinicLogo(payload.new.logo_url)
-          if (payload.new.doctor_theme) applyTheme(getPalette(payload.new.doctor_theme))
-          if (payload.new.doctor_sidebar_theme) applySidebarTheme(payload.new.doctor_sidebar_theme as SidebarKey)
-        })
-        .subscribe()
+      realtimeChannel = supabase.channel(`doctor-queue-${user.id}`).on("postgres_changes", { event: "*", schema: "public", table: "appointments", filter: `clinic_id=eq.${profile.clinic_id}` }, () => fetchQueueData(profile.clinic_id, doctor.id)).subscribe()
+      clinicChannel = supabase.channel(`clinic-live-doc-${user.id}`).on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
+        if (payload.new.logo_url) setClinicLogo(payload.new.logo_url)
+        if (payload.new.doctor_theme) applyTheme(getPalette(payload.new.doctor_theme))
+        if (payload.new.doctor_sidebar_theme) applySidebarTheme(payload.new.doctor_sidebar_theme as SidebarKey)
+      }).subscribe()
       setLoading(false)
     }
     setup()
-    return () => {
-      cancelled = true
-      if (realtimeChannel) supabase.removeChannel(realtimeChannel)
-      if (clinicChannel) supabase.removeChannel(clinicChannel)
-    }
+    return () => { cancelled = true; if (realtimeChannel) supabase.removeChannel(realtimeChannel); if (clinicChannel) supabase.removeChannel(clinicChannel) }
   }, [])
 
   const groupedHistory = (() => {
@@ -140,13 +120,14 @@ export default function DoctorDashboard() {
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
+    if (!doctorId) { toast.error("Session expired. Please log in again."); return }
     if (!file.type.startsWith('image/')) { toast.error("Please select an image file"); return }
     if (file.size > 5 * 1024 * 1024) { toast.error("Image size must be less than 5MB"); return }
     setUploadingImage(true)
     try {
       const supabase = createClient()
       const ext = file.name.split('.').pop()
-      const fileName = `${doctorId}-${Date.now()}.${ext}`
+      const fileName = `${doctorId}.${ext}`
       if (profileForm.profile_picture) {
         const oldPath = profileForm.profile_picture.split('/').pop()
         if (oldPath) await supabase.storage.from('doctor-profiles').remove([oldPath])
@@ -158,11 +139,8 @@ export default function DoctorDashboard() {
       if (dbError) throw dbError
       setProfileForm(prev => ({ ...prev, profile_picture: publicUrl }))
       toast.success("Profile picture updated")
-    } catch (error: any) {
-      toast.error("Failed to upload image: " + (error?.message || "Unknown error"))
-    } finally {
-      setUploadingImage(false)
-      if (fileInputRef.current) fileInputRef.current.value = ""
+    } catch (error: any) { toast.error("Failed to upload image: " + (error?.message || "Unknown error")) } finally {
+      setUploadingImage(false); if (fileInputRef.current) fileInputRef.current.value = ""
     }
   }
 
@@ -181,11 +159,7 @@ export default function DoctorDashboard() {
     if (!doctorId) { toast.error("Doctor ID not found"); return }
     setSavingProfile(true)
     const supabase = createClient()
-    const { error: doctorError } = await supabase.from("doctors").update({
-      name: profileForm.name, specialty: profileForm.specialty,
-      designation: profileForm.designation || null, degree: profileForm.degree || null,
-      bio: profileForm.bio || null, updated_at: new Date().toISOString()
-    }).eq("id", doctorId)
+    const { error: doctorError } = await supabase.from("doctors").update({ name: profileForm.name, specialty: profileForm.specialty, designation: profileForm.designation || null, degree: profileForm.degree || null, bio: profileForm.bio || null, updated_at: new Date().toISOString() }).eq("id", doctorId)
     if (doctorError) { toast.error("Failed to save: " + doctorError.message); setSavingProfile(false); return }
     const { data: { user } } = await supabase.auth.getUser()
     await supabase.from("profiles").update({ email: profileForm.email, phone: profileForm.phone, full_name: profileForm.name }).eq("id", user?.id)
@@ -205,10 +179,7 @@ export default function DoctorDashboard() {
     setChangingPassword(false)
   }
 
-  const openPrescription = (appt: any) => {
-    setPrescriptionForm({ symptoms: "", diagnosis: "", medications: [{ name: "", dosage: "", frequency: "", duration: "" }], notes: "", followUp: "" })
-    setPrescriptionModal({ open: true, apptId: appt.id, patientName: appt.patient_name, phone: appt.patient_phone })
-  }
+  const openPrescription = (appt: any) => { setPrescriptionForm({ symptoms: "", diagnosis: "", medications: [{ name: "", dosage: "", frequency: "", duration: "" }], notes: "", followUp: "" }); setPrescriptionModal({ open: true, apptId: appt.id, patientName: appt.patient_name, phone: appt.patient_phone }) }
   const addMedication = () => setPrescriptionForm(prev => ({ ...prev, medications: [...prev.medications, { name: "", dosage: "", frequency: "", duration: "" }] }))
   const removeMedication = (index: number) => setPrescriptionForm(prev => ({ ...prev, medications: prev.medications.filter((_, i) => i !== index) }))
   const updateMedication = (index: number, field: string, value: string) => setPrescriptionForm(prev => ({ ...prev, medications: prev.medications.map((med, i) => i === index ? { ...med, [field]: value } : med) }))
@@ -216,21 +187,14 @@ export default function DoctorDashboard() {
   const savePrescription = async () => {
     if (!prescriptionModal.apptId) return
     const supabase = createClient()
-    const prescriptionData = {
-      symptoms: prescriptionForm.symptoms, diagnosis: prescriptionForm.diagnosis,
-      medications: prescriptionForm.medications.filter(m => m.name.trim()),
-      notes: prescriptionForm.notes, followUp: prescriptionForm.followUp, createdAt: new Date().toISOString()
-    }
+    const prescriptionData = { symptoms: prescriptionForm.symptoms, diagnosis: prescriptionForm.diagnosis, medications: prescriptionForm.medications.filter(m => m.name.trim()), notes: prescriptionForm.notes, followUp: prescriptionForm.followUp, createdAt: new Date().toISOString() }
     const { error } = await supabase.from("appointments").update({ prescription: prescriptionData, status: "completed" }).eq("id", prescriptionModal.apptId)
     if (error) toast.error("Failed to save prescription: " + (error?.message || "Unknown error"))
     else {
       toast.success("Prescription saved — patient completed")
       setPrescriptionModal({ open: false, apptId: null, patientName: "", phone: "" })
       const doneAppt = chamberQueue.find((a: any) => a.id === prescriptionModal.apptId)
-      if (doneAppt) {
-        setChamberQueue(prev => prev.filter(a => a.id !== prescriptionModal.apptId))
-        setCompletedQueue(prev => [{ ...doneAppt, prescription: prescriptionData, status: 'completed' }, ...prev])
-      }
+      if (doneAppt) { setChamberQueue(prev => prev.filter(a => a.id !== prescriptionModal.apptId)); setCompletedQueue(prev => [{ ...doneAppt, prescription: prescriptionData, status: 'completed' }, ...prev]) }
     }
   }
 
@@ -255,23 +219,43 @@ export default function DoctorDashboard() {
 
       <aside className={`fixed md:static inset-y-0 left-0 z-50 w-64 flex flex-col transform transition-transform duration-200 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0`}
         style={{ backgroundColor: 'var(--theme-sidebar-bg)', color: '#e2e8f0' }}>
-        <div className="p-6 flex items-center justify-between" style={{ borderBottom: '1px solid var(--theme-sidebar-border)' }}>
-          <div className="flex items-center gap-3 min-w-0">
-            {clinicLogo ? (
-              <img src={clinicLogo} alt="Clinic Logo" className="h-10 w-10 rounded-lg object-contain bg-white p-0.5 flex-shrink-0" />
-            ) : profileForm.profile_picture ? (
-              <img src={profileForm.profile_picture} alt="Profile" className="h-10 w-10 rounded-full object-cover border-2 border-[var(--theme-primary-ring)] flex-shrink-0" />
+
+        {/* Three-logo sidebar */}
+        <div className="p-4 space-y-3" style={{ borderBottom: '1px solid var(--theme-sidebar-border)' }}>
+          {/* Brand */}
+          <div className="flex items-center gap-2.5">
+            {brandLogo ? (
+              <img src={brandLogo} alt="Brand" className="h-7 w-7 rounded-md object-contain bg-white/10 p-0.5 flex-shrink-0" />
             ) : (
-              <div className="h-10 w-10 rounded-full bg-[var(--theme-primary)] flex items-center justify-center text-white font-bold text-xl flex-shrink-0">
-                {(profileForm.name || "D").charAt(0).toUpperCase()}
-              </div>
+              <div className="h-7 w-7 rounded-md bg-purple-600 flex items-center justify-center text-white font-bold text-xs flex-shrink-0">A</div>
             )}
-            <div className="min-w-0">
-              <h1 className="font-bold text-lg truncate">DrClinic</h1>
-              <p className="text-xs truncate" style={{ color: 'var(--theme-sidebar-muted)' }}>Doctor Portal</p>
-            </div>
+            <div className="min-w-0"><h1 className="font-bold text-sm text-white truncate">ArogyaMai</h1><p className="text-[10px] truncate" style={{ color: 'var(--theme-sidebar-muted)' }}>Platform</p></div>
           </div>
-          <button onClick={() => setSidebarOpen(false)} className="md:hidden hover:text-white" style={{ color: 'var(--theme-sidebar-muted)' }}><X className="h-5 w-5" /></button>
+
+          {/* Clinic */}
+          <div className="flex items-center gap-2.5 pt-2" style={{ borderTop: '1px solid var(--theme-sidebar-border)' }}>
+            {clinicLogo ? (
+              <img src={clinicLogo} alt="Clinic" className="h-9 w-9 rounded-lg object-contain bg-white p-0.5 flex-shrink-0" />
+            ) : (
+              <div className="h-9 w-9 rounded-lg flex items-center justify-center text-white font-bold text-sm" style={{ backgroundColor: 'var(--theme-primary)' }}>{(profileForm.name || "D").charAt(0).toUpperCase()}</div>
+            )}
+            <div className="min-w-0 flex-1"><h2 className="font-semibold text-sm text-white truncate">{profileForm.name || "Doctor"}</h2><p className="text-[10px] truncate" style={{ color: 'var(--theme-sidebar-muted)' }}>Doctor Portal</p></div>
+          </div>
+
+          {/* Profile */}
+          <div className="flex items-center gap-2.5 pt-2" style={{ borderTop: '1px solid var(--theme-sidebar-border)' }}>
+            <button onClick={() => fileInputRef.current?.click()} className="relative group flex-shrink-0" title="Change profile picture">
+              {profileForm.profile_picture ? (
+                <img src={profileForm.profile_picture} alt="Profile" className="h-8 w-8 rounded-full object-cover border-2" style={{ borderColor: 'var(--theme-primary-ring)' }} />
+              ) : (
+                <div className="h-8 w-8 rounded-full flex items-center justify-center text-white font-bold text-xs" style={{ backgroundColor: 'var(--theme-primary)' }}>{(profileForm.name || "D").charAt(0).toUpperCase()}</div>
+              )}
+              {uploadingImage && <div className="absolute inset-0 rounded-full bg-black/50 flex items-center justify-center"><Loader2 className="h-3 w-3 animate-spin text-white" /></div>}
+            </button>
+            <div className="min-w-0 flex-1"><p className="text-xs font-medium text-white truncate">{profileForm.name || "Doctor"}</p><p className="text-[10px] truncate" style={{ color: 'var(--theme-sidebar-muted)' }}>{profileForm.specialty || "Medical Professional"}</p></div>
+          </div>
+
+          <button onClick={() => setSidebarOpen(false)} className="md:hidden absolute top-4 right-4 hover:text-white" style={{ color: 'var(--theme-sidebar-muted)' }}><X className="h-5 w-5" /></button>
         </div>
 
         <nav className="flex-1 p-4 space-y-1">
@@ -291,8 +275,7 @@ export default function DoctorDashboard() {
           </button>
 
           <div className="pt-2">
-            <button onClick={() => setSettingsOpen(!settingsOpen)}
-              className={`w-full flex items-center justify-between px-4 py-2 rounded-lg text-xs font-semibold uppercase tracking-wide transition-colors hover:text-white ${isSettingsActive ? "text-white" : ""}`}
+            <button onClick={() => setSettingsOpen(!settingsOpen)} className={`w-full flex items-center justify-between px-4 py-2 rounded-lg text-xs font-semibold uppercase tracking-wide transition-colors hover:text-white ${isSettingsActive ? "text-white" : ""}`}
               style={{ color: isSettingsActive ? '#e2e8f0' : 'var(--theme-sidebar-muted)', backgroundColor: isSettingsActive ? 'var(--theme-primary)' : 'transparent' }}
               onMouseEnter={(e) => { if (!isSettingsActive) (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--theme-sidebar-hover)' }}
               onMouseLeave={(e) => { if (!isSettingsActive) (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent' }}>
@@ -319,8 +302,7 @@ export default function DoctorDashboard() {
         </nav>
 
         <div className="p-4" style={{ borderTop: '1px solid var(--theme-sidebar-border)' }}>
-          <Button variant="ghost" onClick={handleLogout} className="w-full justify-start hover:text-white"
-            style={{ color: 'var(--theme-sidebar-muted)' }}
+          <Button variant="ghost" onClick={handleLogout} className="w-full justify-start hover:text-white" style={{ color: 'var(--theme-sidebar-muted)' }}
             onMouseEnter={(e) => (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--theme-sidebar-hover)'}
             onMouseLeave={(e) => (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent'}>
             <LogOut className="mr-2 h-4 w-4" /> Logout
@@ -333,15 +315,8 @@ export default function DoctorDashboard() {
           <div className="flex items-center gap-3">
             <button onClick={() => setSidebarOpen(true)} className="md:hidden hover:text-[var(--theme-primary-text)]"><Menu className="h-6 w-6" /></button>
             <div>
-              <h2 className="text-lg md:text-xl font-bold text-[var(--text-primary)]">
-                {activeSection === "queue" ? "My Chamber" : activeSection === "history" ? "Patient History" : activeSection === "profile" ? "My Profile" : "Change Password"}
-              </h2>
-              <p className="text-xs md:text-sm text-[var(--text-secondary)]">
-                {activeSection === "queue" ? `Welcome back, ${profileForm.name || "Doctor"}` :
-                 activeSection === "history" ? "Search and view past patient records" :
-                 activeSection === "profile" ? "View and update your professional details" :
-                 "Update your login password"}
-              </p>
+              <h2 className="text-lg md:text-xl font-bold text-[var(--text-primary)]">{activeSection === "queue" ? "My Chamber" : activeSection === "history" ? "Patient History" : activeSection === "profile" ? "My Profile" : "Change Password"}</h2>
+              <p className="text-xs md:text-sm text-[var(--text-secondary)]">{activeSection === "queue" ? `Welcome back, ${profileForm.name || "Doctor"}` : activeSection === "history" ? "Search and view past patient records" : activeSection === "profile" ? "View and update your professional details" : "Update your login password"}</p>
             </div>
           </div>
           <div className="flex items-center gap-3">
@@ -360,28 +335,17 @@ export default function DoctorDashboard() {
           {activeSection === "queue" && (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="bg-[var(--bg-surface)] rounded-xl border border-[var(--border-default)] overflow-hidden flex flex-col">
-                <div className="px-4 py-2.5 bg-blue-50 border-b border-blue-100 flex items-center justify-between">
-                  <span className="text-sm font-bold text-blue-700 flex items-center gap-1.5"><Clock className="h-4 w-4" /> Waiting</span>
-                  <span className="text-xs font-bold text-blue-700 bg-blue-100 px-2 py-0.5 rounded-full">{outsideCount}</span>
-                </div>
-                <div className="p-3 space-y-2 overflow-y-auto max-h-[420px]">
-                  {outsideCount === 0 ? <p className="text-center text-xs text-[var(--text-tertiary)] py-8">No patients waiting.</p> : <p className="text-center text-xs text-[var(--text-secondary)] py-6">{outsideCount} patient(s) waiting outside.</p>}
-                </div>
+                <div className="px-4 py-2.5 bg-blue-50 border-b border-blue-100 flex items-center justify-between"><span className="text-sm font-bold text-blue-700 flex items-center gap-1.5"><Clock className="h-4 w-4" /> Waiting</span><span className="text-xs font-bold text-blue-700 bg-blue-100 px-2 py-0.5 rounded-full">{outsideCount}</span></div>
+                <div className="p-3 space-y-2 overflow-y-auto max-h-[420px]">{outsideCount === 0 ? <p className="text-center text-xs text-[var(--text-tertiary)] py-8">No patients waiting.</p> : <p className="text-center text-xs text-[var(--text-secondary)] py-6">{outsideCount} patient(s) waiting outside.</p>}</div>
               </div>
 
               <div className="bg-[var(--bg-surface)] rounded-xl border border-[var(--border-default)] overflow-hidden flex flex-col">
-                <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-100 flex items-center justify-between">
-                  <span className="text-sm font-bold text-amber-700 flex items-center gap-1.5"><DoorOpen className="h-4 w-4" /> In Chamber</span>
-                  <span className="text-xs font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">{chamberQueue.length}</span>
-                </div>
+                <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-100 flex items-center justify-between"><span className="text-sm font-bold text-amber-700 flex items-center gap-1.5"><DoorOpen className="h-4 w-4" /> In Chamber</span><span className="text-xs font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">{chamberQueue.length}</span></div>
                 <div className="p-3 space-y-2 overflow-y-auto max-h-[420px]">
                   {chamberQueue.length === 0 ? <p className="text-center text-xs text-[var(--text-tertiary)] py-8">Chamber is empty.</p> : chamberQueue.map((appt: any) => (
                     <div key={appt.id} className="p-3 rounded-lg border border-amber-200 bg-amber-50/60">
                       <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="font-semibold text-[var(--text-primary)] text-sm truncate">{appt.patient_name}</p>
-                          <p className="text-[11px] text-[var(--text-secondary)] flex items-center gap-1"><Phone className="h-2.5 w-2.5" /> {appt.patient_phone}</p>
-                        </div>
+                        <div className="min-w-0"><p className="font-semibold text-[var(--text-primary)] text-sm truncate">{appt.patient_name}</p><p className="text-[11px] text-[var(--text-secondary)] flex items-center gap-1"><Phone className="h-2.5 w-2.5" /> {appt.patient_phone}</p></div>
                         <span className="text-[10px] font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full flex-shrink-0">🩺 Consulting</span>
                       </div>
                       <div className="flex gap-2 mt-2">
@@ -394,18 +358,12 @@ export default function DoctorDashboard() {
               </div>
 
               <div className="bg-[var(--bg-surface)] rounded-xl border border-[var(--border-default)] overflow-hidden flex flex-col">
-                <div className="px-4 py-2.5 bg-green-50 border-b border-green-100 flex items-center justify-between">
-                  <span className="text-sm font-bold text-green-700 flex items-center gap-1.5"><CalendarCheck className="h-4 w-4" /> Completed</span>
-                  <span className="text-xs font-bold text-green-700 bg-green-100 px-2 py-0.5 rounded-full">{completedQueue.length}</span>
-                </div>
+                <div className="px-4 py-2.5 bg-green-50 border-b border-green-100 flex items-center justify-between"><span className="text-sm font-bold text-green-700 flex items-center gap-1.5"><CalendarCheck className="h-4 w-4" /> Completed</span><span className="text-xs font-bold text-green-700 bg-green-100 px-2 py-0.5 rounded-full">{completedQueue.length}</span></div>
                 <div className="p-3 space-y-2 overflow-y-auto max-h-[420px]">
                   {completedQueue.length === 0 ? <p className="text-center text-xs text-[var(--text-tertiary)] py-8">No patients completed yet.</p> : completedQueue.map((appt: any) => (
                     <div key={appt.id} className="p-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] opacity-90">
                       <div className="flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="font-semibold text-[var(--text-primary)] text-sm truncate">{appt.patient_name}</p>
-                          <p className="text-[11px] text-[var(--text-tertiary)] flex items-center gap-1"><Phone className="h-2.5 w-2.5" /> {appt.patient_phone}</p>
-                        </div>
+                        <div className="min-w-0"><p className="font-semibold text-[var(--text-primary)] text-sm truncate">{appt.patient_name}</p><p className="text-[11px] text-[var(--text-tertiary)] flex items-center gap-1"><Phone className="h-2.5 w-2.5" /> {appt.patient_phone}</p></div>
                         <span className="text-[10px] text-[var(--text-tertiary)] flex-shrink-0">{new Date(appt.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                       </div>
                       {appt.prescription && <Button size="sm" variant="outline" onClick={() => viewPatientPrescription(appt)} className="w-full h-6 text-[10px] mt-2 border-[var(--theme-primary-border)] hover:bg-[var(--theme-primary-light)]" style={{ color: 'var(--theme-primary-text)' }}><Eye className="h-3 w-3 mr-1" /> View Rx</Button>}
@@ -446,9 +404,7 @@ export default function DoctorDashboard() {
                       {profileForm.profile_picture ? (
                         <img src={profileForm.profile_picture} alt="Profile" className="h-24 w-24 rounded-full object-cover border-4 border-white shadow-md" />
                       ) : (
-                        <div className="h-24 w-24 rounded-full flex items-center justify-center text-white font-bold text-3xl border-4 border-white shadow-md" style={{ background: `linear-gradient(to bottom right, var(--theme-primary), var(--theme-primary-hover))` }}>
-                          {(profileForm.name || "D").charAt(0).toUpperCase()}
-                        </div>
+                        <div className="h-24 w-24 rounded-full flex items-center justify-center text-white font-bold text-3xl border-4 border-white shadow-md" style={{ background: `linear-gradient(to bottom right, var(--theme-primary), var(--theme-primary-hover))` }}>{(profileForm.name || "D").charAt(0).toUpperCase()}</div>
                       )}
                       {uploadingImage && <div className="absolute inset-0 rounded-full bg-black/50 flex items-center justify-center"><Loader2 className="h-7 w-7 animate-spin text-white" /></div>}
                       <button onClick={() => fileInputRef.current?.click()} className="absolute -bottom-1 -right-1 h-8 w-8 rounded-full bg-[var(--theme-primary)] text-white flex items-center justify-center hover:bg-[var(--theme-primary-hover)] shadow-md border-2 border-white" title="Change photo"><Camera className="h-4 w-4" /></button>
@@ -456,54 +412,19 @@ export default function DoctorDashboard() {
                     </div>
                   </div>
                 </div>
-                <div className="pt-16 px-5 text-center">
-                  <h3 className="text-xl font-bold text-[var(--text-primary)] break-words">{profileForm.name || "Doctor"}</h3>
-                  {profileForm.specialty && <p className="text-sm font-medium mt-1 break-words" style={{ color: 'var(--theme-primary-text)' }}>{profileForm.specialty}</p>}
-                </div>
+                <div className="pt-16 px-5 text-center"><h3 className="text-xl font-bold text-[var(--text-primary)] break-words">{profileForm.name || "Doctor"}</h3>{profileForm.specialty && <p className="text-sm font-medium mt-1 break-words" style={{ color: 'var(--theme-primary-text)' }}>{profileForm.specialty}</p>}</div>
                 <div className="px-5 py-5 space-y-0 divide-y divide-[var(--border-subtle)]">
-                  {profileForm.designation && (
-                    <div className="flex items-start gap-3 py-3">
-                      <span className="h-9 w-9 rounded-full bg-[var(--theme-primary-light)] flex items-center justify-center flex-shrink-0" style={{ color: 'var(--theme-primary-text)' }}><Briefcase className="h-4 w-4" /></span>
-                      <div className="min-w-0 flex-1"><p className="text-[10px] uppercase tracking-wide text-[var(--text-tertiary)] font-semibold">Designation</p><p className="text-sm text-[var(--text-primary)] font-medium mt-0.5 break-words">{profileForm.designation}</p></div>
-                    </div>
-                  )}
-                  {profileForm.degree && (
-                    <div className="flex items-start gap-3 py-3">
-                      <span className="h-9 w-9 rounded-full bg-[var(--theme-primary-light)] flex items-center justify-center flex-shrink-0" style={{ color: 'var(--theme-primary-text)' }}><GraduationCap className="h-4 w-4" /></span>
-                      <div className="min-w-0 flex-1"><p className="text-[10px] uppercase tracking-wide text-[var(--text-tertiary)] font-semibold">Degree</p><p className="text-sm text-[var(--text-primary)] font-medium mt-0.5 break-words">{profileForm.degree}</p></div>
-                    </div>
-                  )}
-                  {profileForm.phone && (
-                    <div className="flex items-start gap-3 py-3">
-                      <span className="h-9 w-9 rounded-full bg-[var(--theme-primary-light)] flex items-center justify-center flex-shrink-0" style={{ color: 'var(--theme-primary-text)' }}><Phone className="h-4 w-4" /></span>
-                      <div className="min-w-0 flex-1"><p className="text-[10px] uppercase tracking-wide text-[var(--text-tertiary)] font-semibold">Phone</p><p className="text-sm text-[var(--text-primary)] font-medium mt-0.5 break-words">{profileForm.phone}</p></div>
-                    </div>
-                  )}
-                  {profileForm.email && (
-                    <div className="flex items-start gap-3 py-3">
-                      <span className="h-9 w-9 rounded-full bg-[var(--theme-primary-light)] flex items-center justify-center flex-shrink-0" style={{ color: 'var(--theme-primary-text)' }}><Mail className="h-4 w-4" /></span>
-                      <div className="min-w-0 flex-1"><p className="text-[10px] uppercase tracking-wide text-[var(--text-tertiary)] font-semibold">Email</p><p className="text-sm text-[var(--text-primary)] font-medium mt-0.5 break-words">{profileForm.email}</p></div>
-                    </div>
-                  )}
+                  {profileForm.designation && (<div className="flex items-start gap-3 py-3"><span className="h-9 w-9 rounded-full bg-[var(--theme-primary-light)] flex items-center justify-center flex-shrink-0" style={{ color: 'var(--theme-primary-text)' }}><Briefcase className="h-4 w-4" /></span><div className="min-w-0 flex-1"><p className="text-[10px] uppercase tracking-wide text-[var(--text-tertiary)] font-semibold">Designation</p><p className="text-sm text-[var(--text-primary)] font-medium mt-0.5 break-words">{profileForm.designation}</p></div></div>)}
+                  {profileForm.degree && (<div className="flex items-start gap-3 py-3"><span className="h-9 w-9 rounded-full bg-[var(--theme-primary-light)] flex items-center justify-center flex-shrink-0" style={{ color: 'var(--theme-primary-text)' }}><GraduationCap className="h-4 w-4" /></span><div className="min-w-0 flex-1"><p className="text-[10px] uppercase tracking-wide text-[var(--text-tertiary)] font-semibold">Degree</p><p className="text-sm text-[var(--text-primary)] font-medium mt-0.5 break-words">{profileForm.degree}</p></div></div>)}
+                  {profileForm.phone && (<div className="flex items-start gap-3 py-3"><span className="h-9 w-9 rounded-full bg-[var(--theme-primary-light)] flex items-center justify-center flex-shrink-0" style={{ color: 'var(--theme-primary-text)' }}><Phone className="h-4 w-4" /></span><div className="min-w-0 flex-1"><p className="text-[10px] uppercase tracking-wide text-[var(--text-tertiary)] font-semibold">Phone</p><p className="text-sm text-[var(--text-primary)] font-medium mt-0.5 break-words">{profileForm.phone}</p></div></div>)}
+                  {profileForm.email && (<div className="flex items-start gap-3 py-3"><span className="h-9 w-9 rounded-full bg-[var(--theme-primary-light)] flex items-center justify-center flex-shrink-0" style={{ color: 'var(--theme-primary-text)' }}><Mail className="h-4 w-4" /></span><div className="min-w-0 flex-1"><p className="text-[10px] uppercase tracking-wide text-[var(--text-tertiary)] font-semibold">Email</p><p className="text-sm text-[var(--text-primary)] font-medium mt-0.5 break-words">{profileForm.email}</p></div></div>)}
                 </div>
-                {profileForm.bio && (
-                  <div className="px-5 pb-5">
-                    <p className="text-[10px] uppercase tracking-wide text-[var(--text-tertiary)] font-semibold mb-2">About</p>
-                    <p className="text-sm text-[var(--text-secondary)] leading-relaxed bg-[var(--bg-subtle)] rounded-lg p-3 break-words">{profileForm.bio}</p>
-                  </div>
-                )}
-                {profileForm.profile_picture && (
-                  <div className="px-5 pb-5">
-                    <Button type="button" variant="outline" size="sm" onClick={removeImage} disabled={uploadingImage} className="w-full text-red-600 border-red-200 hover:bg-red-50"><Trash2 className="mr-2 h-4 w-4" /> Remove Photo</Button>
-                  </div>
-                )}
+                {profileForm.bio && (<div className="px-5 pb-5"><p className="text-[10px] uppercase tracking-wide text-[var(--text-tertiary)] font-semibold mb-2">About</p><p className="text-sm text-[var(--text-secondary)] leading-relaxed bg-[var(--bg-subtle)] rounded-lg p-3 break-words">{profileForm.bio}</p></div>)}
+                {profileForm.profile_picture && (<div className="px-5 pb-5"><Button type="button" variant="outline" size="sm" onClick={removeImage} disabled={uploadingImage} className="w-full text-red-600 border-red-200 hover:bg-red-50"><Trash2 className="mr-2 h-4 w-4" /> Remove Photo</Button></div>)}
               </Card>
 
               <Card className="lg:col-span-2 border-[var(--border-default)] bg-[var(--bg-surface)]">
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-lg"><Edit className="h-5 w-5" style={{ color: 'var(--theme-primary-text)' }} /> Edit Profile</CardTitle>
-                  <p className="text-sm text-[var(--text-secondary)]">Update your professional details</p>
-                </CardHeader>
+                <CardHeader><CardTitle className="flex items-center gap-2 text-lg"><Edit className="h-5 w-5" style={{ color: 'var(--theme-primary-text)' }} /> Edit Profile</CardTitle><p className="text-sm text-[var(--text-secondary)]">Update your professional details</p></CardHeader>
                 <CardContent className="space-y-5">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div><Label className="text-sm font-medium text-[var(--text-primary)]">Full Name *</Label><Input value={profileForm.name} onChange={e => setProfileForm(prev => ({ ...prev, name: e.target.value }))} className="mt-1" /></div>
@@ -523,47 +444,13 @@ export default function DoctorDashboard() {
           {activeSection === "password" && (
             <div className="max-w-2xl mx-auto">
               <Card className="border-[var(--border-default)] bg-[var(--bg-surface)]">
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-lg">
-                    <KeyRound className="h-5 w-5" style={{ color: 'var(--theme-primary-text)' }} /> Change Password
-                  </CardTitle>
-                  <p className="text-sm text-[var(--text-secondary)]">Update your login password. Minimum 6 characters required.</p>
-                </CardHeader>
+                <CardHeader><CardTitle className="flex items-center gap-2 text-lg"><KeyRound className="h-5 w-5" style={{ color: 'var(--theme-primary-text)' }} /> Change Password</CardTitle><p className="text-sm text-[var(--text-secondary)]">Update your login password. Minimum 6 characters required.</p></CardHeader>
                 <CardContent>
                   <form onSubmit={handleChangePassword} className="space-y-5">
-                    <div>
-                      <Label className="text-sm font-medium text-[var(--text-primary)]">New Password *</Label>
-                      <div className="relative mt-1">
-                        <Input type={showNewPass ? "text" : "password"} value={passwordForm.newPassword} onChange={e => setPasswordForm({ ...passwordForm, newPassword: e.target.value })} placeholder="Enter new password (min 6 chars)" minLength={6} required className="pr-10" />
-                        <button type="button" onClick={() => setShowNewPass(!showNewPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] hover:text-[var(--text-primary)]">
-                          {showNewPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                        </button>
-                      </div>
-                    </div>
-                    <div>
-                      <Label className="text-sm font-medium text-[var(--text-primary)]">Confirm Password *</Label>
-                      <div className="relative mt-1">
-                        <Input type={showConfirmPass ? "text" : "password"} value={passwordForm.confirmPassword} onChange={e => setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })} placeholder="Re-enter new password" minLength={6} required className="pr-10" />
-                        <button type="button" onClick={() => setShowConfirmPass(!showConfirmPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] hover:text-[var(--text-primary)]">
-                          {showConfirmPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                        </button>
-                      </div>
-                      {passwordForm.confirmPassword && passwordForm.newPassword !== passwordForm.confirmPassword && (
-                        <p className="text-xs text-red-600 mt-1.5 flex items-center gap-1"><AlertTriangle className="h-3 w-3" /> Passwords do not match</p>
-                      )}
-                      {passwordForm.confirmPassword && passwordForm.newPassword === passwordForm.confirmPassword && passwordForm.newPassword.length >= 6 && (
-                        <p className="text-xs text-green-600 mt-1.5 flex items-center gap-1"><CheckCircle2 className="h-3 w-3" /> Passwords match</p>
-                      )}
-                    </div>
-                    <div className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-700">
-                      <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" />
-                      <span>After changing your password, you will remain logged in. Use the new password the next time you sign in.</span>
-                    </div>
-                    <div className="flex justify-end pt-2 border-t border-[var(--border-subtle)]">
-                      <Button type="submit" disabled={changingPassword || passwordForm.newPassword !== passwordForm.confirmPassword || passwordForm.newPassword.length < 6} className="text-white" style={{ backgroundColor: 'var(--theme-primary)' }}>
-                        {changingPassword ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Changing...</> : <><KeyRound className="mr-2 h-4 w-4" /> Change Password</>}
-                      </Button>
-                    </div>
+                    <div><Label className="text-sm font-medium text-[var(--text-primary)]">New Password *</Label><div className="relative mt-1"><Input type={showNewPass ? "text" : "password"} value={passwordForm.newPassword} onChange={e => setPasswordForm({ ...passwordForm, newPassword: e.target.value })} placeholder="Enter new password (min 6 chars)" minLength={6} required className="pr-10" /><button type="button" onClick={() => setShowNewPass(!showNewPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] hover:text-[var(--text-primary)]">{showNewPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></div></div>
+                    <div><Label className="text-sm font-medium text-[var(--text-primary)]">Confirm Password *</Label><div className="relative mt-1"><Input type={showConfirmPass ? "text" : "password"} value={passwordForm.confirmPassword} onChange={e => setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })} placeholder="Re-enter new password" minLength={6} required className="pr-10" /><button type="button" onClick={() => setShowConfirmPass(!showConfirmPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] hover:text-[var(--text-primary)]">{showConfirmPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></div>{passwordForm.confirmPassword && passwordForm.newPassword !== passwordForm.confirmPassword && <p className="text-xs text-red-600 mt-1.5 flex items-center gap-1"><AlertTriangle className="h-3 w-3" /> Passwords do not match</p>}{passwordForm.confirmPassword && passwordForm.newPassword === passwordForm.confirmPassword && passwordForm.newPassword.length >= 6 && <p className="text-xs text-green-600 mt-1.5 flex items-center gap-1"><CheckCircle2 className="h-3 w-3" /> Passwords match</p>}</div>
+                    <div className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-700"><AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" /><span>After changing your password, you will remain logged in. Use the new password the next time you sign in.</span></div>
+                    <div className="flex justify-end pt-2 border-t border-[var(--border-subtle)]"><Button type="submit" disabled={changingPassword || passwordForm.newPassword !== passwordForm.confirmPassword || passwordForm.newPassword.length < 6} className="text-white" style={{ backgroundColor: 'var(--theme-primary)' }}>{changingPassword ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Changing...</> : <><KeyRound className="mr-2 h-4 w-4" /> Change Password</>}</Button></div>
                   </form>
                 </CardContent>
               </Card>
@@ -576,11 +463,7 @@ export default function DoctorDashboard() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
           <div className="bg-[var(--bg-surface)] rounded-xl w-full max-w-3xl max-h-[90vh] overflow-y-auto shadow-2xl">
             <div className="sticky top-0 bg-[var(--bg-surface)] border-b border-[var(--border-default)] p-6 flex justify-between items-center z-10">
-              <div>
-                <h3 className="text-xl font-bold text-[var(--text-primary)] flex items-center gap-2"><FileText className="h-5 w-5 text-green-600" /> Write Prescription</h3>
-                <p className="text-sm text-[var(--text-secondary)] mt-1">Patient: {prescriptionModal.patientName}</p>
-                {prescriptionModal.phone && <button onClick={() => loadPatientHistory(prescriptionModal.phone, prescriptionModal.patientName)} className="text-xs hover:underline mt-1 flex items-center gap-1" style={{ color: 'var(--theme-primary-text)' }}><History className="h-3 w-3" /> View Patient History</button>}
-              </div>
+              <div><h3 className="text-xl font-bold text-[var(--text-primary)] flex items-center gap-2"><FileText className="h-5 w-5 text-green-600" /> Write Prescription</h3><p className="text-sm text-[var(--text-secondary)] mt-1">Patient: {prescriptionModal.patientName}</p>{prescriptionModal.phone && <button onClick={() => loadPatientHistory(prescriptionModal.phone, prescriptionModal.patientName)} className="text-xs hover:underline mt-1 flex items-center gap-1" style={{ color: 'var(--theme-primary-text)' }}><History className="h-3 w-3" /> View Patient History</button>}</div>
               <button onClick={() => setPrescriptionModal({ open: false, apptId: null, patientName: "", phone: "" })} className="text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"><X className="h-5 w-5" /></button>
             </div>
             <div className="p-6 space-y-6">
@@ -588,19 +471,17 @@ export default function DoctorDashboard() {
               <div><Label className="text-sm font-medium text-[var(--text-primary)]">Diagnosis</Label><Input value={prescriptionForm.diagnosis} onChange={e => setPrescriptionForm(prev => ({ ...prev, diagnosis: e.target.value }))} className="mt-1" /></div>
               <div>
                 <div className="flex items-center justify-between mb-2"><Label className="text-sm font-medium text-[var(--text-primary)]">Medications</Label><Button type="button" variant="outline" size="sm" onClick={addMedication} className="text-green-600 border-green-200 hover:bg-green-50"><Plus className="mr-1 h-4 w-4" /> Add Medicine</Button></div>
-                <div className="space-y-3">
-                  {prescriptionForm.medications.map((med, index) => (
-                    <div key={index} className="p-4 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-default)] space-y-3">
-                      <div className="flex items-center justify-between"><span className="text-xs font-semibold text-[var(--text-secondary)]">Medicine #{index + 1}</span>{prescriptionForm.medications.length > 1 && <button onClick={() => removeMedication(index)} className="text-red-500 hover:text-red-700"><Trash2 className="h-4 w-4" /></button>}</div>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        <div><Label className="text-xs text-[var(--text-secondary)]">Medicine Name</Label><Input value={med.name} onChange={e => updateMedication(index, "name", e.target.value)} className="mt-1" /></div>
-                        <div><Label className="text-xs text-[var(--text-secondary)]">Dosage</Label><Input value={med.dosage} onChange={e => updateMedication(index, "dosage", e.target.value)} className="mt-1" /></div>
-                        <div><Label className="text-xs text-[var(--text-secondary)]">Frequency</Label><Input value={med.frequency} onChange={e => updateMedication(index, "frequency", e.target.value)} className="mt-1" /></div>
-                        <div><Label className="text-xs text-[var(--text-secondary)]">Duration</Label><Input value={med.duration} onChange={e => updateMedication(index, "duration", e.target.value)} className="mt-1" /></div>
-                      </div>
+                <div className="space-y-3">{prescriptionForm.medications.map((med, index) => (
+                  <div key={index} className="p-4 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-default)] space-y-3">
+                    <div className="flex items-center justify-between"><span className="text-xs font-semibold text-[var(--text-secondary)]">Medicine #{index + 1}</span>{prescriptionForm.medications.length > 1 && <button onClick={() => removeMedication(index)} className="text-red-500 hover:text-red-700"><Trash2 className="h-4 w-4" /></button>}</div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <div><Label className="text-xs text-[var(--text-secondary)]">Medicine Name</Label><Input value={med.name} onChange={e => updateMedication(index, "name", e.target.value)} className="mt-1" /></div>
+                      <div><Label className="text-xs text-[var(--text-secondary)]">Dosage</Label><Input value={med.dosage} onChange={e => updateMedication(index, "dosage", e.target.value)} className="mt-1" /></div>
+                      <div><Label className="text-xs text-[var(--text-secondary)]">Frequency</Label><Input value={med.frequency} onChange={e => updateMedication(index, "frequency", e.target.value)} className="mt-1" /></div>
+                      <div><Label className="text-xs text-[var(--text-secondary)]">Duration</Label><Input value={med.duration} onChange={e => updateMedication(index, "duration", e.target.value)} className="mt-1" /></div>
                     </div>
-                  ))}
-                </div>
+                  </div>
+                ))}</div>
               </div>
               <div><Label className="text-sm font-medium text-[var(--text-primary)]">Notes / Instructions</Label><Textarea value={prescriptionForm.notes} onChange={e => setPrescriptionForm(prev => ({ ...prev, notes: e.target.value }))} rows={2} className="mt-1" /></div>
               <div><Label className="text-sm font-medium text-[var(--text-primary)]">Follow-up Date (Optional)</Label><Input type="date" value={prescriptionForm.followUp} onChange={e => setPrescriptionForm(prev => ({ ...prev, followUp: e.target.value }))} className="mt-1" /></div>
@@ -631,17 +512,15 @@ export default function DoctorDashboard() {
             <div className="sticky top-0 bg-[var(--bg-surface)] border-b border-[var(--border-default)] p-6 flex justify-between items-center z-10"><div><h3 className="text-xl font-bold text-[var(--text-primary)] flex items-center gap-2"><History className="h-5 w-5" style={{ color: 'var(--theme-primary-text)' }} /> Patient History</h3><p className="text-sm text-[var(--text-secondary)] mt-1">{historyModal.patientName} • {historyModal.phone}</p></div><button onClick={() => setHistoryModal({ open: false, phone: "", patientName: "", history: [] })} className="text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"><X className="h-5 w-5" /></button></div>
             <div className="p-6">
               {historyModal.history.length === 0 ? (<div className="text-center py-12 text-[var(--text-secondary)]"><Calendar className="h-12 w-12 mx-auto mb-3 opacity-20" /><p>No past records found for this patient.</p></div>) : (
-                <div className="space-y-6">
-                  {historyModal.history.map((record: any, idx: number) => (
-                    <div key={record.id} className="border border-[var(--border-default)] rounded-lg p-4 relative bg-[var(--bg-subtle)]">
-                      <div className="absolute top-4 right-4 text-xs text-[var(--text-tertiary)]">{new Date(record.created_at).toLocaleDateString()}</div>
-                      <h4 className="font-bold text-[var(--text-primary)] mb-2">Visit #{historyModal.history.length - idx}</h4>
-                      {record.prescription?.diagnosis && <div className="mb-3"><span className="text-xs font-semibold text-[var(--text-tertiary)] uppercase">Diagnosis:</span><p className="text-sm text-[var(--text-primary)]">{record.prescription.diagnosis}</p></div>}
-                      {record.prescription?.medications?.length > 0 && (<div className="mb-3"><span className="text-xs font-semibold text-[var(--text-tertiary)] uppercase">Medications:</span><ul className="list-disc list-inside text-sm text-[var(--text-primary)] mt-1">{record.prescription.medications.map((med: any, i: number) => <li key={i}>{med.name} ({med.dosage} - {med.frequency})</li>)}</ul></div>)}
-                      {record.prescription?.notes && <div><span className="text-xs font-semibold text-[var(--text-tertiary)] uppercase">Notes:</span><p className="text-sm text-[var(--text-primary)] italic">{record.prescription.notes}</p></div>}
-                    </div>
-                  ))}
-                </div>
+                <div className="space-y-6">{historyModal.history.map((record: any, idx: number) => (
+                  <div key={record.id} className="border border-[var(--border-default)] rounded-lg p-4 relative bg-[var(--bg-subtle)]">
+                    <div className="absolute top-4 right-4 text-xs text-[var(--text-tertiary)]">{new Date(record.created_at).toLocaleDateString()}</div>
+                    <h4 className="font-bold text-[var(--text-primary)] mb-2">Visit #{historyModal.history.length - idx}</h4>
+                    {record.prescription?.diagnosis && <div className="mb-3"><span className="text-xs font-semibold text-[var(--text-tertiary)] uppercase">Diagnosis:</span><p className="text-sm text-[var(--text-primary)]">{record.prescription.diagnosis}</p></div>}
+                    {record.prescription?.medications?.length > 0 && (<div className="mb-3"><span className="text-xs font-semibold text-[var(--text-tertiary)] uppercase">Medications:</span><ul className="list-disc list-inside text-sm text-[var(--text-primary)] mt-1">{record.prescription.medications.map((med: any, i: number) => <li key={i}>{med.name} ({med.dosage} - {med.frequency})</li>)}</ul></div>)}
+                    {record.prescription?.notes && <div><span className="text-xs font-semibold text-[var(--text-tertiary)] uppercase">Notes:</span><p className="text-sm text-[var(--text-primary)] italic">{record.prescription.notes}</p></div>}
+                  </div>
+                ))}</div>
               )}
             </div>
           </div>
