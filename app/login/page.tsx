@@ -17,8 +17,10 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const [brandLogo, setBrandLogo] = useState("")
+  const [year, setYear] = useState(2026)
 
   useEffect(() => {
+    setYear(new Date().getFullYear())
     const supabase = createClient()
 
     // Load brand logo
@@ -117,7 +119,7 @@ export default function LoginPage() {
           </ul>
         </div>
 
-        <p className="relative text-xs text-white/60">© {new Date().getFullYear()} ArogyaMai. All rights reserved.</p>
+        <p className="relative text-xs text-white/60">© {year} ArogyaMai. All rights reserved.</p>
       </div>
 
       {/* ── Right: form panel ───────────────────────────── */}
@@ -198,7 +200,7 @@ export default function LoginPage() {
           </form>
 
           <p className="mt-8 text-center text-xs text-slate-400 dark:text-slate-500">
-            Protected by role-based access · © {new Date().getFullYear()} ArogyaMai
+            Protected by role-based access · © {year} ArogyaMai
           </p>
         </div>
       </div>
