@@ -9,8 +9,6 @@ import { Label } from "@/components/ui/label"
 import { toast } from "sonner"
 import { Mail, Lock, Eye, EyeOff, Loader2, ShieldCheck, CalendarDays, Stethoscope, AlertTriangle, HeartPulse, Pill, CalendarCheck, LayoutDashboard, Users, FileText } from "lucide-react"
 
-const PHRASES = ["Clinic Dashboard", "Patient Queue", "Digital Prescriptions"]
-
 export default function LoginPage() {
   const router = useRouter()
   const [email, setEmail] = useState("")
@@ -21,7 +19,6 @@ export default function LoginPage() {
   const [error, setError] = useState("")
   const [brandLogo, setBrandLogo] = useState("")
   const [year, setYear] = useState(2026)
-  const [phraseIdx, setPhraseIdx] = useState(0)
 
   useEffect(() => {
     setYear(new Date().getFullYear())
@@ -33,8 +30,6 @@ export default function LoginPage() {
     supabase.from("platform_settings").select("brand_logo_url").limit(1).single()
       .then(({ data }) => { if (data?.brand_logo_url) setBrandLogo(data.brand_logo_url) })
 
-    const t = setInterval(() => setPhraseIdx(i => (i + 1) % PHRASES.length), 2600)
-
     supabase.auth.getUser().then(async ({ data: { user } }) => {
       if (!user) return
       const { data: profile } = await supabase.from("profiles").select("role, platform_admin").eq("id", user.id).single()
@@ -43,8 +38,6 @@ export default function LoginPage() {
       else if (profile?.role === "doctor") router.replace("/doctor")
       else if (profile?.role === "compounder") router.replace("/compounder")
     })
-
-    return () => clearInterval(t)
   }, [router])
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -100,6 +93,16 @@ export default function LoginPage() {
     { icon: Pill, cls: "top-[62%] right-[38%]", delay: ".8s" },
   ]
 
+  // Wandering bubbles: icon, label, colors, start position, drift path, speed
+  const bubbles = [
+    { icon: LayoutDashboard, label: "Clinic Dashboard", color: "bg-teal-50/90 text-teal-700 ring-teal-200 dark:bg-teal-950/60 dark:text-teal-300 dark:ring-teal-800", pos: "top-[8%] left-[6%]", drift: "drift-a", dur: "26s", blink: "0s" },
+    { icon: Users, label: "Patient Queue", color: "bg-blue-50/90 text-blue-700 ring-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800", pos: "top-[16%] right-[8%]", drift: "drift-b", dur: "30s", blink: ".8s" },
+    { icon: FileText, label: "Digital Prescriptions", color: "bg-green-50/90 text-green-700 ring-green-200 dark:bg-green-950/60 dark:text-green-300 dark:ring-green-800", pos: "top-[46%] left-[4%]", drift: "drift-c", dur: "24s", blink: "1.6s" },
+    { icon: ShieldCheck, label: "Role-based Access", color: "bg-purple-50/90 text-purple-700 ring-purple-200 dark:bg-purple-950/60 dark:text-purple-300 dark:ring-purple-800", pos: "bottom-[24%] right-[6%]", drift: "drift-d", dur: "28s", blink: "2.4s" },
+    { icon: HeartPulse, label: "Live Chamber Status", color: "bg-rose-50/90 text-rose-700 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800", pos: "bottom-[10%] left-[10%]", drift: "drift-b", dur: "32s", blink: "1.2s" },
+    { icon: CalendarCheck, label: "Smart Rosters", color: "bg-amber-50/90 text-amber-700 ring-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800", pos: "top-[70%] right-[16%]", drift: "drift-a", dur: "34s", blink: "2s" },
+  ]
+
   return (
     <div className="flex min-h-screen bg-white dark:bg-slate-950">
 
@@ -112,6 +115,10 @@ export default function LoginPage() {
         @keyframes pulse-ring{0%{transform:scale(.92);opacity:.45}70%{transform:scale(1.22);opacity:0}100%{transform:scale(1.22);opacity:0}}
         @keyframes ecg-draw{from{stroke-dashoffset:1200}to{stroke-dashoffset:0}}
         @keyframes blink-soft{0%,100%{opacity:.35}50%{opacity:.95}}
+        @keyframes drift-a{0%{transform:translate(0,0)}25%{transform:translate(16vw,14vh)}50%{transform:translate(4vw,42vh)}75%{transform:translate(-8vw,18vh)}100%{transform:translate(0,0)}}
+        @keyframes drift-b{0%{transform:translate(0,0)}25%{transform:translate(-18vw,20vh)}50%{transform:translate(-6vw,-16vh)}75%{transform:translate(12vw,-8vh)}100%{transform:translate(0,0)}}
+        @keyframes drift-c{0%{transform:translate(0,0)}30%{transform:translate(14vw,-22vh)}60%{transform:translate(-12vw,-10vh)}100%{transform:translate(0,0)}}
+        @keyframes drift-d{0%{transform:translate(0,0)}35%{transform:translate(-16vw,-18vh)}65%{transform:translate(10vw,22vh)}100%{transform:translate(0,0)}}
         .login-gradient{background:linear-gradient(135deg,#1e3a8a 0%,#0f766e 40%,#15803d 70%,#0f766e 100%);background-size:300% 300%;animation:gradient-shift 14s ease infinite}
         .dot-grid{background-image:radial-gradient(circle,rgba(255,255,255,.13) 1px,transparent 1px);background-size:26px 26px}
         .anim-fade-up{animation:fade-up .7s cubic-bezier(.22,1,.36,1) both}
@@ -119,30 +126,24 @@ export default function LoginPage() {
         .float-chip{animation:float-icon 6s ease-in-out infinite}
         .pulse-ring{animation:pulse-ring 2.6s ease-out infinite}
         .ecg-path{stroke-dasharray:1200;animation:ecg-draw 6s linear infinite}
-        .phrase-swap{display:inline-block;animation:fade-up .5s ease both}
-        .bubble{animation:float-icon 7s ease-in-out infinite, blink-soft 3.2s ease-in-out infinite}
       `}</style>
 
       {/* ── Left: brand panel ───────────────────────────── */}
       <div className="login-gradient relative hidden lg:flex lg:w-1/2 flex-col justify-between overflow-hidden p-12 text-white">
-        {/* depth layers */}
         <div className="dot-grid pointer-events-none absolute inset-0" />
         <div className="orb pointer-events-none absolute -top-24 -left-24 h-96 w-96 rounded-full bg-white/10 blur-3xl" />
         <div className="orb pointer-events-none absolute -bottom-32 -right-16 h-[28rem] w-[28rem] rounded-full bg-teal-300/20 blur-3xl" style={{ animationDelay: "3s" }} />
 
-        {/* floating medical chips */}
         {floatChips.map((c, i) => (
           <span key={i} className={`float-chip pointer-events-none absolute ${c.cls} flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10 ring-1 ring-white/15 backdrop-blur-sm text-white/70`} style={{ animationDelay: c.delay }}>
             <c.icon className="h-5 w-5" />
           </span>
         ))}
 
-        {/* animated ECG line */}
         <svg className="pointer-events-none absolute bottom-24 left-0 right-0 w-full opacity-50" viewBox="0 0 600 80" fill="none" preserveAspectRatio="none">
           <path className="ecg-path" d="M0 40 H120 L140 40 L152 12 L166 66 L180 40 H300 L318 40 L330 20 L344 58 L358 40 H600" stroke="rgba(255,255,255,.7)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
 
-        {/* logo with pulse ring */}
         <div className="relative anim-fade-up">
           <span className="pulse-ring absolute -inset-3 rounded-3xl bg-white/25" />
           {brandLogo ? (
@@ -154,7 +155,6 @@ export default function LoginPage() {
           )}
         </div>
 
-        {/* headline + glass feature cards */}
         <div className="relative space-y-10">
           <div>
             <h1 className="anim-fade-up text-4xl font-bold leading-tight" style={{ animationDelay: ".1s" }}>
@@ -185,19 +185,16 @@ export default function LoginPage() {
       {/* ── Right: form panel ───────────────────────────── */}
       <div className="relative flex w-full lg:w-1/2 items-center justify-center overflow-hidden p-6 sm:p-12">
 
-        {/* floating feature bubbles */}
-        <span className="bubble pointer-events-none absolute top-[10%] left-[6%] z-0 flex items-center gap-2 rounded-full bg-teal-50/90 px-4 py-2 text-xs font-semibold text-teal-700 ring-1 ring-teal-200 shadow-sm backdrop-blur dark:bg-teal-950/60 dark:text-teal-300 dark:ring-teal-800" style={{ animationDelay: "0s, 0s" }}>
-          <LayoutDashboard className="h-3.5 w-3.5" /> Clinic Dashboard
-        </span>
-        <span className="bubble pointer-events-none absolute top-[18%] right-[5%] z-0 flex items-center gap-2 rounded-full bg-blue-50/90 px-4 py-2 text-xs font-semibold text-blue-700 ring-1 ring-blue-200 shadow-sm backdrop-blur dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800" style={{ animationDelay: "1.2s, .8s" }}>
-          <Users className="h-3.5 w-3.5" /> Patient Queue
-        </span>
-        <span className="bubble pointer-events-none absolute bottom-[12%] left-[8%] z-0 flex items-center gap-2 rounded-full bg-green-50/90 px-4 py-2 text-xs font-semibold text-green-700 ring-1 ring-green-200 shadow-sm backdrop-blur dark:bg-green-950/60 dark:text-green-300 dark:ring-green-800" style={{ animationDelay: "2.1s, 1.6s" }}>
-          <FileText className="h-3.5 w-3.5" /> Digital Prescriptions
-        </span>
-        <span className="bubble pointer-events-none absolute bottom-[20%] right-[7%] z-0 flex items-center gap-2 rounded-full bg-purple-50/90 px-4 py-2 text-xs font-semibold text-purple-700 ring-1 ring-purple-200 shadow-sm backdrop-blur dark:bg-purple-950/60 dark:text-purple-300 dark:ring-purple-800" style={{ animationDelay: ".6s, 2.4s" }}>
-          <ShieldCheck className="h-3.5 w-3.5" /> Role-based Access
-        </span>
+        {/* wandering feature bubbles */}
+        {bubbles.map((b, i) => (
+          <span
+            key={i}
+            className={`bubble pointer-events-none absolute ${b.pos} z-0 flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold ring-1 shadow-sm backdrop-blur ${b.color}`}
+            style={{ animation: `${b.drift} ${b.dur} ease-in-out infinite, blink-soft 3.2s ease-in-out infinite`, animationDelay: `0s, ${b.blink}` }}
+          >
+            <b.icon className="h-3.5 w-3.5" /> {b.label}
+          </span>
+        ))}
 
         <div className="relative z-10 w-full max-w-md">
 
@@ -213,10 +210,7 @@ export default function LoginPage() {
 
           <div className="anim-fade-up mb-8 text-center lg:text-left" style={{ animationDelay: ".15s" }}>
             <h2 className="text-2xl font-bold text-slate-900 dark:text-white">Welcome back</h2>
-            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-              Sign in to your{" "}
-              <span key={phraseIdx} className="phrase-swap font-semibold text-teal-700 dark:text-teal-400">{PHRASES[phraseIdx]}</span>
-            </p>
+            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Sign in to your clinic dashboard</p>
           </div>
 
           {error && (
