@@ -382,24 +382,28 @@ export default function SuperAdminDashboard() {
     <div className="flex h-screen bg-slate-100">
       <aside className="hidden md:flex w-64 bg-slate-900 text-slate-100 flex-col">
         <div className="p-5 border-b border-slate-800">
-  <button onClick={() => brandLogoInputRef.current?.click()} className="relative group flex flex-col items-center gap-2 w-full" title="Change brand logo">
-    {brandLogo ? (
-      <img 
-        src={brandLogo} 
-        alt="Brand" 
-        className="h-10 w-auto max-w-[180px] object-contain"
-        style={{ filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.3))' }}
-      />
-    ) : (
-      <div className="h-10 w-10 rounded-lg bg-purple-600 flex items-center justify-center text-white font-bold text-xl">A</div>
-    )}
-    {uploadingBrand && <div className="absolute inset-0 rounded-lg bg-black/50 flex items-center justify-center"><Loader2 className="h-4 w-4 animate-spin text-white" /></div>}
-    <div className="text-center">
-      <h1 className="font-bold text-sm text-white">ArogyaMai</h1>
-      <p className="text-xs text-slate-400">Super Admin</p>
-    </div>
-  </button>
-</div>
+          <button 
+            onClick={() => brandLogoInputRef.current?.click()} 
+            className="relative group flex items-center justify-center w-full py-3" 
+            title="Change brand logo"
+          >
+            {brandLogo ? (
+              <img 
+                src={brandLogo} 
+                alt="ArogyaMai" 
+                className="h-10 w-auto max-w-[180px] object-contain"
+                style={{ filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.3))' }}
+              />
+            ) : (
+              <div className="h-10 w-10 rounded-lg bg-purple-600 flex items-center justify-center text-white font-bold text-xl">A</div>
+            )}
+            {uploadingBrand && (
+              <div className="absolute inset-0 rounded-lg bg-black/50 flex items-center justify-center">
+                <Loader2 className="h-4 w-4 animate-spin text-white" />
+              </div>
+            )}
+          </button>
+        </div>
         <nav className="flex-1 p-4 space-y-2">
           <button onClick={() => setSelectedClinic(null)} className="w-full flex items-center gap-3 px-4 py-3 rounded-lg bg-purple-600 text-white text-sm font-medium">
             <Building2 className="h-5 w-5" /> All Clinics
