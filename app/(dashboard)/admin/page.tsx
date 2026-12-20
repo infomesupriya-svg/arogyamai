@@ -15,6 +15,7 @@ import { THEME_PRESETS, SIDEBAR_PRESETS, getPalette, applyTheme, applySidebarThe
 import DarkModeToggle from "@/components/dark-mode-toggle"
 import BrandLoader from "@/components/brand-loader"
 
+
 const getDoc = (staff: any) => {
   if (!staff.doctors) return null
   return Array.isArray(staff.doctors) ? staff.doctors[0] : staff.doctors
