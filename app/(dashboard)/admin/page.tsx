@@ -13,6 +13,7 @@ import RosterManager from "@/components/roster-manager"
 import { toast } from "sonner"
 import { THEME_PRESETS, SIDEBAR_PRESETS, getPalette, applyTheme, applySidebarTheme, type ThemeKey, type SidebarKey } from "@/lib/theme"
 import DarkModeToggle from "@/components/dark-mode-toggle"
+import BrandLoader from "@/components/brand-loader"
 
 const getDoc = (staff: any) => {
   if (!staff.doctors) return null
@@ -509,7 +510,7 @@ export default function AdminDashboard() {
   ] as const
   const isSettingsActive = activeTab === "profile" || activeTab === "clinic" || activeTab === "emergency" || activeTab === "password" || activeTab === "theme"
 
-  if (loading) return <div className="flex h-screen items-center justify-center">Loading...</div>
+  if (loading) return <BrandLoader message="Loading your workspace" />
 
   const ThemePicker = ({ label, value, onChange, customHex, onCustomHexChange }: { label: string; value: ThemeKey; onChange: (v: ThemeKey) => void; customHex: string; onCustomHexChange: (v: string) => void }) => {
     const preview = getPalette(value, customHex)

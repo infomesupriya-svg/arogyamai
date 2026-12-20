@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation"
 export default function Home() {
   const router = useRouter()
   const [brandLogo, setBrandLogo] = useState("")
+  const [year] = useState(new Date().getFullYear())
 
   useEffect(() => {
     const supabase = createClient()
@@ -24,11 +25,7 @@ export default function Home() {
     // Smart redirect based on user role
     const route = async () => {
       const { data: { user } } = await supabase.auth.getUser()
-
-      if (!user) {
-        router.replace("/login")
-        return
-      }
+      if (!user) { router.replace("/login"); return }
 
       const { data: profile } = await supabase
         .from("profiles")
@@ -46,21 +43,48 @@ export default function Home() {
     route()
   }, [router])
 
-  // Branded splash while checking session
   return (
-    <div className="flex h-screen items-center justify-center bg-slate-950">
-      <div className="flex flex-col items-center gap-5">
-        {brandLogo ? (
-          <div className="bg-white rounded-xl px-6 py-4 shadow-lg">
-            <img src={brandLogo} alt="ArogyaMai" className="h-12 w-auto object-contain" />
-          </div>
-        ) : (
-          <div className="h-14 w-14 rounded-xl bg-purple-600 flex items-center justify-center text-white font-bold text-2xl shadow-lg">
-            A
-          </div>
-        )}
-        <div className="h-8 w-8 rounded-full border-4 border-purple-500 border-t-transparent animate-spin" />
-        <p className="text-slate-400 text-sm tracking-wide">Loading ArogyaMai…</p>
+    <div
+      className="flex min-h-screen items-center justify-center overflow-hidden"
+      style={{
+        background: "linear-gradient(135deg, #1e3a8a 0%, #0f766e 55%, #15803d 100%)",
+      }}
+    >
+      {/* decorative glow orbs */}
+      <div className="pointer-events-none absolute -top-24 -left-24 h-96 w-96 rounded-full bg-white/10 blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-32 -right-16 h-[28rem] w-[28rem] rounded-full bg-teal-300/20 blur-3xl" />
+
+      <style>{`
+        @keyframes am-fade-up{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:translateY(0)}}
+        @keyframes am-dot{0%,80%,100%{transform:translateY(0);opacity:.4}40%{transform:translateY(-5px);opacity:1}}
+        @keyframes am-pulse{0%{transform:scale(.92);opacity:.45}70%{transform:scale(1.35);opacity:0}100%{transform:scale(1.35);opacity:0}}
+        .am-fade-up{animation:am-fade-up .7s cubic-bezier(.22,1,.36,1) both}
+        .am-dot{animation:am-dot 1.2s ease-in-out infinite}
+        .am-pulse{animation:am-pulse 2s ease-out infinite}
+      `}</style>
+
+      <div className="am-fade-up relative z-10 flex flex-col items-center gap-5">
+        {/* logo with pulsing halo */}
+        <div className="relative">
+          <span className="am-pulse absolute -inset-4 rounded-3xl bg-white/25" />
+          {brandLogo ? (
+            <div className="relative rounded-2xl bg-white px-8 py-6 shadow-2xl">
+              <img src={brandLogo} alt="ArogyaMai" className="h-16 w-auto max-w-[260px] object-contain" />
+            </div>
+          ) : (
+            <div className="relative flex h-16 w-16 items-center justify-center rounded-2xl bg-white text-3xl font-bold text-teal-700 shadow-2xl">A</div>
+          )}
+        </div>
+
+        {/* bouncing dots loader */}
+        <p className="flex items-center text-sm font-medium text-white/80">
+          Preparing your workspace
+          <span className="am-dot ml-2 inline-block h-1.5 w-1.5 rounded-full bg-white" />
+          <span className="am-dot ml-1 inline-block h-1.5 w-1.5 rounded-full bg-white" style={{ animationDelay: ".2s" }} />
+          <span className="am-dot ml-1 inline-block h-1.5 w-1.5 rounded-full bg-white" style={{ animationDelay: ".4s" }} />
+        </p>
+
+        <p className="text-xs text-white/50">© {year} ArogyaMai. Smarter Clinic Management.</p>
       </div>
     </div>
   )
