@@ -7,9 +7,12 @@ import { useRouter } from "next/navigation"
 export default function Home() {
   const router = useRouter()
   const [brandLogo, setBrandLogo] = useState("")
-  const [year] = useState(new Date().getFullYear())
+  const [year, setYear] = useState(2026) // Safe default
 
   useEffect(() => {
+    // Set year safely on the client side
+    setYear(new Date().getFullYear())
+
     const supabase = createClient()
 
     // Load brand logo for splash screen
