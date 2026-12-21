@@ -12,7 +12,7 @@ import {
   LogOut, LayoutDashboard, Users, Activity, Clock, Menu, Loader2, Camera,
   KeyRound, Eye, EyeOff, ChevronDown, ChevronRight, Mail, Palette, Check,
   UserCircle, MoreVertical, Stethoscope, FileText, CheckCircle2, XCircle,
-  User, AlertTriangle, Phone
+  User, AlertTriangle, Phone, Search
 } from "lucide-react"
 import { toast } from "sonner"
 import { THEME_PRESETS, SIDEBAR_PRESETS, getPalette, applyTheme, applySidebarTheme, type ThemeKey, type SidebarKey } from "@/lib/theme"
