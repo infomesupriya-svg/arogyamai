@@ -209,18 +209,15 @@ export default function CompounderDashboard() {
       const finalToken = formatToken(tokenNumber, clinicData.token_prefix || "")
 
       const { error } = await supabase.from("appointments").insert({
-        clinic_id: clinicId,
-        doctor_id: selectedDoctor,
-        patient_name: patientForm.name.trim(),
-        patient_phone: patientForm.phone.trim(),
-        patient_age: patientForm.age ? parseInt(patientForm.age) : null,
-        patient_gender: patientForm.gender,
-        complaint: patientForm.complaint.trim() || null,
-        token_number: finalToken,
-        status: "waiting",
-        booking_fee_paid: false,
-        created_at: new Date().toISOString(),
-      })
+      clinic_id: clinicId,
+      doctor_id: selectedDoctor,
+      patient_name: patientForm.name.trim(),
+      patient_phone: patientForm.phone.trim(),
+      token_number: finalToken,
+      status: "waiting",
+      booking_fee_paid: false,
+      created_at: new Date().toISOString(),
+    })
 
       if (error) throw error
 
