@@ -18,7 +18,7 @@ import { toast } from "sonner"
 import { THEME_PRESETS, SIDEBAR_PRESETS, getPalette, applyTheme, applySidebarTheme, type ThemeKey, type SidebarKey } from "@/lib/theme"
 import DarkModeToggle from "@/components/dark-mode-toggle"
 import BrandLoader from "@/components/brand-loader"
-import { getNextSequentialToken, formatToken, getTodayDateString } from "@/lib/token-utils"
+import { getTodayDateString } from "@/lib/token-utils"
 
 export default function DoctorDashboard() {
   const router = useRouter()
@@ -58,8 +58,6 @@ export default function DoctorDashboard() {
 
   const [appointments, setAppointments] = useState<any[]>([])
   const [searchQuery, setSearchQuery] = useState("")
-  const [addingWalkIn, setAddingWalkIn] = useState(false)
-  const [walkInForm, setWalkInForm] = useState({ name: "", phone: "", complaint: "" })
   const [prescriptionFor, setPrescriptionFor] = useState<any>(null)
   const [prescriptionText, setPrescriptionText] = useState("")
   const [savingRx, setSavingRx] = useState(false)
@@ -200,56 +198,20 @@ export default function DoctorDashboard() {
     else { setAttendance(newStatus); toast.success(newStatus === "arrived" ? "✅ Marked arrived" : "🚪 Marked left") }
   }
 
-  const handleAddWalkIn = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!clinicId || !doctorId) return
-    if (!walkInForm.name || !walkInForm.phone) { toast.error("Name and phone required"); return }
-    if (emergency) { toast.error("🚨 Queue paused"); return }
-
-    setAddingWalkIn(true)
-    const supabase = createClient()
-    try {
-      const todayStr = getTodayDateString()
-      const tokenNumber = await getNextSequentialToken(clinicId, doctorId, todayStr)
-      const finalToken = formatToken(tokenNumber, clinicData.token_prefix || "")
-
-      const { error } = await supabase.from("appointments").insert({
-  clinic_id: clinicId,
-  doctor_id: doctorId,
-  patient_name: walkInForm.name.trim(),
-  patient_phone: walkInForm.phone.trim(),
-  complaint: walkInForm.complaint.trim() || null,
-  token_number: tokenNumber, // ✅ FIX: Save just the number
-  status: "waiting",
-  booking_fee_paid: false,
-  created_at: new Date().toISOString(),
-})
-      if (error) throw error
-
-      toast.success(`✅ Walk-in added — Token: ${finalToken}`)
-      setWalkInForm({ name: "", phone: "", complaint: "" })
-      await loadData(supabase, clinicId, doctorId)
-    } catch (err: any) {
-      toast.error("Failed: " + (err?.message || "Unknown error"))
-    } finally {
-      setAddingWalkIn(false)
-    }
-  }
-
   const callNextPatient = async (appt: any) => {
-    if (!clinicId) return
+    if (!clinicId || !doctorId) return
     const supabase = createClient()
     const { error } = await supabase.from("appointments").update({ status: "in_consultation" }).eq("id", appt.id)
     if (error) toast.error("Failed")
-    else { toast.success(`Called ${appt.patient_name}`); await loadData(supabase, clinicId, doctorId!) }
+    else { toast.success(`Called ${appt.patient_name}`); await loadData(supabase, clinicId, doctorId) }
   }
 
   const completeConsultation = async (appt: any) => {
-    if (!clinicId) return
+    if (!clinicId || !doctorId) return
     const supabase = createClient()
     const { error } = await supabase.from("appointments").update({ status: "completed" }).eq("id", appt.id)
     if (error) toast.error("Failed")
-    else { toast.success("Consultation completed"); await loadData(supabase, clinicId, doctorId!) }
+    else { toast.success("Consultation completed"); await loadData(supabase, clinicId, doctorId) }
   }
 
   const savePrescription = async () => {
@@ -327,13 +289,13 @@ export default function DoctorDashboard() {
     return appointments.filter((a: any) =>
       (a.patient_name || "").toLowerCase().includes(q) ||
       (a.patient_phone || "").includes(q) ||
-      (a.token_number || "").toLowerCase().includes(q)
+      (String(a.token_number) || "").toLowerCase().includes(q)
     )
   }, [appointments, searchQuery])
 
   const queueStats = useMemo(() => ({
     total: appointments.length,
-    waiting: appointments.filter((a: any) => a.status === "waiting").length,
+    waiting: appointments.filter((a: any) => a.status === "waiting" || a.status === "booked").length,
     inConsult: appointments.filter((a: any) => a.status === "in_consultation").length,
     completed: appointments.filter((a: any) => a.status === "completed").length,
   }), [appointments])
@@ -493,67 +455,54 @@ export default function DoctorDashboard() {
                 </Button>
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                <Card className="lg:col-span-1 h-fit bg-[var(--bg-surface)] border-[var(--border-default)]">
-                  <CardHeader><CardTitle className="flex items-center gap-2"><User className="h-5 w-5" style={{ color: primaryText }} /> Add Walk-in</CardTitle></CardHeader>
-                  <CardContent>
-                    <form onSubmit={handleAddWalkIn} className="space-y-4">
-                      <div><label className="text-xs font-medium text-[var(--text-secondary)]">Patient Name *</label><Input value={walkInForm.name} onChange={e => setWalkInForm({ ...walkInForm, name: e.target.value })} placeholder="Full name" required disabled={emergency} /></div>
-                      <div><label className="text-xs font-medium text-[var(--text-secondary)]">Phone *</label><Input value={walkInForm.phone} onChange={e => setWalkInForm({ ...walkInForm, phone: e.target.value })} placeholder="+91 98765 43210" required disabled={emergency} /></div>
-                      <div><label className="text-xs font-medium text-[var(--text-secondary)]">Complaint</label><Textarea value={walkInForm.complaint} onChange={e => setWalkInForm({ ...walkInForm, complaint: e.target.value })} placeholder="e.g., Fever" rows={2} disabled={emergency} /></div>
-                      <Button type="submit" disabled={addingWalkIn || emergency} className="w-full text-white" style={{ backgroundColor: primaryBg }}>
-                        {addingWalkIn ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Adding...</> : <><User className="mr-2 h-4 w-4" /> Add Walk-in</>}
-                      </Button>
-                    </form>
-                  </CardContent>
-                </Card>
-
-                <Card className="lg:col-span-2 bg-[var(--bg-surface)] border-[var(--border-default)]">
-                  <CardHeader>
-                    <CardTitle className="flex items-center gap-2"><Stethoscope className="h-5 w-5" style={{ color: primaryText }} /> Patient Queue</CardTitle>
-                    <div className="relative mt-2">
-                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-tertiary)]" />
-                      <Input value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Search patients..." className="pl-9 h-9 text-sm" />
+              <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]">
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2"><Stethoscope className="h-5 w-5" style={{ color: primaryText }} /> Patient Queue</CardTitle>
+                  <div className="relative mt-2">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-tertiary)]" />
+                    <Input value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Search patients..." className="pl-9 h-9 text-sm" />
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  {filteredAppointments.length === 0 ? (
+                    <div className="text-center py-12 text-[var(--text-secondary)]">
+                      <Stethoscope className="h-12 w-12 mx-auto mb-3 opacity-30" />
+                      <p className="font-medium">No patients in your queue</p>
+                      <p className="text-xs mt-1">Patients added by the compounder will appear here</p>
                     </div>
-                  </CardHeader>
-                  <CardContent>
-                    {filteredAppointments.length === 0 ? (
-                      <div className="text-center py-12 text-[var(--text-secondary)]">
-                        <Stethoscope className="h-12 w-12 mx-auto mb-3 opacity-30" />
-                        <p className="font-medium">No patients in queue</p>
-                      </div>
-                    ) : (
-                      <div className="space-y-2 max-h-[600px] overflow-y-auto">
-                        {filteredAppointments.map((a: any) => (
-                          <div key={a.id} className={`p-4 rounded-lg border ${a.status === "in_consultation" ? "bg-orange-50 border-orange-200" : a.status === "completed" ? "bg-green-50 border-green-200 opacity-70" : "bg-[var(--bg-subtle)] border-[var(--border-subtle)]"}`}>
-                            <div className="flex items-start justify-between gap-3 mb-2">
-                              <div className="flex items-center gap-3 flex-1 min-w-0">
-                                <div className="h-12 w-12 rounded-full flex items-center justify-center font-bold text-lg flex-shrink-0" style={{ backgroundColor: primaryLight, color: primaryText }}>{a.token_number || "-"}</div>
-                                <div className="min-w-0 flex-1">
-                                  <p className="font-bold text-[var(--text-primary)] truncate">{a.patient_name}</p>
-                                  <p className="text-xs text-[var(--text-secondary)] truncate">📞 {a.patient_phone || "—"} {a.complaint && `• ${a.complaint}`}</p>
-                                </div>
+                  ) : (
+                    <div className="space-y-2 max-h-[600px] overflow-y-auto">
+                      {filteredAppointments.map((a: any) => (
+                        <div key={a.id} className={`p-4 rounded-lg border ${a.status === "in_consultation" ? "bg-orange-50 border-orange-200" : a.status === "completed" ? "bg-green-50 border-green-200 opacity-70" : "bg-[var(--bg-subtle)] border-[var(--border-subtle)]"}`}>
+                          <div className="flex items-start justify-between gap-3 mb-2">
+                            <div className="flex items-center gap-3 flex-1 min-w-0">
+                              <div className="h-12 w-12 rounded-full flex items-center justify-center font-bold text-lg flex-shrink-0" style={{ backgroundColor: primaryLight, color: primaryText }}>
+                                {clinicData.token_prefix ? `${clinicData.token_prefix}-${a.token_number}` : a.token_number}
                               </div>
-                              <Badge className={a.status === "completed" ? "bg-green-100 text-green-700" : a.status === "in_consultation" ? "bg-orange-100 text-orange-700" : "bg-blue-100 text-blue-700"}>{a.status.replace('_', ' ')}</Badge>
+                              <div className="min-w-0 flex-1">
+                                <p className="font-bold text-[var(--text-primary)] truncate">{a.patient_name}</p>
+                                <p className="text-xs text-[var(--text-secondary)] truncate">📞 {a.patient_phone || "—"} {a.complaint && `• ${a.complaint}`}</p>
+                              </div>
                             </div>
-                            <div className="flex gap-2 flex-wrap">
-                              {a.status === "waiting" && <Button size="sm" onClick={() => callNextPatient(a)} className="bg-orange-600 hover:bg-orange-700 text-white"><Phone className="mr-1 h-3 w-3" /> Call Patient</Button>}
-                              {a.status === "in_consultation" && <Button size="sm" onClick={() => { setPrescriptionFor(a); setPrescriptionText(a.prescription || "") }} className="bg-blue-600 hover:bg-blue-700 text-white"><FileText className="mr-1 h-3 w-3" /> Write Rx</Button>}
-                              {a.status === "in_consultation" && <Button size="sm" onClick={() => completeConsultation(a)} className="bg-green-600 hover:bg-green-700 text-white"><CheckCircle2 className="mr-1 h-3 w-3" /> Complete</Button>}
-                            </div>
+                            <Badge className={a.status === "completed" ? "bg-green-100 text-green-700" : a.status === "in_consultation" ? "bg-orange-100 text-orange-700" : "bg-blue-100 text-blue-700"}>{a.status.replace('_', ' ')}</Badge>
                           </div>
-                        ))}
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
-              </div>
+                          <div className="flex gap-2 flex-wrap">
+                            {a.status === "waiting" && <Button size="sm" onClick={() => callNextPatient(a)} className="bg-orange-600 hover:bg-orange-700 text-white"><Phone className="mr-1 h-3 w-3" /> Call Patient</Button>}
+                            {a.status === "in_consultation" && <Button size="sm" onClick={() => { setPrescriptionFor(a); setPrescriptionText(a.prescription || "") }} className="bg-blue-600 hover:bg-blue-700 text-white"><FileText className="mr-1 h-3 w-3" /> Write Rx</Button>}
+                            {a.status === "in_consultation" && <Button size="sm" onClick={() => completeConsultation(a)} className="bg-green-600 hover:bg-green-700 text-white"><CheckCircle2 className="mr-1 h-3 w-3" /> Complete</Button>}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
 
               {prescriptionFor && (
                 <Card className="bg-[var(--bg-surface)] border-2 border-[var(--border-default)]">
                   <CardHeader>
                     <CardTitle className="flex items-center justify-between">
-                      <span className="flex items-center gap-2"><FileText className="h-5 w-5" style={{ color: primaryText }} /> Prescription — {prescriptionFor.patient_name} ({prescriptionFor.token_number})</span>
+                      <span className="flex items-center gap-2"><FileText className="h-5 w-5" style={{ color: primaryText }} /> Prescription — {prescriptionFor.patient_name} ({clinicData.token_prefix ? `${clinicData.token_prefix}-${prescriptionFor.token_number}` : prescriptionFor.token_number})</span>
                       <Button variant="ghost" size="sm" onClick={() => { setPrescriptionFor(null); setPrescriptionText("") }}><XCircle className="h-4 w-4" /></Button>
                     </CardTitle>
                   </CardHeader>
@@ -578,7 +527,7 @@ export default function DoctorDashboard() {
                     {appointments.map((a: any) => (
                       <div key={a.id} className="flex items-center justify-between p-3 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-subtle)]">
                         <div className="flex items-center gap-3">
-                          <div className="h-10 w-10 rounded-full flex items-center justify-center font-bold text-sm" style={{ backgroundColor: primaryLight, color: primaryText }}>{a.token_number || "-"}</div>
+                          <div className="h-10 w-10 rounded-full flex items-center justify-center font-bold text-sm" style={{ backgroundColor: primaryLight, color: primaryText }}>{clinicData.token_prefix ? `${clinicData.token_prefix}-${a.token_number}` : a.token_number}</div>
                           <div>
                             <p className="font-medium text-[var(--text-primary)] text-sm">{a.patient_name}</p>
                             <p className="text-xs text-[var(--text-secondary)]">📞 {a.patient_phone || "—"} {a.complaint && `• ${a.complaint}`}</p>
