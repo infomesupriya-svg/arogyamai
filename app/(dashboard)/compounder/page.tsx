@@ -208,16 +208,19 @@ export default function CompounderDashboard() {
       const tokenNumber = await getNextSequentialToken(clinicId, selectedDoctor, todayStr)
       const finalToken = formatToken(tokenNumber, clinicData.token_prefix || "")
 
-      const { error } = await supabase.from("appointments").insert({
-      clinic_id: clinicId,
-      doctor_id: selectedDoctor,
-      patient_name: patientForm.name.trim(),
-      patient_phone: patientForm.phone.trim(),
-      token_number: finalToken,
-      status: "waiting",
-      booking_fee_paid: false,
-      created_at: new Date().toISOString(),
-    })
+      // ... inside handleAddPatient
+// We don't need finalToken for the database anymore
+
+const { error } = await supabase.from("appointments").insert({
+  clinic_id: clinicId,
+  doctor_id: selectedDoctor,
+  patient_name: patientForm.name.trim(),
+  patient_phone: patientForm.phone.trim(),
+  token_number: tokenNumber, // ✅ FIX: Save just the number (e.g., 2)
+  status: "waiting",
+  booking_fee_paid: false,
+  created_at: new Date().toISOString(),
+})
 
       if (error) throw error
 

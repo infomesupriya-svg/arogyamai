@@ -214,16 +214,16 @@ export default function DoctorDashboard() {
       const finalToken = formatToken(tokenNumber, clinicData.token_prefix || "")
 
       const { error } = await supabase.from("appointments").insert({
-        clinic_id: clinicId,
-        doctor_id: doctorId,
-        patient_name: walkInForm.name.trim(),
-        patient_phone: walkInForm.phone.trim(),
-        complaint: walkInForm.complaint.trim() || null,
-        token_number: finalToken,
-        status: "waiting",
-        booking_fee_paid: false,
-        created_at: new Date().toISOString(),
-      })
+  clinic_id: clinicId,
+  doctor_id: doctorId,
+  patient_name: walkInForm.name.trim(),
+  patient_phone: walkInForm.phone.trim(),
+  complaint: walkInForm.complaint.trim() || null,
+  token_number: tokenNumber, // ✅ FIX: Save just the number
+  status: "waiting",
+  booking_fee_paid: false,
+  created_at: new Date().toISOString(),
+})
       if (error) throw error
 
       toast.success(`✅ Walk-in added — Token: ${finalToken}`)
