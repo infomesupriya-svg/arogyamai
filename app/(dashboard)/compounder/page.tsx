@@ -12,7 +12,7 @@ import {
   LogOut, Users, Activity, Clock, Menu, Loader2, Camera,
   KeyRound, Eye, EyeOff, ChevronDown, ChevronRight, Mail, Palette, Check,
   UserCircle, MoreVertical, Plus, Search, AlertTriangle, User, Phone,
-  Calendar, FileText, Stethoscope
+  Calendar, FileText, Stethoscope, CalendarDays, Filter
 } from "lucide-react"
 import { toast } from "sonner"
 import { THEME_PRESETS, SIDEBAR_PRESETS, getPalette, applyTheme, applySidebarTheme, type ThemeKey, type SidebarKey } from "@/lib/theme"
@@ -27,10 +27,12 @@ const formatTime12 = (t: string) => {
   const [h, m] = t.split(":").map(Number)
   return `${h % 12 || 12}:${pad(m)} ${h >= 12 ? "PM" : "AM"}`
 }
+const formatDateDisplay = (d: Date) =>
+  d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })
 
 export default function CompounderDashboard() {
   const router = useRouter()
-  const [activeTab, setActiveTab] = useState<"queue" | "bookings" | "profile" | "password" | "theme">("queue")
+  const [activeTab, setActiveTab] = useState<"dashboard" | "bookings" | "profile" | "password" | "theme">("dashboard")
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [userMenu, setUserMenu] = useState(false)
   const [clinicId, setClinicId] = useState<string | null>(null)
@@ -63,15 +65,21 @@ export default function CompounderDashboard() {
 
   const [doctors, setDoctors] = useState<any[]>([])
   const [doctorStatus, setDoctorStatus] = useState<Record<string, { status: string; expected?: string }>>({})
+  const [doctorNextSchedule, setDoctorNextSchedule] = useState<Record<string, { date: string; time: string } | null>>({})
   const [rosters, setRosters] = useState<any[]>([])
-  const [appointments, setAppointments] = useState<any[]>([])
+  const [allAppointments, setAllAppointments] = useState<any[]>([]) // all bookings (for booking details)
+  const [todayAppointments, setTodayAppointments] = useState<any[]>([]) // today only (for dashboard)
   const [searchQuery, setSearchQuery] = useState("")
-  const [selectedDoctor, setSelectedDoctor] = useState<string>("")
-  const [queueDoctorFilter, setQueueDoctorFilter] = useState<string>("all")
+  const [selectedDoctor, setSelectedDoctor] = useState<string>("") // for add patient form
+  const [queueDoctorFilter, setQueueDoctorFilter] = useState<string>("all") // for dashboard queue
   const [addingPatient, setAddingPatient] = useState(false)
   const [patientForm, setPatientForm] = useState({
     name: "", phone: "", alt_phone: "", age: "", gender: "Male", complaint: "",
   })
+
+  // Booking Details filters
+  const [bookingDate, setBookingDate] = useState<string>(getTodayDateString())
+  const [bookingDoctorFilter, setBookingDoctorFilter] = useState<string>("all")
 
   const loadData = async (supabase: any, cId: string) => {
     try {
@@ -80,39 +88,54 @@ export default function CompounderDashboard() {
 
       const results = await Promise.allSettled([
         supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).gte("created_at", today.toISOString()).order("created_at", { ascending: true }),
+        supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).order("created_at", { ascending: false }).limit(500),
         supabase.from("clinics").select("*").eq("id", cId).single(),
         supabase.from("doctors").select("id, name, specialty, consultation_fee, profile_picture, user_id").eq("clinic_id", cId).eq("is_active", true).order("name"),
         supabase.from("doctor_daily_status").select("doctor_id, status").eq("clinic_id", cId).eq("date", todayStr),
-        supabase.from("roster").select("doctor_id, date, start_time").eq("clinic_id", cId).eq("date", todayStr),
+        supabase.from("roster").select("doctor_id, date, start_time").eq("clinic_id", cId).gte("date", todayStr).order("date", { ascending: true }),
       ])
-      const appts = results[0].status === 'fulfilled' ? results[0].value.data : []
-      const clinic = results[1].status === 'fulfilled' ? results[1].value.data : null
-      const docs = results[2].status === 'fulfilled' ? results[2].value.data : []
-      const statusData = results[3].status === 'fulfilled' ? results[3].value.data : []
-      const rosterData = results[4].status === 'fulfilled' ? results[4].value.data : []
+      const todayAppts = results[0].status === 'fulfilled' ? results[0].value.data : []
+      const allAppts = results[1].status === 'fulfilled' ? results[1].value.data : []
+      const clinic = results[2].status === 'fulfilled' ? results[2].value.data : null
+      const docs = results[3].status === 'fulfilled' ? results[3].value.data : []
+      const statusData = results[4].status === 'fulfilled' ? results[4].value.data : []
+      const rosterData = results[5].status === 'fulfilled' ? results[5].value.data : []
 
-      setAppointments(appts || [])
+      setTodayAppointments(todayAppts || [])
+      setAllAppointments(allAppts || [])
       setDoctors(docs || [])
       setRosters(rosterData || [])
 
-      // Build doctor status map
+      // Build doctor status map (today)
       const nowMins = new Date().getHours() * 60 + new Date().getMinutes()
       const statusMap: Record<string, { status: string; expected?: string }> = {}
+      const nextScheduleMap: Record<string, { date: string; time: string } | null> = {}
+
       docs.forEach((doc: any) => {
         const manual = statusData?.find((s: any) => s.doctor_id === doc.id)?.status
-        const roster = rosterData?.find((r: any) => r.doctor_id === doc.id)
+        const todayRoster = rosterData?.find((r: any) => r.doctor_id === doc.id && r.date === todayStr)
+
         if (manual === 'arrived') statusMap[doc.id] = { status: 'arrived' }
         else if (manual === 'left') statusMap[doc.id] = { status: 'left' }
-        else if (roster) {
-          const [sh, sm] = roster.start_time.split(':').map(Number)
+        else if (todayRoster) {
+          const [sh, sm] = todayRoster.start_time.split(':').map(Number)
           const startMins = sh * 60 + sm
-          if (nowMins < startMins) statusMap[doc.id] = { status: 'expected', expected: roster.start_time }
+          if (nowMins < startMins) statusMap[doc.id] = { status: 'expected', expected: todayRoster.start_time }
           else statusMap[doc.id] = { status: 'late' }
         } else {
           statusMap[doc.id] = { status: 'off-duty' }
         }
+
+        // Next upcoming roster (after today)
+        const upcoming = rosterData
+          ?.filter((r: any) => r.doctor_id === doc.id && r.date > todayStr)
+          .sort((a: any, b: any) => a.date.localeCompare(b.date))
+        nextScheduleMap[doc.id] = upcoming && upcoming.length > 0
+          ? { date: upcoming[0].date, time: upcoming[0].start_time }
+          : null
       })
       setDoctorStatus(statusMap)
+      setDoctorNextSchedule(nextScheduleMap)
 
       if (clinic) {
         setEmergency(!!clinic.emergency_mode)
@@ -159,11 +182,7 @@ export default function CompounderDashboard() {
 
       setCurrentUserId(user.id)
       setCurrentEmail(profile.email || "")
-      setMyProfile({
-        full_name: profile.full_name || "",
-        phone: profile.phone || "",
-        avatar_url: profile.avatar_url || "",
-      })
+      setMyProfile({ full_name: profile.full_name || "", phone: profile.phone || "", avatar_url: profile.avatar_url || "" })
       setClinicId(profile.clinic_id)
 
       const { data: platform } = await supabase.from("platform_settings").select("brand_logo_url").limit(1).single()
@@ -218,32 +237,24 @@ export default function CompounderDashboard() {
       const tokenNumber = await getNextSequentialToken(clinicId, selectedDoctor, todayStr)
 
       const insertData: any = {
-        clinic_id: clinicId,
-        doctor_id: selectedDoctor,
-        patient_name: patientForm.name.trim(),
-        patient_phone: patientForm.phone.trim(),
-        token_number: tokenNumber,
-        status: "waiting",
-        booking_fee_paid: false,
+        clinic_id: clinicId, doctor_id: selectedDoctor,
+        patient_name: patientForm.name.trim(), patient_phone: patientForm.phone.trim(),
+        token_number: tokenNumber, status: "waiting", booking_fee_paid: false,
         created_at: new Date().toISOString(),
       }
-      // Add alt_phone only if column exists (safe optional)
       if (patientForm.alt_phone?.trim()) insertData.patient_phone_alt = patientForm.alt_phone.trim()
       if (patientForm.complaint?.trim()) insertData.complaint = patientForm.complaint.trim()
 
       const { error } = await supabase.from("appointments").insert(insertData)
-      if (error) {
-        // If alt_phone or complaint column doesn't exist, retry without them
-        if (error.message.includes("column")) {
-          const { error: retryErr } = await supabase.from("appointments").insert({
-            clinic_id: clinicId, doctor_id: selectedDoctor,
-            patient_name: patientForm.name.trim(), patient_phone: patientForm.phone.trim(),
-            token_number: tokenNumber, status: "waiting", booking_fee_paid: false,
-            created_at: new Date().toISOString(),
-          })
-          if (retryErr) throw retryErr
-        } else throw error
-      }
+      if (error && error.message.includes("column")) {
+        const { error: retryErr } = await supabase.from("appointments").insert({
+          clinic_id: clinicId, doctor_id: selectedDoctor,
+          patient_name: patientForm.name.trim(), patient_phone: patientForm.phone.trim(),
+          token_number: tokenNumber, status: "waiting", booking_fee_paid: false,
+          created_at: new Date().toISOString(),
+        })
+        if (retryErr) throw retryErr
+      } else if (error) throw error
 
       toast.success(`✅ Patient added — Token: ${formatToken(tokenNumber, clinicData.token_prefix)}`)
       setPatientForm({ name: "", phone: "", alt_phone: "", age: "", gender: "Male", complaint: "" })
@@ -311,19 +322,20 @@ export default function CompounderDashboard() {
 
   const handleLogout = async () => { setUserMenu(false); const supabase = createClient(); await supabase.auth.signOut(); router.push("/login") }
 
-  const getDoctorStatusLabel = (docId: string) => {
+  const getDoctorStatusInfo = (docId: string) => {
     const s = doctorStatus[docId]
-    if (!s) return { label: "", color: "text-slate-400", icon: "⚪" }
-    if (s.status === 'arrived') return { label: "Present", color: "text-green-600", icon: "🟢" }
-    if (s.status === 'left') return { label: "Left", color: "text-red-600", icon: "🔴" }
-    if (s.status === 'expected') return { label: `Expected ${formatTime12(s.expected || "")}`, color: "text-amber-600", icon: "🟡" }
-    if (s.status === 'late') return { label: "Late", color: "text-red-600", icon: "🔴" }
-    return { label: "Off Duty", color: "text-slate-400", icon: "⚪" }
+    if (!s) return { label: "—", color: "text-slate-400", bg: "bg-slate-100", icon: "⚪" }
+    if (s.status === 'arrived') return { label: "Present", color: "text-green-700", bg: "bg-green-100", icon: "🟢" }
+    if (s.status === 'left') return { label: "Left", color: "text-red-700", bg: "bg-red-100", icon: "🔴" }
+    if (s.status === 'expected') return { label: `Expected ${formatTime12(s.expected || "")}`, color: "text-amber-700", bg: "bg-amber-100", icon: "🟡" }
+    if (s.status === 'late') return { label: "Late", color: "text-red-700", bg: "bg-red-100", icon: "🔴" }
+    return { label: "Off Duty", color: "text-slate-500", bg: "bg-slate-100", icon: "⚪" }
   }
 
-  const filteredAppointments = useMemo(() => {
+  // Dashboard queue: today's patients filtered by selected doctor
+  const filteredDashboardQueue = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
-    let filtered = appointments
+    let filtered = todayAppointments
     if (queueDoctorFilter !== "all") filtered = filtered.filter((a: any) => a.doctor_id === queueDoctorFilter)
     if (q) filtered = filtered.filter((a: any) =>
       (a.patient_name || "").toLowerCase().includes(q) ||
@@ -331,14 +343,28 @@ export default function CompounderDashboard() {
       (String(a.token_number) || "").toLowerCase().includes(q)
     )
     return filtered
-  }, [appointments, searchQuery, queueDoctorFilter])
+  }, [todayAppointments, searchQuery, queueDoctorFilter])
 
-  const queueStats = useMemo(() => ({
-    total: appointments.length,
-    waiting: appointments.filter((a: any) => a.status === "waiting" || a.status === "booked").length,
-    inConsult: appointments.filter((a: any) => a.status === "in_consultation").length,
-    completed: appointments.filter((a: any) => a.status === "completed").length,
-  }), [appointments])
+  // Booking Details: filtered by date + doctor
+  const filteredBookings = useMemo(() => {
+    let filtered = allAppointments
+    if (bookingDate) {
+      filtered = filtered.filter((a: any) => {
+        const d = new Date(a.created_at)
+        const key = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+        return key === bookingDate
+      })
+    }
+    if (bookingDoctorFilter !== "all") filtered = filtered.filter((a: any) => a.doctor_id === bookingDoctorFilter)
+    return filtered
+  }, [allAppointments, bookingDate, bookingDoctorFilter])
+
+  const dashboardStats = useMemo(() => ({
+    total: todayAppointments.length,
+    waiting: todayAppointments.filter((a: any) => a.status === "waiting" || a.status === "booked").length,
+    inConsult: todayAppointments.filter((a: any) => a.status === "in_consultation").length,
+    completed: todayAppointments.filter((a: any) => a.status === "completed").length,
+  }), [todayAppointments])
 
   const compounderPalette = getPalette(clinicData.compounder_theme as ThemeKey)
   const primaryBg = compounderPalette.primary
@@ -347,8 +373,8 @@ export default function CompounderDashboard() {
   const primaryLight = compounderPalette.primaryLight
 
   const navItems = [
-    { id: "queue", label: "Patient Queue", icon: Users },
-    { id: "bookings", label: "Today's Bookings", icon: FileText },
+    { id: "dashboard", label: "Dashboard", icon: Activity },
+    { id: "bookings", label: "Booking Details", icon: FileText },
   ] as const
 
   const settingsChildren = [
@@ -463,7 +489,7 @@ export default function CompounderDashboard() {
             </button>
             <div>
               <h2 className="text-lg md:text-xl font-bold text-[var(--text-primary)]">
-                {activeTab === "queue" ? "Patient Queue" : activeTab === "bookings" ? "Today's Bookings" : activeTab === "profile" ? "My Profile" : activeTab === "password" ? "Change Password" : "Theme Colors"}
+                {activeTab === "dashboard" ? "Dashboard" : activeTab === "bookings" ? "Booking Details" : activeTab === "profile" ? "My Profile" : activeTab === "password" ? "Change Password" : "Theme Colors"}
               </h2>
               {clinicData.name && <p className="text-xs md:text-sm font-semibold flex items-center gap-1 mt-0.5" style={{ color: primaryText }}>{clinicData.name}</p>}
             </div>
@@ -475,19 +501,65 @@ export default function CompounderDashboard() {
         </header>
 
         <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6 md:space-y-8">
-          {activeTab === "queue" && (
+
+          {/* ═══════════════════════════════════════════════════════
+              DASHBOARD TAB
+          ═══════════════════════════════════════════════════════ */}
+          {activeTab === "dashboard" && (
             <>
+              {/* Stats */}
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
-                <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]"><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-[var(--text-primary)]">{queueStats.total}</div><p className="text-xs text-[var(--text-secondary)] mt-1">Total Today</p></CardContent></Card>
-                <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]"><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-blue-600">{queueStats.waiting}</div><p className="text-xs text-[var(--text-secondary)] mt-1">Waiting</p></CardContent></Card>
-                <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]"><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-orange-600">{queueStats.inConsult}</div><p className="text-xs text-[var(--text-secondary)] mt-1">In Consult</p></CardContent></Card>
-                <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]"><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-green-600">{queueStats.completed}</div><p className="text-xs text-[var(--text-secondary)] mt-1">Completed</p></CardContent></Card>
+                <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]"><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-[var(--text-primary)]">{dashboardStats.total}</div><p className="text-xs text-[var(--text-secondary)] mt-1">Total Today</p></CardContent></Card>
+                <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]"><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-blue-600">{dashboardStats.waiting}</div><p className="text-xs text-[var(--text-secondary)] mt-1">Waiting</p></CardContent></Card>
+                <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]"><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-orange-600">{dashboardStats.inConsult}</div><p className="text-xs text-[var(--text-secondary)] mt-1">In Consult</p></CardContent></Card>
+                <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]"><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-green-600">{dashboardStats.completed}</div><p className="text-xs text-[var(--text-secondary)] mt-1">Completed</p></CardContent></Card>
               </div>
 
+              {/* Doctor Status Strip — narrow horizontal cards */}
+              <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]">
+                <CardHeader className="pb-3">
+                  <CardTitle className="flex items-center gap-2 text-base"><Stethoscope className="h-4 w-4" style={{ color: primaryText }} /> Doctor Status Today</CardTitle>
+                  <CardDescription className="text-xs">Live status + next scheduled date</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  {doctors.length === 0 ? (
+                    <p className="text-center text-[var(--text-secondary)] py-4">No doctors configured.</p>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
+                      {doctors.map((doc: any) => {
+                        const st = getDoctorStatusInfo(doc.id)
+                        const next = doctorNextSchedule[doc.id]
+                        return (
+                          <div key={doc.id} className="flex items-center gap-3 p-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] hover:shadow-sm transition-shadow">
+                            <div className={`h-10 w-10 rounded-full flex items-center justify-center text-lg flex-shrink-0 ${st.bg}`}>
+                              {st.icon}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="font-semibold text-sm text-[var(--text-primary)] truncate">{doc.name}</p>
+                              <p className="text-[11px] text-[var(--text-secondary)] truncate">{doc.specialty || "General"}</p>
+                              <div className="flex items-center gap-1 mt-1">
+                                <Badge className={`${st.bg} ${st.color} text-[10px] px-1.5 py-0`}>{st.label}</Badge>
+                              </div>
+                              {next && (
+                                <p className="text-[10px] text-[var(--text-tertiary)] mt-1 flex items-center gap-1">
+                                  <CalendarDays className="h-2.5 w-2.5" />
+                                  Next: {formatDateDisplay(new Date(next.date))} · {formatTime12(next.time)}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+
+              {/* Add Patient + Queue */}
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <Card className="lg:col-span-1 h-fit bg-[var(--bg-surface)] border-[var(--border-default)]">
                   <CardHeader>
-                    <CardTitle className="flex items-center gap-2"><Plus className="h-5 w-5" style={{ color: primaryText }} /> Add New Patient</CardTitle>
+                    <CardTitle className="flex items-center gap-2 text-base"><Plus className="h-5 w-5" style={{ color: primaryText }} /> Add New Patient</CardTitle>
                     {emergency && <p className="text-xs text-red-600 flex items-center gap-1 mt-1"><AlertTriangle className="h-3 w-3" /> Queue is paused</p>}
                   </CardHeader>
                   <CardContent>
@@ -498,7 +570,7 @@ export default function CompounderDashboard() {
                           className="w-full border border-[var(--border-default)] rounded-md px-3 py-2 text-sm bg-[var(--bg-surface)] text-[var(--text-primary)] disabled:bg-[var(--bg-subtle)]">
                           <option value="">-- Choose Doctor --</option>
                           {doctors.map((doc: any) => {
-                            const st = getDoctorStatusLabel(doc.id)
+                            const st = getDoctorStatusInfo(doc.id)
                             return (
                               <option key={doc.id} value={doc.id}>
                                 {st.icon} {doc.name} {doc.specialty ? `(${doc.specialty})` : ""} — {st.label}
@@ -545,23 +617,24 @@ export default function CompounderDashboard() {
 
                 <Card className="lg:col-span-2 bg-[var(--bg-surface)] border-[var(--border-default)]">
                   <CardHeader>
-                    <CardTitle className="flex items-center gap-2"><Users className="h-5 w-5" style={{ color: primaryText }} /> Live Queue</CardTitle>
+                    <CardTitle className="flex items-center gap-2 text-base"><Users className="h-5 w-5" style={{ color: primaryText }} /> Today's Patient Queue</CardTitle>
                     {/* Doctor filter tabs */}
                     <div className="flex gap-2 mt-3 overflow-x-auto pb-1">
                       <button onClick={() => setQueueDoctorFilter("all")}
                         className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all ${queueDoctorFilter === "all" ? "text-white shadow-sm" : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"}`}
                         style={queueDoctorFilter === "all" ? { backgroundColor: primaryBg } : undefined}>
-                        All ({appointments.length})
+                        All Doctors ({todayAppointments.length})
                       </button>
                       {doctors.map((doc: any) => {
-                        const count = appointments.filter((a: any) => a.doctor_id === doc.id).length
+                        const count = todayAppointments.filter((a: any) => a.doctor_id === doc.id).length
                         if (count === 0 && queueDoctorFilter !== doc.id) return null
                         const isActive = queueDoctorFilter === doc.id
+                        const st = getDoctorStatusInfo(doc.id)
                         return (
                           <button key={doc.id} onClick={() => setQueueDoctorFilter(doc.id)}
                             className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all ${isActive ? "text-white shadow-sm" : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"}`}
                             style={isActive ? { backgroundColor: primaryBg } : undefined}>
-                            {getDoctorStatusLabel(doc.id).icon} {doc.name.split(' ').slice(0, 2).join(' ')} ({count})
+                            {st.icon} {doc.name.split(' ').slice(0, 2).join(' ')} ({count})
                           </button>
                         )
                       })}
@@ -572,7 +645,7 @@ export default function CompounderDashboard() {
                     </div>
                   </CardHeader>
                   <CardContent>
-                    {filteredAppointments.length === 0 ? (
+                    {filteredDashboardQueue.length === 0 ? (
                       <div className="text-center py-12 text-[var(--text-secondary)]">
                         <Users className="h-12 w-12 mx-auto mb-3 opacity-30" />
                         <p className="font-medium">{searchQuery ? "No patients match your search" : "No patients in queue yet"}</p>
@@ -580,7 +653,7 @@ export default function CompounderDashboard() {
                       </div>
                     ) : (
                       <div className="space-y-2 max-h-[600px] overflow-y-auto">
-                        {filteredAppointments.map((a: any) => {
+                        {filteredDashboardQueue.map((a: any) => {
                           const statusColors: Record<string, string> = {
                             waiting: "bg-blue-100 text-blue-700",
                             booked: "bg-blue-100 text-blue-700",
@@ -615,21 +688,53 @@ export default function CompounderDashboard() {
             </>
           )}
 
+          {/* ═══════════════════════════════════════════════════════
+              BOOKING DETAILS TAB
+          ═══════════════════════════════════════════════════════ */}
           {activeTab === "bookings" && (
             <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]">
               <CardHeader>
-                <CardTitle className="flex items-center gap-2"><FileText className="h-5 w-5" style={{ color: primaryText }} /> Today's Bookings</CardTitle>
-                <CardDescription className="text-[var(--text-secondary)]">{appointments.length} patients registered today</CardDescription>
-                <div className="relative mt-2">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-tertiary)]" />
-                  <Input value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Search bookings..." className="pl-9 h-9 text-sm" />
+                <CardTitle className="flex items-center gap-2 text-base"><FileText className="h-5 w-5" style={{ color: primaryText }} /> Booking Details</CardTitle>
+                <CardDescription className="text-[var(--text-secondary)]">Filter bookings by date and doctor</CardDescription>
+
+                {/* Filters */}
+                <div className="flex flex-col sm:flex-row gap-3 mt-4 p-4 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-subtle)]">
+                  <div className="flex-1">
+                    <label className="text-xs font-medium text-[var(--text-secondary)] mb-1 flex items-center gap-1"><Calendar className="h-3 w-3" /> Date</label>
+                    <Input type="date" value={bookingDate} onChange={e => setBookingDate(e.target.value)} className="h-9" />
+                  </div>
+                  <div className="flex-1">
+                    <label className="text-xs font-medium text-[var(--text-secondary)] mb-1 flex items-center gap-1"><Filter className="h-3 w-3" /> Doctor</label>
+                    <select value={bookingDoctorFilter} onChange={e => setBookingDoctorFilter(e.target.value)}
+                      className="w-full h-9 border border-[var(--border-default)] rounded-md px-3 text-sm bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                      <option value="all">All Doctors ({filteredBookings.length})</option>
+                      {doctors.map((doc: any) => {
+                        const count = allAppointments.filter((a: any) => {
+                          const d = new Date(a.created_at)
+                          const key = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+                          return key === bookingDate && a.doctor_id === doc.id
+                        }).length
+                        return (
+                          <option key={doc.id} value={doc.id}>{doc.name} ({count})</option>
+                        )
+                      })}
+                    </select>
+                  </div>
+                  <div className="flex-1">
+                    <label className="text-xs font-medium text-[var(--text-secondary)] mb-1 flex items-center gap-1"><Search className="h-3 w-3" /> Search</label>
+                    <div className="relative">
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-tertiary)]" />
+                      <Input value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Name, phone, token..." className="pl-9 h-9 text-sm" />
+                    </div>
+                  </div>
                 </div>
               </CardHeader>
               <CardContent>
-                {appointments.length === 0 ? (
+                {filteredBookings.length === 0 ? (
                   <div className="text-center py-12 text-[var(--text-secondary)]">
                     <FileText className="h-12 w-12 mx-auto mb-3 opacity-30" />
-                    <p className="font-medium">No bookings today</p>
+                    <p className="font-medium">No bookings found</p>
+                    <p className="text-xs mt-1">Try a different date or doctor filter</p>
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
@@ -642,29 +747,41 @@ export default function CompounderDashboard() {
                           <th className="py-2 px-3">Alt Phone</th>
                           <th className="py-2 px-3">Doctor</th>
                           <th className="py-2 px-3">Status</th>
+                          <th className="py-2 px-3">Date</th>
                           <th className="py-2 px-3">Time</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {filteredAppointments.map((a: any) => (
-                          <tr key={a.id} className="border-b border-[var(--border-subtle)] hover:bg-[var(--bg-subtle)]">
-                            <td className="py-2 px-3 font-bold" style={{ color: primaryText }}>
-                              {clinicData.token_prefix ? `${clinicData.token_prefix}-${a.token_number}` : a.token_number}
-                            </td>
-                            <td className="py-2 px-3 font-medium text-[var(--text-primary)]">{a.patient_name}</td>
-                            <td className="py-2 px-3 text-[var(--text-secondary)]">📞 {a.patient_phone || "—"}</td>
-                            <td className="py-2 px-3 text-[var(--text-secondary)]">{a.patient_phone_alt ? `📱 ${a.patient_phone_alt}` : "—"}</td>
-                            <td className="py-2 px-3 text-[var(--text-secondary)]">🩺 {a.doctors?.name || "—"}</td>
-                            <td className="py-2 px-3">
-                              <Badge className={a.status === "completed" ? "bg-green-100 text-green-700" : a.status === "in_consultation" ? "bg-orange-100 text-orange-700" : "bg-blue-100 text-blue-700"}>
-                                {a.status.replace('_', ' ')}
-                              </Badge>
-                            </td>
-                            <td className="py-2 px-3 text-xs text-[var(--text-tertiary)]">
-                              {new Date(a.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                            </td>
-                          </tr>
-                        ))}
+                        {filteredBookings
+                          .filter((a: any) => {
+                            const q = searchQuery.trim().toLowerCase()
+                            if (!q) return true
+                            return (a.patient_name || "").toLowerCase().includes(q) ||
+                              (a.patient_phone || "").includes(q) ||
+                              (String(a.token_number) || "").toLowerCase().includes(q)
+                          })
+                          .map((a: any) => (
+                            <tr key={a.id} className="border-b border-[var(--border-subtle)] hover:bg-[var(--bg-subtle)]">
+                              <td className="py-2 px-3 font-bold" style={{ color: primaryText }}>
+                                {clinicData.token_prefix ? `${clinicData.token_prefix}-${a.token_number}` : a.token_number}
+                              </td>
+                              <td className="py-2 px-3 font-medium text-[var(--text-primary)]">{a.patient_name}</td>
+                              <td className="py-2 px-3 text-[var(--text-secondary)]">📞 {a.patient_phone || "—"}</td>
+                              <td className="py-2 px-3 text-[var(--text-secondary)]">{a.patient_phone_alt ? `📱 ${a.patient_phone_alt}` : "—"}</td>
+                              <td className="py-2 px-3 text-[var(--text-secondary)]">🩺 {a.doctors?.name || "—"}</td>
+                              <td className="py-2 px-3">
+                                <Badge className={a.status === "completed" ? "bg-green-100 text-green-700" : a.status === "in_consultation" ? "bg-orange-100 text-orange-700" : "bg-blue-100 text-blue-700"}>
+                                  {a.status.replace('_', ' ')}
+                                </Badge>
+                              </td>
+                              <td className="py-2 px-3 text-xs text-[var(--text-tertiary)]">
+                                {new Date(a.created_at).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}
+                              </td>
+                              <td className="py-2 px-3 text-xs text-[var(--text-tertiary)]">
+                                {new Date(a.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                              </td>
+                            </tr>
+                          ))}
                       </tbody>
                     </table>
                   </div>
@@ -673,6 +790,9 @@ export default function CompounderDashboard() {
             </Card>
           )}
 
+          {/* ═══════════════════════════════════════════════════════
+              SETTINGS TABS
+          ═══════════════════════════════════════════════════════ */}
           {activeTab === "profile" && (
             <div className="max-w-2xl mx-auto">
               <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]">
