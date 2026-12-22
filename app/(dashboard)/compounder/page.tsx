@@ -9,10 +9,10 @@ import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import {
-  LogOut, LayoutDashboard, Users, Activity, Clock, Menu, XCircle, Search,
-  Phone, Info, CheckCircle2, Loader2, Camera, Upload, Trash2, User,
+  LogOut, Users, Activity, Clock, Menu, Loader2, Camera,
   KeyRound, Eye, EyeOff, ChevronDown, ChevronRight, Mail, Palette, Check,
-  UserCircle, MoreVertical, Plus, Stethoscope, FileText, Bell, AlertTriangle
+  UserCircle, MoreVertical, Plus, Search, AlertTriangle, User, Phone,
+  Calendar, FileText, Stethoscope
 } from "lucide-react"
 import { toast } from "sonner"
 import { THEME_PRESETS, SIDEBAR_PRESETS, getPalette, applyTheme, applySidebarTheme, type ThemeKey, type SidebarKey } from "@/lib/theme"
@@ -20,9 +20,17 @@ import DarkModeToggle from "@/components/dark-mode-toggle"
 import BrandLoader from "@/components/brand-loader"
 import { getNextSequentialToken, formatToken, getTodayDateString } from "@/lib/token-utils"
 
+const pad = (n: number) => String(n).padStart(2, "0")
+const localDateKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+const formatTime12 = (t: string) => {
+  if (!t) return ""
+  const [h, m] = t.split(":").map(Number)
+  return `${h % 12 || 12}:${pad(m)} ${h >= 12 ? "PM" : "AM"}`
+}
+
 export default function CompounderDashboard() {
   const router = useRouter()
-  const [activeTab, setActiveTab] = useState<"queue" | "patients" | "profile" | "password" | "theme">("queue")
+  const [activeTab, setActiveTab] = useState<"queue" | "bookings" | "profile" | "password" | "theme">("queue")
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [userMenu, setUserMenu] = useState(false)
   const [clinicId, setClinicId] = useState<string | null>(null)
@@ -41,7 +49,6 @@ export default function CompounderDashboard() {
   })
   const [themeCompounder, setThemeCompounder] = useState<ThemeKey>("purple")
   const [sidebarCompounder, setSidebarCompounder] = useState<SidebarKey>("slate")
-  const [customCompounderHex, setCustomCompounderHex] = useState("#7c3aed")
   const [savingTheme, setSavingTheme] = useState(false)
 
   const [myProfile, setMyProfile] = useState({ full_name: "", phone: "", avatar_url: "" })
@@ -55,28 +62,57 @@ export default function CompounderDashboard() {
   const [showConfirmPass, setShowConfirmPass] = useState(false)
 
   const [doctors, setDoctors] = useState<any[]>([])
+  const [doctorStatus, setDoctorStatus] = useState<Record<string, { status: string; expected?: string }>>({})
+  const [rosters, setRosters] = useState<any[]>([])
   const [appointments, setAppointments] = useState<any[]>([])
   const [searchQuery, setSearchQuery] = useState("")
   const [selectedDoctor, setSelectedDoctor] = useState<string>("")
+  const [queueDoctorFilter, setQueueDoctorFilter] = useState<string>("all")
   const [addingPatient, setAddingPatient] = useState(false)
   const [patientForm, setPatientForm] = useState({
-    name: "", phone: "", age: "", gender: "Male", complaint: "",
+    name: "", phone: "", alt_phone: "", age: "", gender: "Male", complaint: "",
   })
 
   const loadData = async (supabase: any, cId: string) => {
     try {
       const today = new Date(); today.setHours(0, 0, 0, 0)
+      const todayStr = localDateKey(today)
+
       const results = await Promise.allSettled([
         supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).gte("created_at", today.toISOString()).order("created_at", { ascending: true }),
         supabase.from("clinics").select("*").eq("id", cId).single(),
         supabase.from("doctors").select("id, name, specialty, consultation_fee, profile_picture, user_id").eq("clinic_id", cId).eq("is_active", true).order("name"),
+        supabase.from("doctor_daily_status").select("doctor_id, status").eq("clinic_id", cId).eq("date", todayStr),
+        supabase.from("roster").select("doctor_id, date, start_time").eq("clinic_id", cId).eq("date", todayStr),
       ])
       const appts = results[0].status === 'fulfilled' ? results[0].value.data : []
       const clinic = results[1].status === 'fulfilled' ? results[1].value.data : null
       const docs = results[2].status === 'fulfilled' ? results[2].value.data : []
+      const statusData = results[3].status === 'fulfilled' ? results[3].value.data : []
+      const rosterData = results[4].status === 'fulfilled' ? results[4].value.data : []
 
       setAppointments(appts || [])
       setDoctors(docs || [])
+      setRosters(rosterData || [])
+
+      // Build doctor status map
+      const nowMins = new Date().getHours() * 60 + new Date().getMinutes()
+      const statusMap: Record<string, { status: string; expected?: string }> = {}
+      docs.forEach((doc: any) => {
+        const manual = statusData?.find((s: any) => s.doctor_id === doc.id)?.status
+        const roster = rosterData?.find((r: any) => r.doctor_id === doc.id)
+        if (manual === 'arrived') statusMap[doc.id] = { status: 'arrived' }
+        else if (manual === 'left') statusMap[doc.id] = { status: 'left' }
+        else if (roster) {
+          const [sh, sm] = roster.start_time.split(':').map(Number)
+          const startMins = sh * 60 + sm
+          if (nowMins < startMins) statusMap[doc.id] = { status: 'expected', expected: roster.start_time }
+          else statusMap[doc.id] = { status: 'late' }
+        } else {
+          statusMap[doc.id] = { status: 'off-duty' }
+        }
+      })
+      setDoctorStatus(statusMap)
 
       if (clinic) {
         setEmergency(!!clinic.emergency_mode)
@@ -104,7 +140,7 @@ export default function CompounderDashboard() {
   useEffect(() => {
     const supabase = createClient()
     let cancelled = false
-    let ch1: any = null, ch2: any = null, ch3: any = null, clockInterval: any = null
+    let ch1: any = null, ch2: any = null, ch3: any = null, ch4: any = null, clockInterval: any = null
 
     const setup = async () => {
       const { data: { user } } = await supabase.auth.getUser()
@@ -130,11 +166,7 @@ export default function CompounderDashboard() {
       })
       setClinicId(profile.clinic_id)
 
-      const { data: platform } = await supabase
-        .from("platform_settings")
-        .select("brand_logo_url")
-        .limit(1)
-        .single()
+      const { data: platform } = await supabase.from("platform_settings").select("brand_logo_url").limit(1).single()
       if (platform?.brand_logo_url) setBrandLogo(platform.brand_logo_url)
 
       await loadData(supabase, profile.clinic_id)
@@ -143,89 +175,78 @@ export default function CompounderDashboard() {
       ch1 = supabase.channel(`appts-live-comp-${user.id}`)
         .on("postgres_changes", { event: "*", schema: "public", table: "appointments", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id))
         .subscribe()
-
       ch2 = supabase.channel(`clinic-live-comp-${user.id}`)
         .on("postgres_changes", { event: "UPDATE", schema: "public", table: "clinics", filter: `id=eq.${profile.clinic_id}` }, (payload: any) => {
           const cTheme = payload.new.compounder_theme || "purple"
           const cSide = payload.new.compounder_sidebar_theme || "slate"
           setEmergency(!!payload.new.emergency_mode)
-          setClinicData(prev => ({
-            ...prev,
-            name: payload.new.name,
-            address: payload.new.address,
-            token_prefix: payload.new.token_prefix,
-            logo_url: payload.new.logo_url || "",
-            require_booking_fee: payload.new.require_booking_fee !== false,
-            is_transactional: payload.new.is_transactional !== false,
-            compounder_theme: cTheme,
-            compounder_sidebar_theme: cSide,
-          }))
+          setClinicData(prev => ({ ...prev, name: payload.new.name, address: payload.new.address, token_prefix: payload.new.token_prefix, logo_url: payload.new.logo_url || "", require_booking_fee: payload.new.require_booking_fee !== false, is_transactional: payload.new.is_transactional !== false, compounder_theme: cTheme, compounder_sidebar_theme: cSide }))
           setThemeCompounder(cTheme as ThemeKey)
           setSidebarCompounder(cSide as SidebarKey)
-          applyTheme(getPalette(cTheme))
-          applySidebarTheme(cSide as SidebarKey)
-        })
+          applyTheme(getPalette(cTheme)); applySidebarTheme(cSide as SidebarKey)
+        }).subscribe()
+      ch3 = supabase.channel(`status-live-comp-${user.id}`)
+        .on("postgres_changes", { event: "*", schema: "public", table: "doctor_daily_status", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id))
         .subscribe()
-
-      ch3 = supabase.channel(`profiles-live-comp-${user.id}`)
-        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "profiles", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id))
+      ch4 = supabase.channel(`roster-live-comp-${user.id}`)
+        .on("postgres_changes", { event: "*", schema: "public", table: "roster", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id))
         .subscribe()
 
       clockInterval = setInterval(() => loadData(supabase, profile.clinic_id), 60000)
     }
-
     setup()
     return () => {
       cancelled = true
       if (ch1) supabase.removeChannel(ch1)
       if (ch2) supabase.removeChannel(ch2)
       if (ch3) supabase.removeChannel(ch3)
+      if (ch4) supabase.removeChannel(ch4)
       if (clockInterval) clearInterval(clockInterval)
     }
   }, [router])
 
   const handleAddPatient = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!clinicId || !selectedDoctor) {
-      toast.error("Please select a doctor first")
-      return
-    }
-    if (!patientForm.name || !patientForm.phone) {
-      toast.error("Name and phone are required")
-      return
-    }
-    if (emergency) {
-      toast.error("🚨 Queue is paused in emergency mode")
-      return
-    }
+    if (!clinicId || !selectedDoctor) { toast.error("Please select a doctor first"); return }
+    if (!patientForm.name || !patientForm.phone) { toast.error("Name and phone are required"); return }
+    if (emergency) { toast.error("🚨 Queue is paused in emergency mode"); return }
 
     setAddingPatient(true)
     const supabase = createClient()
-
     try {
-      // 🔒 Atomic sequential token generation (race-condition proof)
       const todayStr = getTodayDateString()
       const tokenNumber = await getNextSequentialToken(clinicId, selectedDoctor, todayStr)
-      const finalToken = formatToken(tokenNumber, clinicData.token_prefix || "")
 
-      // ... inside handleAddPatient
-// We don't need finalToken for the database anymore
+      const insertData: any = {
+        clinic_id: clinicId,
+        doctor_id: selectedDoctor,
+        patient_name: patientForm.name.trim(),
+        patient_phone: patientForm.phone.trim(),
+        token_number: tokenNumber,
+        status: "waiting",
+        booking_fee_paid: false,
+        created_at: new Date().toISOString(),
+      }
+      // Add alt_phone only if column exists (safe optional)
+      if (patientForm.alt_phone?.trim()) insertData.patient_phone_alt = patientForm.alt_phone.trim()
+      if (patientForm.complaint?.trim()) insertData.complaint = patientForm.complaint.trim()
 
-const { error } = await supabase.from("appointments").insert({
-  clinic_id: clinicId,
-  doctor_id: selectedDoctor,
-  patient_name: patientForm.name.trim(),
-  patient_phone: patientForm.phone.trim(),
-  token_number: tokenNumber, // ✅ FIX: Save just the number (e.g., 2)
-  status: "waiting",
-  booking_fee_paid: false,
-  created_at: new Date().toISOString(),
-})
+      const { error } = await supabase.from("appointments").insert(insertData)
+      if (error) {
+        // If alt_phone or complaint column doesn't exist, retry without them
+        if (error.message.includes("column")) {
+          const { error: retryErr } = await supabase.from("appointments").insert({
+            clinic_id: clinicId, doctor_id: selectedDoctor,
+            patient_name: patientForm.name.trim(), patient_phone: patientForm.phone.trim(),
+            token_number: tokenNumber, status: "waiting", booking_fee_paid: false,
+            created_at: new Date().toISOString(),
+          })
+          if (retryErr) throw retryErr
+        } else throw error
+      }
 
-      if (error) throw error
-
-      toast.success(`✅ Patient added — Token: ${finalToken}`)
-      setPatientForm({ name: "", phone: "", age: "", gender: "Male", complaint: "" })
+      toast.success(`✅ Patient added — Token: ${formatToken(tokenNumber, clinicData.token_prefix)}`)
+      setPatientForm({ name: "", phone: "", alt_phone: "", age: "", gender: "Male", complaint: "" })
       await loadData(supabase, clinicId)
     } catch (err: any) {
       toast.error("Failed to add patient: " + (err?.message || "Unknown error"))
@@ -239,7 +260,6 @@ const { error } = await supabase.from("appointments").insert({
     if (!file || !currentUserId) return
     if (!file.type.startsWith('image/')) { toast.error("Select an image"); return }
     if (file.size > 5 * 1024 * 1024) { toast.error("Max 5MB"); return }
-
     setUploadingPic(true)
     try {
       const supabase = createClient()
@@ -252,11 +272,8 @@ const { error } = await supabase.from("appointments").insert({
       if (dbErr) throw dbErr
       setMyProfile(prev => ({ ...prev, avatar_url: publicUrl }))
       toast.success("Profile picture updated")
-    } catch (err: any) {
-      toast.error("Upload failed: " + (err?.message || "Unknown error"))
-    } finally {
-      setUploadingPic(false)
-      if (fileInputRef.current) fileInputRef.current.value = ""
+    } catch (err: any) { toast.error("Upload failed: " + (err?.message || "Unknown error")) } finally {
+      setUploadingPic(false); if (fileInputRef.current) fileInputRef.current.value = ""
     }
   }
 
@@ -264,10 +281,7 @@ const { error } = await supabase.from("appointments").insert({
     if (!currentUserId) return
     setSavingProfile(true)
     const supabase = createClient()
-    const { error } = await supabase.from("profiles").update({
-      full_name: myProfile.full_name,
-      phone: myProfile.phone,
-    }).eq("id", currentUserId)
+    const { error } = await supabase.from("profiles").update({ full_name: myProfile.full_name, phone: myProfile.phone }).eq("id", currentUserId)
     if (error) toast.error("Save failed: " + error.message)
     else toast.success("Profile saved")
     setSavingProfile(false)
@@ -275,12 +289,8 @@ const { error } = await supabase.from("appointments").insert({
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
-      toast.error("Passwords do not match"); return
-    }
-    if (passwordForm.newPassword.length < 6) {
-      toast.error("Min 6 characters"); return
-    }
+    if (passwordForm.newPassword !== passwordForm.confirmPassword) { toast.error("Passwords do not match"); return }
+    if (passwordForm.newPassword.length < 6) { toast.error("Min 6 characters"); return }
     setChangingPassword(true)
     const supabase = createClient()
     const { error } = await supabase.auth.updateUser({ password: passwordForm.newPassword })
@@ -293,31 +303,35 @@ const { error } = await supabase.from("appointments").insert({
     if (!clinicId) return
     setSavingTheme(true)
     const supabase = createClient()
-    const { error } = await supabase.from("clinics").update({
-      compounder_theme: themeCompounder,
-      compounder_sidebar_theme: sidebarCompounder,
-    }).eq("id", clinicId)
+    const { error } = await supabase.from("clinics").update({ compounder_theme: themeCompounder, compounder_sidebar_theme: sidebarCompounder }).eq("id", clinicId)
     if (error) toast.error("Failed to save theme")
     else { toast.success("🎨 Theme updated"); applyTheme(getPalette(themeCompounder)); applySidebarTheme(sidebarCompounder) }
     setSavingTheme(false)
   }
 
-  const handleLogout = async () => {
-    setUserMenu(false)
-    const supabase = createClient()
-    await supabase.auth.signOut()
-    router.push("/login")
+  const handleLogout = async () => { setUserMenu(false); const supabase = createClient(); await supabase.auth.signOut(); router.push("/login") }
+
+  const getDoctorStatusLabel = (docId: string) => {
+    const s = doctorStatus[docId]
+    if (!s) return { label: "", color: "text-slate-400", icon: "⚪" }
+    if (s.status === 'arrived') return { label: "Present", color: "text-green-600", icon: "🟢" }
+    if (s.status === 'left') return { label: "Left", color: "text-red-600", icon: "🔴" }
+    if (s.status === 'expected') return { label: `Expected ${formatTime12(s.expected || "")}`, color: "text-amber-600", icon: "🟡" }
+    if (s.status === 'late') return { label: "Late", color: "text-red-600", icon: "🔴" }
+    return { label: "Off Duty", color: "text-slate-400", icon: "⚪" }
   }
 
   const filteredAppointments = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
-    if (!q) return appointments
-    return appointments.filter((a: any) =>
+    let filtered = appointments
+    if (queueDoctorFilter !== "all") filtered = filtered.filter((a: any) => a.doctor_id === queueDoctorFilter)
+    if (q) filtered = filtered.filter((a: any) =>
       (a.patient_name || "").toLowerCase().includes(q) ||
       (a.patient_phone || "").includes(q) ||
-      (a.token_number || "").toLowerCase().includes(q)
+      (String(a.token_number) || "").toLowerCase().includes(q)
     )
-  }, [appointments, searchQuery])
+    return filtered
+  }, [appointments, searchQuery, queueDoctorFilter])
 
   const queueStats = useMemo(() => ({
     total: appointments.length,
@@ -331,11 +345,10 @@ const { error } = await supabase.from("appointments").insert({
   const primaryHover = compounderPalette.primaryHover
   const primaryText = compounderPalette.primaryText
   const primaryLight = compounderPalette.primaryLight
-  const primaryBorder = compounderPalette.primaryBorder
 
   const navItems = [
     { id: "queue", label: "Patient Queue", icon: Users },
-    { id: "patients", label: "Today's Patients", icon: Activity },
+    { id: "bookings", label: "Today's Bookings", icon: FileText },
   ] as const
 
   const settingsChildren = [
@@ -400,9 +413,7 @@ const { error } = await supabase.from("appointments").insert({
                 {settingsChildren.map(child => (
                   <button key={child.id} onClick={() => { setActiveTab(child.id as any); setSidebarOpen(false) }}
                     className="w-full flex items-center gap-3 px-4 py-2 rounded-lg text-sm font-medium transition-colors hover:text-white"
-                    style={activeTab === child.id ? { backgroundColor: primaryBg, color: '#fff' } : { color: 'var(--theme-sidebar-muted)', backgroundColor: 'transparent' }}
-                    onMouseEnter={(e) => { if (activeTab !== child.id) (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--theme-sidebar-hover)' }}
-                    onMouseLeave={(e) => { if (activeTab !== child.id) (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent' }}>
+                    style={activeTab === child.id ? { backgroundColor: primaryBg, color: '#fff' } : { color: 'var(--theme-sidebar-muted)', backgroundColor: 'transparent' }}>
                     <child.icon className="h-4 w-4" /> {child.label}
                   </button>
                 ))}
@@ -447,13 +458,12 @@ const { error } = await supabase.from("appointments").insert({
         <header className="bg-[var(--bg-surface)] border-b border-[var(--border-default)] px-4 md:px-8 py-3 md:py-4 flex justify-between items-center sticky top-0 z-30 shadow-sm">
           <div className="flex items-center gap-3">
             <button onClick={() => { if (window.innerWidth < 768) setSidebarOpen(!sidebarOpen); else setSidebarVisible(!sidebarVisible) }}
-              className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-default)] transition-all"
-              style={{ color: primaryText }}>
+              className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-default)] transition-all" style={{ color: primaryText }}>
               <Menu className="h-5 w-5" /><span className="text-xs font-semibold hidden sm:inline">{sidebarVisible ? "Hide Menu" : "Show Menu"}</span>
             </button>
             <div>
               <h2 className="text-lg md:text-xl font-bold text-[var(--text-primary)]">
-                {activeTab === "queue" ? "Patient Queue" : activeTab === "patients" ? "Today's Patients" : activeTab === "profile" ? "My Profile" : activeTab === "password" ? "Change Password" : "Theme Colors"}
+                {activeTab === "queue" ? "Patient Queue" : activeTab === "bookings" ? "Today's Bookings" : activeTab === "profile" ? "My Profile" : activeTab === "password" ? "Change Password" : "Theme Colors"}
               </h2>
               {clinicData.name && <p className="text-xs md:text-sm font-semibold flex items-center gap-1 mt-0.5" style={{ color: primaryText }}>{clinicData.name}</p>}
             </div>
@@ -481,15 +491,20 @@ const { error } = await supabase.from("appointments").insert({
                     {emergency && <p className="text-xs text-red-600 flex items-center gap-1 mt-1"><AlertTriangle className="h-3 w-3" /> Queue is paused</p>}
                   </CardHeader>
                   <CardContent>
-                    <form onSubmit={handleAddPatient} className="space-y-4">
+                    <form onSubmit={handleAddPatient} className="space-y-3">
                       <div>
                         <label className="text-xs font-medium text-[var(--text-secondary)]">Select Doctor *</label>
                         <select value={selectedDoctor} onChange={e => setSelectedDoctor(e.target.value)} required disabled={emergency}
                           className="w-full border border-[var(--border-default)] rounded-md px-3 py-2 text-sm bg-[var(--bg-surface)] text-[var(--text-primary)] disabled:bg-[var(--bg-subtle)]">
                           <option value="">-- Choose Doctor --</option>
-                          {doctors.map((doc: any) => (
-                            <option key={doc.id} value={doc.id}>{doc.name} {doc.specialty ? `(${doc.specialty})` : ""}</option>
-                          ))}
+                          {doctors.map((doc: any) => {
+                            const st = getDoctorStatusLabel(doc.id)
+                            return (
+                              <option key={doc.id} value={doc.id}>
+                                {st.icon} {doc.name} {doc.specialty ? `(${doc.specialty})` : ""} — {st.label}
+                              </option>
+                            )
+                          })}
                         </select>
                       </div>
                       <div>
@@ -499,6 +514,10 @@ const { error } = await supabase.from("appointments").insert({
                       <div>
                         <label className="text-xs font-medium text-[var(--text-secondary)]">Phone Number *</label>
                         <Input value={patientForm.phone} onChange={e => setPatientForm({ ...patientForm, phone: e.target.value })} placeholder="+91 98765 43210" required disabled={emergency} />
+                      </div>
+                      <div>
+                        <label className="text-xs font-medium text-[var(--text-secondary)]">Alternative Phone</label>
+                        <Input value={patientForm.alt_phone} onChange={e => setPatientForm({ ...patientForm, alt_phone: e.target.value })} placeholder="+91 98765 00000 (optional)" disabled={emergency} />
                       </div>
                       <div className="grid grid-cols-2 gap-2">
                         <div>
@@ -527,6 +546,26 @@ const { error } = await supabase.from("appointments").insert({
                 <Card className="lg:col-span-2 bg-[var(--bg-surface)] border-[var(--border-default)]">
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2"><Users className="h-5 w-5" style={{ color: primaryText }} /> Live Queue</CardTitle>
+                    {/* Doctor filter tabs */}
+                    <div className="flex gap-2 mt-3 overflow-x-auto pb-1">
+                      <button onClick={() => setQueueDoctorFilter("all")}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all ${queueDoctorFilter === "all" ? "text-white shadow-sm" : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"}`}
+                        style={queueDoctorFilter === "all" ? { backgroundColor: primaryBg } : undefined}>
+                        All ({appointments.length})
+                      </button>
+                      {doctors.map((doc: any) => {
+                        const count = appointments.filter((a: any) => a.doctor_id === doc.id).length
+                        if (count === 0 && queueDoctorFilter !== doc.id) return null
+                        const isActive = queueDoctorFilter === doc.id
+                        return (
+                          <button key={doc.id} onClick={() => setQueueDoctorFilter(doc.id)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all ${isActive ? "text-white shadow-sm" : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"}`}
+                            style={isActive ? { backgroundColor: primaryBg } : undefined}>
+                            {getDoctorStatusLabel(doc.id).icon} {doc.name.split(' ').slice(0, 2).join(' ')} ({count})
+                          </button>
+                        )
+                      })}
+                    </div>
                     <div className="relative mt-2">
                       <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-tertiary)]" />
                       <Input value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Search by name, phone, or token..." className="pl-9 h-9 text-sm" />
@@ -544,6 +583,7 @@ const { error } = await supabase.from("appointments").insert({
                         {filteredAppointments.map((a: any) => {
                           const statusColors: Record<string, string> = {
                             waiting: "bg-blue-100 text-blue-700",
+                            booked: "bg-blue-100 text-blue-700",
                             in_consultation: "bg-orange-100 text-orange-700",
                             completed: "bg-green-100 text-green-700",
                             cancelled: "bg-red-100 text-red-700",
@@ -552,19 +592,18 @@ const { error } = await supabase.from("appointments").insert({
                             <div key={a.id} className="flex items-center justify-between p-3 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-subtle)] gap-2">
                               <div className="flex items-center gap-3 flex-1 min-w-0">
                                 <div className="h-10 w-10 rounded-full flex items-center justify-center font-bold text-sm flex-shrink-0" style={{ backgroundColor: primaryLight, color: primaryText }}>
-                                  {a.token_number || "-"}
+                                  {clinicData.token_prefix ? `${clinicData.token_prefix}-${a.token_number}` : a.token_number}
                                 </div>
                                 <div className="flex-1 min-w-0">
                                   <p className="font-medium text-[var(--text-primary)] text-sm truncate">{a.patient_name}</p>
                                   <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)] mt-0.5 flex-wrap">
-                                    {a.patient_phone && <span className="flex items-center gap-1">📞 {a.patient_phone}</span>}
+                                    <span className="flex items-center gap-1">📞 {a.patient_phone}</span>
+                                    {a.patient_phone_alt && <span className="flex items-center gap-1">📱 {a.patient_phone_alt}</span>}
                                     {a.doctors?.name && <span style={{ color: primaryText }}>• 🩺 {a.doctors.name}</span>}
                                   </div>
                                 </div>
                               </div>
-                              <div className="flex items-center gap-2 flex-shrink-0">
-                                <Badge className={statusColors[a.status] || "bg-slate-100 text-slate-700"}>{a.status.replace('_', ' ')}</Badge>
-                              </div>
+                              <Badge className={statusColors[a.status] || "bg-slate-100 text-slate-700"}>{a.status.replace('_', ' ')}</Badge>
                             </div>
                           )
                         })}
@@ -576,31 +615,58 @@ const { error } = await supabase.from("appointments").insert({
             </>
           )}
 
-          {activeTab === "patients" && (
+          {activeTab === "bookings" && (
             <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]">
               <CardHeader>
-                <CardTitle className="flex items-center gap-2"><Activity className="h-5 w-5" style={{ color: primaryText }} /> Today's Patients</CardTitle>
-                <CardDescription className="text-[var(--text-secondary)]">All patients registered today ({appointments.length} total)</CardDescription>
+                <CardTitle className="flex items-center gap-2"><FileText className="h-5 w-5" style={{ color: primaryText }} /> Today's Bookings</CardTitle>
+                <CardDescription className="text-[var(--text-secondary)]">{appointments.length} patients registered today</CardDescription>
+                <div className="relative mt-2">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-tertiary)]" />
+                  <Input value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Search bookings..." className="pl-9 h-9 text-sm" />
+                </div>
               </CardHeader>
               <CardContent>
                 {appointments.length === 0 ? (
-                  <p className="text-center text-[var(--text-secondary)] py-12">No patients today.</p>
+                  <div className="text-center py-12 text-[var(--text-secondary)]">
+                    <FileText className="h-12 w-12 mx-auto mb-3 opacity-30" />
+                    <p className="font-medium">No bookings today</p>
+                  </div>
                 ) : (
-                  <div className="space-y-2">
-                    {appointments.map((a: any) => (
-                      <div key={a.id} className="flex items-center justify-between p-3 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-subtle)]">
-                        <div className="flex items-center gap-3">
-                          <div className="h-10 w-10 rounded-full flex items-center justify-center font-bold text-sm" style={{ backgroundColor: primaryLight, color: primaryText }}>{a.token_number || "-"}</div>
-                          <div>
-                            <p className="font-medium text-[var(--text-primary)] text-sm">{a.patient_name}</p>
-                            <p className="text-xs text-[var(--text-secondary)]">📞 {a.patient_phone || "—"} • 🩺 {a.doctors?.name || "—"}</p>
-                          </div>
-                        </div>
-                        <Badge className={a.status === "completed" ? "bg-green-100 text-green-700" : a.status === "in_consultation" ? "bg-orange-100 text-orange-700" : "bg-blue-100 text-blue-700"}>
-                          {a.status}
-                        </Badge>
-                      </div>
-                    ))}
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="border-b border-[var(--border-default)] text-left text-xs text-[var(--text-secondary)]">
+                          <th className="py-2 px-3">Token</th>
+                          <th className="py-2 px-3">Patient</th>
+                          <th className="py-2 px-3">Phone</th>
+                          <th className="py-2 px-3">Alt Phone</th>
+                          <th className="py-2 px-3">Doctor</th>
+                          <th className="py-2 px-3">Status</th>
+                          <th className="py-2 px-3">Time</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredAppointments.map((a: any) => (
+                          <tr key={a.id} className="border-b border-[var(--border-subtle)] hover:bg-[var(--bg-subtle)]">
+                            <td className="py-2 px-3 font-bold" style={{ color: primaryText }}>
+                              {clinicData.token_prefix ? `${clinicData.token_prefix}-${a.token_number}` : a.token_number}
+                            </td>
+                            <td className="py-2 px-3 font-medium text-[var(--text-primary)]">{a.patient_name}</td>
+                            <td className="py-2 px-3 text-[var(--text-secondary)]">📞 {a.patient_phone || "—"}</td>
+                            <td className="py-2 px-3 text-[var(--text-secondary)]">{a.patient_phone_alt ? `📱 ${a.patient_phone_alt}` : "—"}</td>
+                            <td className="py-2 px-3 text-[var(--text-secondary)]">🩺 {a.doctors?.name || "—"}</td>
+                            <td className="py-2 px-3">
+                              <Badge className={a.status === "completed" ? "bg-green-100 text-green-700" : a.status === "in_consultation" ? "bg-orange-100 text-orange-700" : "bg-blue-100 text-blue-700"}>
+                                {a.status.replace('_', ' ')}
+                              </Badge>
+                            </td>
+                            <td className="py-2 px-3 text-xs text-[var(--text-tertiary)]">
+                              {new Date(a.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 )}
               </CardContent>
@@ -657,9 +723,7 @@ const { error } = await supabase.from("appointments").insert({
                       </div>
                       {passwordForm.confirmPassword && passwordForm.newPassword !== passwordForm.confirmPassword && <p className="text-xs text-red-600 mt-1.5">Passwords do not match</p>}
                     </div>
-                    <Button type="submit" disabled={changingPassword || passwordForm.newPassword !== passwordForm.confirmPassword || passwordForm.newPassword.length < 6} className="text-white" style={{ backgroundColor: primaryBg }}>
-                      {changingPassword ? "Changing..." : "Change Password"}
-                    </Button>
+                    <Button type="submit" disabled={changingPassword || passwordForm.newPassword !== passwordForm.confirmPassword || passwordForm.newPassword.length < 6} className="text-white" style={{ backgroundColor: primaryBg }}>{changingPassword ? "Changing..." : "Change Password"}</Button>
                   </form>
                 </CardContent>
               </Card>
@@ -687,7 +751,7 @@ const { error } = await supabase.from("appointments").insert({
                     </div>
                   </div>
                   <div className="flex items-center justify-between pt-4 border-t border-[var(--border-subtle)]">
-                    <p className="text-xs text-[var(--text-secondary)]">Changes apply instantly to your dashboard.</p>
+                    <p className="text-xs text-[var(--text-secondary)]">Changes apply instantly.</p>
                     <Button onClick={handleSaveTheme} disabled={savingTheme} className="text-white" style={{ backgroundColor: primaryBg }}>{savingTheme ? "Saving..." : "Save Theme"}</Button>
                   </div>
                 </CardContent>
