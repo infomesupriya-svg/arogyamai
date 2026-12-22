@@ -77,103 +77,97 @@ export default function CompounderDashboard() {
   const [patientForm, setPatientForm] = useState({
     name: "", phone: "", alt_phone: "", age: "", gender: "Male", complaint: "",
   })
-  const [bookingDate, setBookingDate] = useState<string>("")
   const [appointmentDate, setAppointmentDate] = useState<string>("")
   const [availableDoctors, setAvailableDoctors] = useState<any[]>([])
   const [offDutyDoctors, setOffDutyDoctors] = useState<any[]>([])
+  const [bookingDate, setBookingDate] = useState<string>("")
   const [bookingDoctorFilter, setBookingDoctorFilter] = useState<string>("all")
   const [actionLoading, setActionLoading] = useState<string | null>(null)
 
   const loadData = async (supabase: any, cId: string) => {
-  try {
-    const today = new Date(); today.setHours(0, 0, 0, 0)
-    const todayStr = localDateKey(today)
+    try {
+      const today = new Date(); today.setHours(0, 0, 0, 0)
+      const todayStr = localDateKey(today)
 
-    // ✅ Calculate today's date range
-    const todayStart = new Date(today)
-    const tomorrowStart = new Date(today)
-    tomorrowStart.setDate(tomorrowStart.getDate() + 1)
+      const results = await Promise.allSettled([
+        // Query 1: TODAY's appointments only (by appointment_date)
+        supabase.from("appointments").select("*, doctors(name)")
+          .eq("clinic_id", cId)
+          .eq("appointment_date", todayStr)
+          .order("created_at", { ascending: true }),
+        // Query 2: All appointments (for Booking Details)
+        supabase.from("appointments").select("*, doctors(name)")
+          .eq("clinic_id", cId).order("created_at", { ascending: false }).limit(500),
+        supabase.from("clinics").select("*").eq("id", cId).single(),
+        supabase.from("doctors").select("id, name, specialty, consultation_fee, profile_picture, user_id")
+          .eq("clinic_id", cId).eq("is_active", true).order("name"),
+        supabase.from("doctor_daily_status").select("doctor_id, status")
+          .eq("clinic_id", cId).eq("date", todayStr),
+        supabase.from("roster").select("doctor_id, date, start_time")
+          .eq("clinic_id", cId).gte("date", todayStr).order("date", { ascending: true }),
+      ])
+      const todayAppts = results[0].status === 'fulfilled' ? results[0].value.data : []
+      const allAppts = results[1].status === 'fulfilled' ? results[1].value.data : []
+      const clinic = results[2].status === 'fulfilled' ? results[2].value.data : null
+      const docs = results[3].status === 'fulfilled' ? results[3].value.data : []
+      const statusData = results[4].status === 'fulfilled' ? results[4].value.data : []
+      const rosterData = results[5].status === 'fulfilled' ? results[5].value.data : []
 
-    const results = await Promise.allSettled([
-      // Query 1: TODAY only (not future bookings)
-      supabase.from("appointments").select("*, doctors(name)")
-        .eq("clinic_id", cId)
-        .gte("created_at", todayStart.toISOString())
-        .lt("created_at", tomorrowStart.toISOString())
-        .order("created_at", { ascending: true }),
-      // Query 2: all recent (for Booking Details)
-      supabase.from("appointments").select("*, doctors(name)")
-        .eq("clinic_id", cId).order("created_at", { ascending: false }).limit(500),
-      supabase.from("clinics").select("*").eq("id", cId).single(),
-      supabase.from("doctors").select("id, name, specialty, consultation_fee, profile_picture, user_id")
-        .eq("clinic_id", cId).eq("is_active", true).order("name"),
-      supabase.from("doctor_daily_status").select("doctor_id, status")
-        .eq("clinic_id", cId).eq("date", todayStr),
-      supabase.from("roster").select("doctor_id, date, start_time")
-        .eq("clinic_id", cId).gte("date", todayStr).order("date", { ascending: true }),
-    ])
-    const todayAppts = results[0].status === 'fulfilled' ? results[0].value.data : []
-    const allAppts = results[1].status === 'fulfilled' ? results[1].value.data : []
-    const clinic = results[2].status === 'fulfilled' ? results[2].value.data : null
-    const docs = results[3].status === 'fulfilled' ? results[3].value.data : []
-    const statusData = results[4].status === 'fulfilled' ? results[4].value.data : []
-    const rosterData = results[5].status === 'fulfilled' ? results[5].value.data : []
+      setTodayAppointments(todayAppts || [])
+      setAllAppointments(allAppts || [])
+      setDoctors(docs || [])
+      setRosters(rosterData || [])
 
-    setTodayAppointments(todayAppts || [])
-    setAllAppointments(allAppts || [])
-    setDoctors(docs || [])
-    setRosters(rosterData || [])
+      const nowMins = new Date().getHours() * 60 + new Date().getMinutes()
+      const statusMap: Record<string, { status: string; expected?: string }> = {}
+      const nextScheduleMap: Record<string, { date: string; time: string } | null> = {}
 
-    const nowMins = new Date().getHours() * 60 + new Date().getMinutes()
-    const statusMap: Record<string, { status: string; expected?: string }> = {}
-    const nextScheduleMap: Record<string, { date: string; time: string } | null> = {}
+      docs.forEach((doc: any) => {
+        const manual = statusData?.find((s: any) => s.doctor_id === doc.id)?.status
+        const todayRoster = rosterData?.find((r: any) => r.doctor_id === doc.id && r.date === todayStr)
 
-    docs.forEach((doc: any) => {
-      const manual = statusData?.find((s: any) => s.doctor_id === doc.id)?.status
-      const todayRoster = rosterData?.find((r: any) => r.doctor_id === doc.id && r.date === todayStr)
+        if (manual === 'arrived') statusMap[doc.id] = { status: 'arrived' }
+        else if (manual === 'left') statusMap[doc.id] = { status: 'left' }
+        else if (todayRoster) {
+          const [sh, sm] = todayRoster.start_time.split(':').map(Number)
+          const startMins = sh * 60 + sm
+          if (nowMins < startMins) statusMap[doc.id] = { status: 'expected', expected: todayRoster.start_time }
+          else statusMap[doc.id] = { status: 'late' }
+        } else {
+          statusMap[doc.id] = { status: 'off-duty' }
+        }
 
-      if (manual === 'arrived') statusMap[doc.id] = { status: 'arrived' }
-      else if (manual === 'left') statusMap[doc.id] = { status: 'left' }
-      else if (todayRoster) {
-        const [sh, sm] = todayRoster.start_time.split(':').map(Number)
-        const startMins = sh * 60 + sm
-        if (nowMins < startMins) statusMap[doc.id] = { status: 'expected', expected: todayRoster.start_time }
-        else statusMap[doc.id] = { status: 'late' }
-      } else {
-        statusMap[doc.id] = { status: 'off-duty' }
-      }
-
-      const upcoming = rosterData?.filter((r: any) => r.doctor_id === doc.id && r.date > todayStr)
-        .sort((a: any, b: any) => a.date.localeCompare(b.date))
-      nextScheduleMap[doc.id] = upcoming && upcoming.length > 0
-        ? { date: upcoming[0].date, time: upcoming[0].start_time }
-        : null
-    })
-    setDoctorStatus(statusMap)
-    setDoctorNextSchedule(nextScheduleMap)
-
-    if (clinic) {
-      setEmergency(!!clinic.emergency_mode)
-      const cTheme = clinic.compounder_theme || "purple"
-      const cSide = clinic.compounder_sidebar_theme || "slate"
-      setClinicData({
-        name: clinic.name || "", address: clinic.address || "",
-        token_prefix: clinic.token_prefix || "A", logo_url: clinic.logo_url || "",
-        require_booking_fee: clinic.require_booking_fee !== false,
-        is_transactional: clinic.is_transactional !== false,
-        compounder_theme: cTheme, compounder_sidebar_theme: cSide,
+        const upcoming = rosterData?.filter((r: any) => r.doctor_id === doc.id && r.date > todayStr)
+          .sort((a: any, b: any) => a.date.localeCompare(b.date))
+        nextScheduleMap[doc.id] = upcoming && upcoming.length > 0
+          ? { date: upcoming[0].date, time: upcoming[0].start_time }
+          : null
       })
-      setThemeCompounder(cTheme as ThemeKey)
-      setSidebarCompounder(cSide as SidebarKey)
-      applyTheme(getPalette(cTheme))
-      applySidebarTheme(cSide as SidebarKey)
+      setDoctorStatus(statusMap)
+      setDoctorNextSchedule(nextScheduleMap)
+
+      if (clinic) {
+        setEmergency(!!clinic.emergency_mode)
+        const cTheme = clinic.compounder_theme || "purple"
+        const cSide = clinic.compounder_sidebar_theme || "slate"
+        setClinicData({
+          name: clinic.name || "", address: clinic.address || "",
+          token_prefix: clinic.token_prefix || "A", logo_url: clinic.logo_url || "",
+          require_booking_fee: clinic.require_booking_fee !== false,
+          is_transactional: clinic.is_transactional !== false,
+          compounder_theme: cTheme, compounder_sidebar_theme: cSide,
+        })
+        setThemeCompounder(cTheme as ThemeKey)
+        setSidebarCompounder(cSide as SidebarKey)
+        applyTheme(getPalette(cTheme))
+        applySidebarTheme(cSide as SidebarKey)
+      }
+    } catch (error) {
+      console.error("❌ loadData error:", error)
+    } finally {
+      setLoading(false)
     }
-  } catch (error) {
-    console.error("❌ loadData error:", error)
-  } finally {
-    setLoading(false)
   }
-}
 
   useEffect(() => {
     const supabase = createClient()
@@ -201,14 +195,15 @@ export default function CompounderDashboard() {
       setClinicId(profile.clinic_id)
       setBookingDate(getTodayDateString())
       setAppointmentDate(getTodayDateString())
-      // Initial availability check for today
-      setTimeout(() => checkDoctorAvailability(getTodayDateString()), 100)
 
       const { data: platform } = await supabase.from("platform_settings").select("brand_logo_url").limit(1).single()
       if (platform?.brand_logo_url) setBrandLogo(platform.brand_logo_url)
 
       await loadData(supabase, profile.clinic_id)
       if (cancelled) return
+
+      // Initial doctor availability check for today
+      setTimeout(() => checkDoctorAvailability(getTodayDateString()), 200)
 
       ch1 = supabase.channel(`appts-live-comp-${user.id}`)
         .on("postgres_changes", { event: "*", schema: "public", table: "appointments", filter: `clinic_id=eq.${profile.clinic_id}` }, () => loadData(supabase, profile.clinic_id))
@@ -244,6 +239,30 @@ export default function CompounderDashboard() {
   }, [router])
 
   // ═══════════════════════════════════════════════════════
+  // DOCTOR AVAILABILITY CHECK
+  // ═══════════════════════════════════════════════════════
+
+  const checkDoctorAvailability = async (selectedDate: string) => {
+    if (!clinicId || !selectedDate) return
+    const supabase = createClient()
+    const { data: rosterData, error } = await supabase
+      .from("roster")
+      .select("doctor_id, date, start_time")
+      .eq("clinic_id", clinicId)
+      .eq("date", selectedDate)
+    if (error) { console.error("Failed to fetch roster:", error); return }
+    const scheduledDoctorIds = new Set(rosterData?.map((r: any) => r.doctor_id) || [])
+    const available = doctors.filter((doc: any) => scheduledDoctorIds.has(doc.id))
+    const offDuty = doctors.filter((doc: any) => !scheduledDoctorIds.has(doc.id))
+    setAvailableDoctors(available)
+    setOffDutyDoctors(offDuty)
+    if (selectedDoctor && !scheduledDoctorIds.has(selectedDoctor)) {
+      setSelectedDoctor("")
+      toast.warning("Selected doctor is off-duty on this date. Please choose another.")
+    }
+  }
+
+  // ═══════════════════════════════════════════════════════
   // QUEUE CONTROL ACTIONS
   // ═══════════════════════════════════════════════════════
 
@@ -252,35 +271,25 @@ export default function CompounderDashboard() {
     setActionLoading(apptId)
     const supabase = createClient()
     const { error } = await supabase.from("appointments").update({ status: newStatus }).eq("id", apptId)
-    if (error) {
-      toast.error(`${actionName} failed: ${error.message}`)
-    } else {
-      toast.success(`${actionName} successful`)
-      await loadData(supabase, clinicId)
-    }
+    if (error) { toast.error(`${actionName} failed: ${error.message}`) }
+    else { toast.success(`${actionName} successful`); await loadData(supabase, clinicId) }
     setActionLoading(null)
   }
 
   const callNextPatient = async () => {
-    // Find first waiting patient (ordered by token_number) for selected doctor filter
+    if (!clinicId) return
     const supabase = createClient()
+    const todayStr = getTodayDateString()
     let query = supabase.from("appointments")
       .select("id, token_number, patient_name")
       .eq("clinic_id", clinicId)
       .eq("status", "waiting")
-      .gte("created_at", new Date().toISOString().split('T')[0] + "T00:00:00")
+      .eq("appointment_date", todayStr)
       .order("token_number", { ascending: true })
       .limit(1)
-
-    if (queueDoctorFilter !== "all") {
-      query = query.eq("doctor_id", queueDoctorFilter)
-    }
-
+    if (queueDoctorFilter !== "all") query = query.eq("doctor_id", queueDoctorFilter)
     const { data, error } = await query
-    if (error || !data || data.length === 0) {
-      toast.error("No waiting patients to call")
-      return
-    }
+    if (error || !data || data.length === 0) { toast.error("No waiting patients to call"); return }
     const next = data[0]
     await updateAppointmentStatus(next.id, "in_consultation", `Called ${next.patient_name}`)
   }
@@ -306,39 +315,7 @@ export default function CompounderDashboard() {
   // ═══════════════════════════════════════════════════════
   // ADD PATIENT
   // ═══════════════════════════════════════════════════════
-    const checkDoctorAvailability = async (selectedDate: string) => {
-    if (!clinicId || !selectedDate) return
-    
-    const supabase = createClient()
-    
-    // Fetch roster for the selected date
-    const { data: rosterData, error } = await supabase
-      .from("roster")
-      .select("doctor_id, date, start_time")
-      .eq("clinic_id", clinicId)
-      .eq("date", selectedDate)
-    
-    if (error) {
-      console.error("Failed to fetch roster:", error)
-      return
-    }
-    
-    // Get doctor IDs who have roster on this date
-    const scheduledDoctorIds = new Set(rosterData?.map((r: any) => r.doctor_id) || [])
-    
-    // Split doctors into available and off-duty
-    const available = doctors.filter((doc: any) => scheduledDoctorIds.has(doc.id))
-    const offDuty = doctors.filter((doc: any) => !scheduledDoctorIds.has(doc.id))
-    
-    setAvailableDoctors(available)
-    setOffDutyDoctors(offDuty)
-    
-    // If currently selected doctor is off-duty, clear selection
-    if (selectedDoctor && !scheduledDoctorIds.has(selectedDoctor)) {
-      setSelectedDoctor("")
-      toast.warning("Selected doctor is off-duty on this date. Please choose another.")
-    }
-  }
+
   const handleAddPatient = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!clinicId || !selectedDoctor) { toast.error("Please select a doctor first"); return }
@@ -354,19 +331,17 @@ export default function CompounderDashboard() {
         clinic_id: clinicId, doctor_id: selectedDoctor,
         patient_name: patientForm.name.trim(), patient_phone: patientForm.phone.trim(),
         token_number: tokenNumber, status: "waiting", booking_fee_paid: false,
-        created_at: new Date(appointmentDate + "T00:00:00").toISOString(),
+        appointment_date: appointmentDate,
+        created_at: new Date().toISOString(),
       }
       if (patientForm.alt_phone?.trim()) insertData.patient_phone_alt = patientForm.alt_phone.trim()
       if (patientForm.complaint?.trim()) insertData.complaint = patientForm.complaint.trim()
 
       const { error } = await supabase.from("appointments").insert(insertData)
       if (error && error.message.includes("column")) {
-        const { error: retryErr } = await supabase.from("appointments").insert({
-          clinic_id: clinicId, doctor_id: selectedDoctor,
-          patient_name: patientForm.name.trim(), patient_phone: patientForm.phone.trim(),
-          token_number: tokenNumber, status: "waiting", booking_fee_paid: false,
-          created_at: new Date().toISOString(),
-        })
+        // Fallback if appointment_date column doesn't exist yet
+        delete insertData.appointment_date
+        const { error: retryErr } = await supabase.from("appointments").insert(insertData)
         if (retryErr) throw retryErr
       } else if (error) throw error
 
@@ -455,15 +430,9 @@ export default function CompounderDashboard() {
     return { label: "Off Duty", color: "text-slate-500", bg: "bg-slate-100", icon: "⚪" }
   }
 
-  // Sort appointments: waiting/in_consultation first (by token), then skipped, then others
   const sortedTodayAppointments = useMemo(() => {
     const statusOrder: Record<string, number> = {
-      'in_consultation': 0,
-      'waiting': 1,
-      'skipped': 2,
-      'booked': 3,
-      'completed': 4,
-      'cancelled': 5,
+      'in_consultation': 0, 'waiting': 1, 'skipped': 2, 'booked': 3, 'completed': 4, 'cancelled': 5,
     }
     return [...todayAppointments].sort((a: any, b: any) => {
       const ao = statusOrder[a.status] ?? 99
@@ -490,13 +459,11 @@ export default function CompounderDashboard() {
   )
   const skippedQueue = filteredDashboardQueue.filter((a: any) => a.status === "skipped")
 
-  // Next patient to call (first waiting for selected doctor filter)
   const nextPatient = useMemo(() => {
     const waiting = activeQueue.filter((a: any) => a.status === "waiting" || a.status === "booked")
     return waiting.length > 0 ? waiting[0] : null
   }, [activeQueue])
 
-  // Currently in consultation
   const currentPatient = useMemo(() => {
     return activeQueue.find((a: any) => a.status === "in_consultation") || null
   }, [activeQueue])
@@ -505,9 +472,11 @@ export default function CompounderDashboard() {
     let filtered = allAppointments
     if (bookingDate) {
       filtered = filtered.filter((a: any) => {
-        const d = new Date(a.created_at)
-        const key = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-        return key === bookingDate
+        const apptDate = a.appointment_date || (() => {
+          const d = new Date(a.created_at)
+          return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+        })()
+        return apptDate === bookingDate
       })
     }
     if (bookingDoctorFilter !== "all") filtered = filtered.filter((a: any) => a.doctor_id === bookingDoctorFilter)
@@ -658,12 +627,8 @@ export default function CompounderDashboard() {
 
         <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6 md:space-y-8">
 
-          {/* ═══════════════════════════════════════════════════════
-              DASHBOARD TAB
-          ═══════════════════════════════════════════════════════ */}
           {activeTab === "dashboard" && (
             <>
-              {/* Stats */}
               <div className="grid grid-cols-2 md:grid-cols-5 gap-3 md:gap-4">
                 <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]"><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-[var(--text-primary)]">{dashboardStats.total}</div><p className="text-xs text-[var(--text-secondary)] mt-1">Total Today</p></CardContent></Card>
                 <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]"><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-blue-600">{dashboardStats.waiting}</div><p className="text-xs text-[var(--text-secondary)] mt-1">Waiting</p></CardContent></Card>
@@ -672,7 +637,6 @@ export default function CompounderDashboard() {
                 <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]"><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-green-600">{dashboardStats.completed}</div><p className="text-xs text-[var(--text-secondary)] mt-1">Completed</p></CardContent></Card>
               </div>
 
-              {/* Doctor Status Strip */}
               <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]">
                 <CardHeader className="pb-3">
                   <CardTitle className="flex items-center gap-2 text-base"><Stethoscope className="h-4 w-4" style={{ color: primaryText }} /> Doctor Status Today</CardTitle>
@@ -710,11 +674,7 @@ export default function CompounderDashboard() {
                 </CardContent>
               </Card>
 
-              {/* ═══════════════════════════════════════════════════════
-                  QUEUE CONTROL PANEL
-              ═══════════════════════════════════════════════════════ */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                {/* Next Up Card */}
                 <Card className={`bg-[var(--bg-surface)] border-2 ${nextPatient ? 'border-blue-400' : 'border-[var(--border-default)] border-dashed'}`}>
                   <CardHeader className="pb-2">
                     <CardTitle className="flex items-center gap-2 text-base">
@@ -759,7 +719,6 @@ export default function CompounderDashboard() {
                   </CardContent>
                 </Card>
 
-                {/* Currently with Doctor Card */}
                 <Card className={`bg-[var(--bg-surface)] border-2 ${currentPatient ? 'border-orange-400' : 'border-[var(--border-default)] border-dashed'}`}>
                   <CardHeader className="pb-2">
                     <CardTitle className="flex items-center gap-2 text-base">
@@ -804,7 +763,6 @@ export default function CompounderDashboard() {
                 </Card>
               </div>
 
-              {/* Add Patient + Queue */}
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <Card className="lg:col-span-1 h-fit bg-[var(--bg-surface)] border-[var(--border-default)]">
                   <CardHeader>
@@ -814,46 +772,45 @@ export default function CompounderDashboard() {
                   <CardContent>
                     <form onSubmit={handleAddPatient} className="space-y-3">
                       <div>
-  <label className="text-xs font-medium text-[var(--text-secondary)]">Appointment Date *</label>
-  <Input 
-    type="date" 
-    value={appointmentDate} 
-    onChange={e => {
-      setAppointmentDate(e.target.value)
-      checkDoctorAvailability(e.target.value)
-    }}
-    min={getTodayDateString()}
-    max={(() => { const d = new Date(); d.setDate(d.getDate() + 90); return localDateKey(d) })()}
-    disabled={emergency}
-    className="h-9"
-  />
-</div>
-
-    <div>
-      <label className="text-xs font-medium text-[var(--text-secondary)]">Select Doctor *</label>
-      <select value={selectedDoctor} onChange={e => setSelectedDoctor(e.target.value)} required disabled={emergency || availableDoctors.length === 0}
-        className="w-full border border-[var(--border-default)] rounded-md px-3 py-2 text-sm bg-[var(--bg-surface)] text-[var(--text-primary)] disabled:bg-[var(--bg-subtle)]">
-        <option value="">-- Choose Doctor --</option>
-        {availableDoctors.map((doc: any) => {
-          const st = getDoctorStatusInfo(doc.id)
-          return (
-            <option key={doc.id} value={doc.id}>
-              {st.icon} {doc.name} {doc.specialty ? `(${doc.specialty})` : ""} — {st.label}
-            </option>
-          )
-        })}
-        {offDutyDoctors.map((doc: any) => (
-          <option key={doc.id} value={doc.id} disabled className="text-gray-400 opacity-50">
-            ⚪ {doc.name} {doc.specialty ? `(${doc.specialty})` : ""} — Off Duty
-          </option>
-        ))}
-      </select>
-      {offDutyDoctors.length > 0 && (
-        <p className="text-xs text-amber-600 mt-1">
-          ⚠️ {offDutyDoctors.length} doctor(s) off-duty on {formatDateDisplay(new Date(appointmentDate))}
-        </p>
-      )}
-    </div>
+                        <label className="text-xs font-medium text-[var(--text-secondary)]">Appointment Date *</label>
+                        <Input
+                          type="date"
+                          value={appointmentDate}
+                          onChange={e => {
+                            setAppointmentDate(e.target.value)
+                            checkDoctorAvailability(e.target.value)
+                          }}
+                          min={getTodayDateString()}
+                          max={(() => { const d = new Date(); d.setDate(d.getDate() + 90); return localDateKey(d) })()}
+                          disabled={emergency}
+                          className="h-9"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs font-medium text-[var(--text-secondary)]">Select Doctor *</label>
+                        <select value={selectedDoctor} onChange={e => setSelectedDoctor(e.target.value)} required disabled={emergency || availableDoctors.length === 0}
+                          className="w-full border border-[var(--border-default)] rounded-md px-3 py-2 text-sm bg-[var(--bg-surface)] text-[var(--text-primary)] disabled:bg-[var(--bg-subtle)]">
+                          <option value="">-- Choose Doctor --</option>
+                          {availableDoctors.map((doc: any) => {
+                            const st = getDoctorStatusInfo(doc.id)
+                            return (
+                              <option key={doc.id} value={doc.id}>
+                                {st.icon} {doc.name} {doc.specialty ? `(${doc.specialty})` : ""} — {st.label}
+                              </option>
+                            )
+                          })}
+                          {offDutyDoctors.map((doc: any) => (
+                            <option key={doc.id} value={doc.id} disabled className="text-gray-400 opacity-50">
+                              ⚪ {doc.name} {doc.specialty ? `(${doc.specialty})` : ""} — Off Duty
+                            </option>
+                          ))}
+                        </select>
+                        {offDutyDoctors.length > 0 && (
+                          <p className="text-xs text-amber-600 mt-1">
+                            ⚠️ {offDutyDoctors.length} doctor(s) off-duty on {formatDateDisplay(new Date(appointmentDate))}
+                          </p>
+                        )}
+                      </div>
                       <div>
                         <label className="text-xs font-medium text-[var(--text-secondary)]">Patient Name *</label>
                         <Input value={patientForm.name} onChange={e => setPatientForm({ ...patientForm, name: e.target.value })} placeholder="Full name" required disabled={emergency} />
@@ -926,7 +883,6 @@ export default function CompounderDashboard() {
                       </div>
                     ) : (
                       <div className="space-y-4">
-                        {/* Active Queue (waiting + in_consultation) */}
                         {activeQueue.length > 0 && (
                           <div>
                             <p className="text-xs font-semibold text-[var(--text-secondary)] mb-2 uppercase tracking-wide">Active Queue ({activeQueue.length})</p>
@@ -993,7 +949,6 @@ export default function CompounderDashboard() {
                           </div>
                         )}
 
-                        {/* Skipped/Absent Queue */}
                         {skippedQueue.length > 0 && (
                           <div>
                             <p className="text-xs font-semibold text-amber-700 mb-2 uppercase tracking-wide flex items-center gap-1">
@@ -1038,9 +993,6 @@ export default function CompounderDashboard() {
             </>
           )}
 
-          {/* ═══════════════════════════════════════════════════════
-              BOOKING DETAILS TAB
-          ═══════════════════════════════════════════════════════ */}
           {activeTab === "bookings" && (
             <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]">
               <CardHeader>
@@ -1058,9 +1010,11 @@ export default function CompounderDashboard() {
                       <option value="all">All Doctors ({filteredBookings.length})</option>
                       {doctors.map((doc: any) => {
                         const count = allAppointments.filter((a: any) => {
-                          const d = new Date(a.created_at)
-                          const key = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-                          return key === bookingDate && a.doctor_id === doc.id
+                          const apptDate = a.appointment_date || (() => {
+                            const d = new Date(a.created_at)
+                            return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+                          })()
+                          return apptDate === bookingDate && a.doctor_id === doc.id
                         }).length
                         return (
                           <option key={doc.id} value={doc.id}>{doc.name} ({count})</option>
@@ -1107,32 +1061,38 @@ export default function CompounderDashboard() {
                               (a.patient_phone || "").includes(q) ||
                               (String(a.token_number) || "").toLowerCase().includes(q)
                           })
-                          .map((a: any) => (
-                            <tr key={a.id} className="border-b border-[var(--border-subtle)] hover:bg-[var(--bg-subtle)]">
-                              <td className="py-2 px-3 font-bold" style={{ color: primaryText }}>
-                                {clinicData.token_prefix ? `${clinicData.token_prefix}-${a.token_number}` : a.token_number}
-                              </td>
-                              <td className="py-2 px-3 font-medium text-[var(--text-primary)]">{a.patient_name}</td>
-                              <td className="py-2 px-3 text-[var(--text-secondary)]">📞 {a.patient_phone || "—"}</td>
-                              <td className="py-2 px-3 text-[var(--text-secondary)]">{a.patient_phone_alt ? `📱 ${a.patient_phone_alt}` : "—"}</td>
-                              <td className="py-2 px-3 text-[var(--text-secondary)]">🩺 {a.doctors?.name || "—"}</td>
-                              <td className="py-2 px-3">
-                                <Badge className={
-                                  a.status === "completed" ? "bg-green-100 text-green-700" :
-                                  a.status === "in_consultation" ? "bg-orange-100 text-orange-700" :
-                                  a.status === "skipped" ? "bg-amber-100 text-amber-700" :
-                                  a.status === "cancelled" ? "bg-red-100 text-red-700" :
-                                  "bg-blue-100 text-blue-700"
-                                }>{a.status.replace('_', ' ')}</Badge>
-                              </td>
-                              <td className="py-2 px-3 text-xs text-[var(--text-tertiary)]">
-                                {new Date(a.created_at).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}
-                              </td>
-                              <td className="py-2 px-3 text-xs text-[var(--text-tertiary)]">
-                                {new Date(a.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                              </td>
-                            </tr>
-                          ))}
+                          .map((a: any) => {
+                            const apptDate = a.appointment_date || (() => {
+                              const d = new Date(a.created_at)
+                              return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+                            })()
+                            return (
+                              <tr key={a.id} className="border-b border-[var(--border-subtle)] hover:bg-[var(--bg-subtle)]">
+                                <td className="py-2 px-3 font-bold" style={{ color: primaryText }}>
+                                  {clinicData.token_prefix ? `${clinicData.token_prefix}-${a.token_number}` : a.token_number}
+                                </td>
+                                <td className="py-2 px-3 font-medium text-[var(--text-primary)]">{a.patient_name}</td>
+                                <td className="py-2 px-3 text-[var(--text-secondary)]">📞 {a.patient_phone || "—"}</td>
+                                <td className="py-2 px-3 text-[var(--text-secondary)]">{a.patient_phone_alt ? `📱 ${a.patient_phone_alt}` : "—"}</td>
+                                <td className="py-2 px-3 text-[var(--text-secondary)]">🩺 {a.doctors?.name || "—"}</td>
+                                <td className="py-2 px-3">
+                                  <Badge className={
+                                    a.status === "completed" ? "bg-green-100 text-green-700" :
+                                    a.status === "in_consultation" ? "bg-orange-100 text-orange-700" :
+                                    a.status === "skipped" ? "bg-amber-100 text-amber-700" :
+                                    a.status === "cancelled" ? "bg-red-100 text-red-700" :
+                                    "bg-blue-100 text-blue-700"
+                                  }>{a.status.replace('_', ' ')}</Badge>
+                                </td>
+                                <td className="py-2 px-3 text-xs text-[var(--text-tertiary)]">
+                                  {formatDateDisplay(new Date(apptDate))}
+                                </td>
+                                <td className="py-2 px-3 text-xs text-[var(--text-tertiary)]">
+                                  {new Date(a.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                </td>
+                              </tr>
+                            )
+                          })}
                       </tbody>
                     </table>
                   </div>
@@ -1141,9 +1101,6 @@ export default function CompounderDashboard() {
             </Card>
           )}
 
-          {/* ═══════════════════════════════════════════════════════
-              SETTINGS TABS
-          ═══════════════════════════════════════════════════════ */}
           {activeTab === "profile" && (
             <div className="max-w-2xl mx-auto">
               <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]">
