@@ -89,7 +89,7 @@ export default function CompounderDashboard() {
     const today = new Date(); today.setHours(0, 0, 0, 0)
     const todayStr = localDateKey(today)
 
-    // ✅ Variables declared BEFORE the array (this was the bug)
+    // ✅ Calculate today's date range
     const todayStart = new Date(today)
     const tomorrowStart = new Date(today)
     tomorrowStart.setDate(tomorrowStart.getDate() + 1)
