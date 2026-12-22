@@ -85,87 +85,95 @@ export default function CompounderDashboard() {
   const [actionLoading, setActionLoading] = useState<string | null>(null)
 
   const loadData = async (supabase: any, cId: string) => {
-    try {
-      const today = new Date(); today.setHours(0, 0, 0, 0)
-      const todayStr = localDateKey(today)
+  try {
+    const today = new Date(); today.setHours(0, 0, 0, 0)
+    const todayStr = localDateKey(today)
 
-      const results = await Promise.allSettled([
-        // Get today's appointments only (not future bookings)
-const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0)
-const tomorrowStart = new Date(todayStart); tomorrowStart.setDate(tomorrowStart.getDate() + 1)
+    // ✅ Variables declared BEFORE the array (this was the bug)
+    const todayStart = new Date(today)
+    const tomorrowStart = new Date(today)
+    tomorrowStart.setDate(tomorrowStart.getDate() + 1)
 
-        supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId)
-          .gte("created_at", todayStart.toISOString())
-          .lt("created_at", tomorrowStart.toISOString())
-          .order("created_at", { ascending: true }),
-        supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).order("created_at", { ascending: false }).limit(500),
-        supabase.from("clinics").select("*").eq("id", cId).single(),
-        supabase.from("doctors").select("id, name, specialty, consultation_fee, profile_picture, user_id").eq("clinic_id", cId).eq("is_active", true).order("name"),
-        supabase.from("doctor_daily_status").select("doctor_id, status").eq("clinic_id", cId).eq("date", todayStr),
-        supabase.from("roster").select("doctor_id, date, start_time").eq("clinic_id", cId).gte("date", todayStr).order("date", { ascending: true }),
-      ])
-      const todayAppts = results[0].status === 'fulfilled' ? results[0].value.data : []
-      const allAppts = results[1].status === 'fulfilled' ? results[1].value.data : []
-      const clinic = results[2].status === 'fulfilled' ? results[2].value.data : null
-      const docs = results[3].status === 'fulfilled' ? results[3].value.data : []
-      const statusData = results[4].status === 'fulfilled' ? results[4].value.data : []
-      const rosterData = results[5].status === 'fulfilled' ? results[5].value.data : []
+    const results = await Promise.allSettled([
+      // Query 1: TODAY only (not future bookings)
+      supabase.from("appointments").select("*, doctors(name)")
+        .eq("clinic_id", cId)
+        .gte("created_at", todayStart.toISOString())
+        .lt("created_at", tomorrowStart.toISOString())
+        .order("created_at", { ascending: true }),
+      // Query 2: all recent (for Booking Details)
+      supabase.from("appointments").select("*, doctors(name)")
+        .eq("clinic_id", cId).order("created_at", { ascending: false }).limit(500),
+      supabase.from("clinics").select("*").eq("id", cId).single(),
+      supabase.from("doctors").select("id, name, specialty, consultation_fee, profile_picture, user_id")
+        .eq("clinic_id", cId).eq("is_active", true).order("name"),
+      supabase.from("doctor_daily_status").select("doctor_id, status")
+        .eq("clinic_id", cId).eq("date", todayStr),
+      supabase.from("roster").select("doctor_id, date, start_time")
+        .eq("clinic_id", cId).gte("date", todayStr).order("date", { ascending: true }),
+    ])
+    const todayAppts = results[0].status === 'fulfilled' ? results[0].value.data : []
+    const allAppts = results[1].status === 'fulfilled' ? results[1].value.data : []
+    const clinic = results[2].status === 'fulfilled' ? results[2].value.data : null
+    const docs = results[3].status === 'fulfilled' ? results[3].value.data : []
+    const statusData = results[4].status === 'fulfilled' ? results[4].value.data : []
+    const rosterData = results[5].status === 'fulfilled' ? results[5].value.data : []
 
-      setTodayAppointments(todayAppts || [])
-      setAllAppointments(allAppts || [])
-      setDoctors(docs || [])
-      setRosters(rosterData || [])
+    setTodayAppointments(todayAppts || [])
+    setAllAppointments(allAppts || [])
+    setDoctors(docs || [])
+    setRosters(rosterData || [])
 
-      const nowMins = new Date().getHours() * 60 + new Date().getMinutes()
-      const statusMap: Record<string, { status: string; expected?: string }> = {}
-      const nextScheduleMap: Record<string, { date: string; time: string } | null> = {}
+    const nowMins = new Date().getHours() * 60 + new Date().getMinutes()
+    const statusMap: Record<string, { status: string; expected?: string }> = {}
+    const nextScheduleMap: Record<string, { date: string; time: string } | null> = {}
 
-      docs.forEach((doc: any) => {
-        const manual = statusData?.find((s: any) => s.doctor_id === doc.id)?.status
-        const todayRoster = rosterData?.find((r: any) => r.doctor_id === doc.id && r.date === todayStr)
+    docs.forEach((doc: any) => {
+      const manual = statusData?.find((s: any) => s.doctor_id === doc.id)?.status
+      const todayRoster = rosterData?.find((r: any) => r.doctor_id === doc.id && r.date === todayStr)
 
-        if (manual === 'arrived') statusMap[doc.id] = { status: 'arrived' }
-        else if (manual === 'left') statusMap[doc.id] = { status: 'left' }
-        else if (todayRoster) {
-          const [sh, sm] = todayRoster.start_time.split(':').map(Number)
-          const startMins = sh * 60 + sm
-          if (nowMins < startMins) statusMap[doc.id] = { status: 'expected', expected: todayRoster.start_time }
-          else statusMap[doc.id] = { status: 'late' }
-        } else {
-          statusMap[doc.id] = { status: 'off-duty' }
-        }
-
-        const upcoming = rosterData?.filter((r: any) => r.doctor_id === doc.id && r.date > todayStr)
-          .sort((a: any, b: any) => a.date.localeCompare(b.date))
-        nextScheduleMap[doc.id] = upcoming && upcoming.length > 0
-          ? { date: upcoming[0].date, time: upcoming[0].start_time }
-          : null
-      })
-      setDoctorStatus(statusMap)
-      setDoctorNextSchedule(nextScheduleMap)
-
-      if (clinic) {
-        setEmergency(!!clinic.emergency_mode)
-        const cTheme = clinic.compounder_theme || "purple"
-        const cSide = clinic.compounder_sidebar_theme || "slate"
-        setClinicData({
-          name: clinic.name || "", address: clinic.address || "",
-          token_prefix: clinic.token_prefix || "A", logo_url: clinic.logo_url || "",
-          require_booking_fee: clinic.require_booking_fee !== false,
-          is_transactional: clinic.is_transactional !== false,
-          compounder_theme: cTheme, compounder_sidebar_theme: cSide,
-        })
-        setThemeCompounder(cTheme as ThemeKey)
-        setSidebarCompounder(cSide as SidebarKey)
-        applyTheme(getPalette(cTheme))
-        applySidebarTheme(cSide as SidebarKey)
+      if (manual === 'arrived') statusMap[doc.id] = { status: 'arrived' }
+      else if (manual === 'left') statusMap[doc.id] = { status: 'left' }
+      else if (todayRoster) {
+        const [sh, sm] = todayRoster.start_time.split(':').map(Number)
+        const startMins = sh * 60 + sm
+        if (nowMins < startMins) statusMap[doc.id] = { status: 'expected', expected: todayRoster.start_time }
+        else statusMap[doc.id] = { status: 'late' }
+      } else {
+        statusMap[doc.id] = { status: 'off-duty' }
       }
-    } catch (error) {
-      console.error("❌ loadData error:", error)
-    } finally {
-      setLoading(false)
+
+      const upcoming = rosterData?.filter((r: any) => r.doctor_id === doc.id && r.date > todayStr)
+        .sort((a: any, b: any) => a.date.localeCompare(b.date))
+      nextScheduleMap[doc.id] = upcoming && upcoming.length > 0
+        ? { date: upcoming[0].date, time: upcoming[0].start_time }
+        : null
+    })
+    setDoctorStatus(statusMap)
+    setDoctorNextSchedule(nextScheduleMap)
+
+    if (clinic) {
+      setEmergency(!!clinic.emergency_mode)
+      const cTheme = clinic.compounder_theme || "purple"
+      const cSide = clinic.compounder_sidebar_theme || "slate"
+      setClinicData({
+        name: clinic.name || "", address: clinic.address || "",
+        token_prefix: clinic.token_prefix || "A", logo_url: clinic.logo_url || "",
+        require_booking_fee: clinic.require_booking_fee !== false,
+        is_transactional: clinic.is_transactional !== false,
+        compounder_theme: cTheme, compounder_sidebar_theme: cSide,
+      })
+      setThemeCompounder(cTheme as ThemeKey)
+      setSidebarCompounder(cSide as SidebarKey)
+      applyTheme(getPalette(cTheme))
+      applySidebarTheme(cSide as SidebarKey)
     }
+  } catch (error) {
+    console.error("❌ loadData error:", error)
+  } finally {
+    setLoading(false)
   }
+}
 
   useEffect(() => {
     const supabase = createClient()
