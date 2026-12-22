@@ -78,7 +78,7 @@ export default function CompounderDashboard() {
   })
 
   // Booking Details filters
-  const [bookingDate, setBookingDate] = useState<string>(getTodayDateString())
+  const [bookingDate, setBookingDate] = useState<string>("")
   const [bookingDoctorFilter, setBookingDoctorFilter] = useState<string>("all")
 
   const loadData = async (supabase: any, cId: string) => {
@@ -188,7 +188,9 @@ export default function CompounderDashboard() {
       const { data: platform } = await supabase.from("platform_settings").select("brand_logo_url").limit(1).single()
       if (platform?.brand_logo_url) setBrandLogo(platform.brand_logo_url)
 
-      await loadData(supabase, profile.clinic_id)
+      // Set default booking date safely on client side
+      if (!bookingDate) setBookingDate(getTodayDateString())
+        await loadData(supabase, profile.clinic_id)
       if (cancelled) return
 
       ch1 = supabase.channel(`appts-live-comp-${user.id}`)
