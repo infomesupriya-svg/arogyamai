@@ -90,7 +90,14 @@ export default function CompounderDashboard() {
       const todayStr = localDateKey(today)
 
       const results = await Promise.allSettled([
-        supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).gte("created_at", today.toISOString()).order("created_at", { ascending: true }),
+        // Get today's appointments only (not future bookings)
+const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0)
+const tomorrowStart = new Date(todayStart); tomorrowStart.setDate(tomorrowStart.getDate() + 1)
+
+        supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId)
+          .gte("created_at", todayStart.toISOString())
+          .lt("created_at", tomorrowStart.toISOString())
+          .order("created_at", { ascending: true }),
         supabase.from("appointments").select("*, doctors(name)").eq("clinic_id", cId).order("created_at", { ascending: false }).limit(500),
         supabase.from("clinics").select("*").eq("id", cId).single(),
         supabase.from("doctors").select("id, name, specialty, consultation_fee, profile_picture, user_id").eq("clinic_id", cId).eq("is_active", true).order("name"),
