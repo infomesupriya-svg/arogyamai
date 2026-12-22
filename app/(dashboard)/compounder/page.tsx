@@ -12,7 +12,8 @@ import {
   LogOut, Users, Activity, Clock, Menu, Loader2, Camera,
   KeyRound, Eye, EyeOff, ChevronDown, ChevronRight, Mail, Palette, Check,
   UserCircle, MoreVertical, Plus, Search, AlertTriangle, User, Phone,
-  Calendar, FileText, Stethoscope, CalendarDays, Filter
+  Calendar, FileText, Stethoscope, CalendarDays, Filter, Megaphone,
+  XCircle, RotateCcw, CheckCircle2, SkipForward, UserX
 } from "lucide-react"
 import { toast } from "sonner"
 import { THEME_PRESETS, SIDEBAR_PRESETS, getPalette, applyTheme, applySidebarTheme, type ThemeKey, type SidebarKey } from "@/lib/theme"
@@ -67,19 +68,18 @@ export default function CompounderDashboard() {
   const [doctorStatus, setDoctorStatus] = useState<Record<string, { status: string; expected?: string }>>({})
   const [doctorNextSchedule, setDoctorNextSchedule] = useState<Record<string, { date: string; time: string } | null>>({})
   const [rosters, setRosters] = useState<any[]>([])
-  const [allAppointments, setAllAppointments] = useState<any[]>([]) // all bookings (for booking details)
-  const [todayAppointments, setTodayAppointments] = useState<any[]>([]) // today only (for dashboard)
+  const [allAppointments, setAllAppointments] = useState<any[]>([])
+  const [todayAppointments, setTodayAppointments] = useState<any[]>([])
   const [searchQuery, setSearchQuery] = useState("")
-  const [selectedDoctor, setSelectedDoctor] = useState<string>("") // for add patient form
-  const [queueDoctorFilter, setQueueDoctorFilter] = useState<string>("all") // for dashboard queue
+  const [selectedDoctor, setSelectedDoctor] = useState<string>("")
+  const [queueDoctorFilter, setQueueDoctorFilter] = useState<string>("all")
   const [addingPatient, setAddingPatient] = useState(false)
   const [patientForm, setPatientForm] = useState({
     name: "", phone: "", alt_phone: "", age: "", gender: "Male", complaint: "",
   })
-
-  // Booking Details filters
   const [bookingDate, setBookingDate] = useState<string>("")
   const [bookingDoctorFilter, setBookingDoctorFilter] = useState<string>("all")
+  const [actionLoading, setActionLoading] = useState<string | null>(null)
 
   const loadData = async (supabase: any, cId: string) => {
     try {
@@ -106,7 +106,6 @@ export default function CompounderDashboard() {
       setDoctors(docs || [])
       setRosters(rosterData || [])
 
-      // Build doctor status map (today)
       const nowMins = new Date().getHours() * 60 + new Date().getMinutes()
       const statusMap: Record<string, { status: string; expected?: string }> = {}
       const nextScheduleMap: Record<string, { date: string; time: string } | null> = {}
@@ -126,9 +125,7 @@ export default function CompounderDashboard() {
           statusMap[doc.id] = { status: 'off-duty' }
         }
 
-        // Next upcoming roster (after today)
-        const upcoming = rosterData
-          ?.filter((r: any) => r.doctor_id === doc.id && r.date > todayStr)
+        const upcoming = rosterData?.filter((r: any) => r.doctor_id === doc.id && r.date > todayStr)
           .sort((a: any, b: any) => a.date.localeCompare(b.date))
         nextScheduleMap[doc.id] = upcoming && upcoming.length > 0
           ? { date: upcoming[0].date, time: upcoming[0].start_time }
@@ -184,13 +181,12 @@ export default function CompounderDashboard() {
       setCurrentEmail(profile.email || "")
       setMyProfile({ full_name: profile.full_name || "", phone: profile.phone || "", avatar_url: profile.avatar_url || "" })
       setClinicId(profile.clinic_id)
+      setBookingDate(getTodayDateString())
 
       const { data: platform } = await supabase.from("platform_settings").select("brand_logo_url").limit(1).single()
       if (platform?.brand_logo_url) setBrandLogo(platform.brand_logo_url)
 
-      // Set default booking date safely on client side
-      if (!bookingDate) setBookingDate(getTodayDateString())
-        await loadData(supabase, profile.clinic_id)
+      await loadData(supabase, profile.clinic_id)
       if (cancelled) return
 
       ch1 = supabase.channel(`appts-live-comp-${user.id}`)
@@ -225,6 +221,70 @@ export default function CompounderDashboard() {
       if (clockInterval) clearInterval(clockInterval)
     }
   }, [router])
+
+  // ═══════════════════════════════════════════════════════
+  // QUEUE CONTROL ACTIONS
+  // ═══════════════════════════════════════════════════════
+
+  const updateAppointmentStatus = async (apptId: string, newStatus: string, actionName: string) => {
+    if (!clinicId) return
+    setActionLoading(apptId)
+    const supabase = createClient()
+    const { error } = await supabase.from("appointments").update({ status: newStatus }).eq("id", apptId)
+    if (error) {
+      toast.error(`${actionName} failed: ${error.message}`)
+    } else {
+      toast.success(`${actionName} successful`)
+      await loadData(supabase, clinicId)
+    }
+    setActionLoading(null)
+  }
+
+  const callNextPatient = async () => {
+    // Find first waiting patient (ordered by token_number) for selected doctor filter
+    const supabase = createClient()
+    let query = supabase.from("appointments")
+      .select("id, token_number, patient_name")
+      .eq("clinic_id", clinicId)
+      .eq("status", "waiting")
+      .gte("created_at", new Date().toISOString().split('T')[0] + "T00:00:00")
+      .order("token_number", { ascending: true })
+      .limit(1)
+
+    if (queueDoctorFilter !== "all") {
+      query = query.eq("doctor_id", queueDoctorFilter)
+    }
+
+    const { data, error } = await query
+    if (error || !data || data.length === 0) {
+      toast.error("No waiting patients to call")
+      return
+    }
+    const next = data[0]
+    await updateAppointmentStatus(next.id, "in_consultation", `Called ${next.patient_name}`)
+  }
+
+  const skipPatient = async (appt: any) => {
+    if (!confirm(`Mark ${appt.patient_name} as absent? They will move to the bottom of the queue.`)) return
+    await updateAppointmentStatus(appt.id, "skipped", `${appt.patient_name} marked absent`)
+  }
+
+  const cancelPatient = async (appt: any) => {
+    if (!confirm(`Cancel booking for ${appt.patient_name}? This cannot be undone.`)) return
+    await updateAppointmentStatus(appt.id, "cancelled", `${appt.patient_name} cancelled`)
+  }
+
+  const restorePatient = async (appt: any) => {
+    await updateAppointmentStatus(appt.id, "waiting", `${appt.patient_name} restored to queue`)
+  }
+
+  const completePatient = async (appt: any) => {
+    await updateAppointmentStatus(appt.id, "completed", `${appt.patient_name} consultation completed`)
+  }
+
+  // ═══════════════════════════════════════════════════════
+  // ADD PATIENT
+  // ═══════════════════════════════════════════════════════
 
   const handleAddPatient = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -267,6 +327,10 @@ export default function CompounderDashboard() {
       setAddingPatient(false)
     }
   }
+
+  // ═══════════════════════════════════════════════════════
+  // PROFILE / PASSWORD / THEME
+  // ═══════════════════════════════════════════════════════
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -324,6 +388,10 @@ export default function CompounderDashboard() {
 
   const handleLogout = async () => { setUserMenu(false); const supabase = createClient(); await supabase.auth.signOut(); router.push("/login") }
 
+  // ═══════════════════════════════════════════════════════
+  // HELPERS & DERIVED DATA
+  // ═══════════════════════════════════════════════════════
+
   const getDoctorStatusInfo = (docId: string) => {
     const s = doctorStatus[docId]
     if (!s) return { label: "—", color: "text-slate-400", bg: "bg-slate-100", icon: "⚪" }
@@ -334,10 +402,27 @@ export default function CompounderDashboard() {
     return { label: "Off Duty", color: "text-slate-500", bg: "bg-slate-100", icon: "⚪" }
   }
 
-  // Dashboard queue: today's patients filtered by selected doctor
+  // Sort appointments: waiting/in_consultation first (by token), then skipped, then others
+  const sortedTodayAppointments = useMemo(() => {
+    const statusOrder: Record<string, number> = {
+      'in_consultation': 0,
+      'waiting': 1,
+      'skipped': 2,
+      'booked': 3,
+      'completed': 4,
+      'cancelled': 5,
+    }
+    return [...todayAppointments].sort((a: any, b: any) => {
+      const ao = statusOrder[a.status] ?? 99
+      const bo = statusOrder[b.status] ?? 99
+      if (ao !== bo) return ao - bo
+      return (a.token_number || 0) - (b.token_number || 0)
+    })
+  }, [todayAppointments])
+
   const filteredDashboardQueue = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
-    let filtered = todayAppointments
+    let filtered = sortedTodayAppointments
     if (queueDoctorFilter !== "all") filtered = filtered.filter((a: any) => a.doctor_id === queueDoctorFilter)
     if (q) filtered = filtered.filter((a: any) =>
       (a.patient_name || "").toLowerCase().includes(q) ||
@@ -345,9 +430,24 @@ export default function CompounderDashboard() {
       (String(a.token_number) || "").toLowerCase().includes(q)
     )
     return filtered
-  }, [todayAppointments, searchQuery, queueDoctorFilter])
+  }, [sortedTodayAppointments, searchQuery, queueDoctorFilter])
 
-  // Booking Details: filtered by date + doctor
+  const activeQueue = filteredDashboardQueue.filter((a: any) =>
+    a.status === "waiting" || a.status === "in_consultation" || a.status === "booked"
+  )
+  const skippedQueue = filteredDashboardQueue.filter((a: any) => a.status === "skipped")
+
+  // Next patient to call (first waiting for selected doctor filter)
+  const nextPatient = useMemo(() => {
+    const waiting = activeQueue.filter((a: any) => a.status === "waiting" || a.status === "booked")
+    return waiting.length > 0 ? waiting[0] : null
+  }, [activeQueue])
+
+  // Currently in consultation
+  const currentPatient = useMemo(() => {
+    return activeQueue.find((a: any) => a.status === "in_consultation") || null
+  }, [activeQueue])
+
   const filteredBookings = useMemo(() => {
     let filtered = allAppointments
     if (bookingDate) {
@@ -366,6 +466,7 @@ export default function CompounderDashboard() {
     waiting: todayAppointments.filter((a: any) => a.status === "waiting" || a.status === "booked").length,
     inConsult: todayAppointments.filter((a: any) => a.status === "in_consultation").length,
     completed: todayAppointments.filter((a: any) => a.status === "completed").length,
+    skipped: todayAppointments.filter((a: any) => a.status === "skipped").length,
   }), [todayAppointments])
 
   const compounderPalette = getPalette(clinicData.compounder_theme as ThemeKey)
@@ -510,14 +611,15 @@ export default function CompounderDashboard() {
           {activeTab === "dashboard" && (
             <>
               {/* Stats */}
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-3 md:gap-4">
                 <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]"><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-[var(--text-primary)]">{dashboardStats.total}</div><p className="text-xs text-[var(--text-secondary)] mt-1">Total Today</p></CardContent></Card>
                 <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]"><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-blue-600">{dashboardStats.waiting}</div><p className="text-xs text-[var(--text-secondary)] mt-1">Waiting</p></CardContent></Card>
                 <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]"><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-orange-600">{dashboardStats.inConsult}</div><p className="text-xs text-[var(--text-secondary)] mt-1">In Consult</p></CardContent></Card>
+                <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]"><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-amber-600">{dashboardStats.skipped}</div><p className="text-xs text-[var(--text-secondary)] mt-1">Absent</p></CardContent></Card>
                 <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]"><CardContent className="pt-4 md:pt-6 text-center"><div className="text-2xl md:text-3xl font-bold text-green-600">{dashboardStats.completed}</div><p className="text-xs text-[var(--text-secondary)] mt-1">Completed</p></CardContent></Card>
               </div>
 
-              {/* Doctor Status Strip — narrow horizontal cards */}
+              {/* Doctor Status Strip */}
               <Card className="bg-[var(--bg-surface)] border-[var(--border-default)]">
                 <CardHeader className="pb-3">
                   <CardTitle className="flex items-center gap-2 text-base"><Stethoscope className="h-4 w-4" style={{ color: primaryText }} /> Doctor Status Today</CardTitle>
@@ -533,9 +635,7 @@ export default function CompounderDashboard() {
                         const next = doctorNextSchedule[doc.id]
                         return (
                           <div key={doc.id} className="flex items-center gap-3 p-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] hover:shadow-sm transition-shadow">
-                            <div className={`h-10 w-10 rounded-full flex items-center justify-center text-lg flex-shrink-0 ${st.bg}`}>
-                              {st.icon}
-                            </div>
+                            <div className={`h-10 w-10 rounded-full flex items-center justify-center text-lg flex-shrink-0 ${st.bg}`}>{st.icon}</div>
                             <div className="min-w-0 flex-1">
                               <p className="font-semibold text-sm text-[var(--text-primary)] truncate">{doc.name}</p>
                               <p className="text-[11px] text-[var(--text-secondary)] truncate">{doc.specialty || "General"}</p>
@@ -556,6 +656,100 @@ export default function CompounderDashboard() {
                   )}
                 </CardContent>
               </Card>
+
+              {/* ═══════════════════════════════════════════════════════
+                  QUEUE CONTROL PANEL
+              ═══════════════════════════════════════════════════════ */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {/* Next Up Card */}
+                <Card className={`bg-[var(--bg-surface)] border-2 ${nextPatient ? 'border-blue-400' : 'border-[var(--border-default)] border-dashed'}`}>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="flex items-center gap-2 text-base">
+                      <Megaphone className="h-5 w-5 text-blue-600" /> Next Up
+                    </CardTitle>
+                    <CardDescription className="text-xs">First patient in queue — click to call</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    {nextPatient ? (
+                      <div className="space-y-3">
+                        <div className="flex items-center gap-4 p-3 bg-blue-50 dark:bg-blue-950/30 rounded-lg border border-blue-200 dark:border-blue-900">
+                          <div className="h-14 w-14 rounded-full flex items-center justify-center font-bold text-xl flex-shrink-0" style={{ backgroundColor: primaryBg, color: '#fff' }}>
+                            {clinicData.token_prefix ? `${clinicData.token_prefix}-${nextPatient.token_number}` : nextPatient.token_number}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="font-bold text-lg text-[var(--text-primary)] truncate">{nextPatient.patient_name}</p>
+                            <p className="text-sm text-[var(--text-secondary)] flex items-center gap-2">
+                              <Phone className="h-3 w-3" /> {nextPatient.patient_phone}
+                            </p>
+                            <p className="text-xs text-[var(--text-tertiary)] mt-1">
+                              🩺 {nextPatient.doctors?.name || "—"} {nextPatient.complaint && `• ${nextPatient.complaint}`}
+                            </p>
+                          </div>
+                        </div>
+                        <Button onClick={callNextPatient} disabled={!!actionLoading || emergency}
+                          className="w-full h-12 text-white font-semibold text-base"
+                          style={{ backgroundColor: primaryBg }}>
+                          {actionLoading === nextPatient.id ? (
+                            <><Loader2 className="mr-2 h-5 w-5 animate-spin" /> Calling...</>
+                          ) : (
+                            <><Megaphone className="mr-2 h-5 w-5" /> 📢 Call This Patient</>
+                          )}
+                        </Button>
+                      </div>
+                    ) : (
+                      <div className="text-center py-8 text-[var(--text-secondary)]">
+                        <Users className="h-12 w-12 mx-auto mb-3 opacity-30" />
+                        <p className="font-medium">No patients waiting</p>
+                        <p className="text-xs mt-1">Add a patient or wait for new bookings</p>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+
+                {/* Currently with Doctor Card */}
+                <Card className={`bg-[var(--bg-surface)] border-2 ${currentPatient ? 'border-orange-400' : 'border-[var(--border-default)] border-dashed'}`}>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="flex items-center gap-2 text-base">
+                      <Stethoscope className="h-5 w-5 text-orange-600" /> Currently with Doctor
+                    </CardTitle>
+                    <CardDescription className="text-xs">Patient in consultation right now</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    {currentPatient ? (
+                      <div className="space-y-3">
+                        <div className="flex items-center gap-4 p-3 bg-orange-50 dark:bg-orange-950/30 rounded-lg border border-orange-200 dark:border-orange-900">
+                          <div className="h-14 w-14 rounded-full flex items-center justify-center font-bold text-xl flex-shrink-0 animate-pulse" style={{ backgroundColor: '#ea580c', color: '#fff' }}>
+                            {clinicData.token_prefix ? `${clinicData.token_prefix}-${currentPatient.token_number}` : currentPatient.token_number}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="font-bold text-lg text-[var(--text-primary)] truncate">{currentPatient.patient_name}</p>
+                            <p className="text-sm text-[var(--text-secondary)] flex items-center gap-2">
+                              <Phone className="h-3 w-3" /> {currentPatient.patient_phone}
+                            </p>
+                            <p className="text-xs text-[var(--text-tertiary)] mt-1">
+                              🩺 {currentPatient.doctors?.name || "—"}
+                            </p>
+                          </div>
+                        </div>
+                        <Button onClick={() => completePatient(currentPatient)} disabled={!!actionLoading}
+                          className="w-full h-12 text-white font-semibold text-base bg-green-600 hover:bg-green-700">
+                          {actionLoading === currentPatient.id ? (
+                            <><Loader2 className="mr-2 h-5 w-5 animate-spin" /> Completing...</>
+                          ) : (
+                            <><CheckCircle2 className="mr-2 h-5 w-5" /> ✅ Mark Consultation Complete</>
+                          )}
+                        </Button>
+                      </div>
+                    ) : (
+                      <div className="text-center py-8 text-[var(--text-secondary)]">
+                        <Stethoscope className="h-12 w-12 mx-auto mb-3 opacity-30" />
+                        <p className="font-medium">No patient in consultation</p>
+                        <p className="text-xs mt-1">Call the next patient to start</p>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              </div>
 
               {/* Add Patient + Queue */}
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -620,7 +814,6 @@ export default function CompounderDashboard() {
                 <Card className="lg:col-span-2 bg-[var(--bg-surface)] border-[var(--border-default)]">
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2 text-base"><Users className="h-5 w-5" style={{ color: primaryText }} /> Today's Patient Queue</CardTitle>
-                    {/* Doctor filter tabs */}
                     <div className="flex gap-2 mt-3 overflow-x-auto pb-1">
                       <button onClick={() => setQueueDoctorFilter("all")}
                         className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all ${queueDoctorFilter === "all" ? "text-white shadow-sm" : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"}`}
@@ -651,37 +844,113 @@ export default function CompounderDashboard() {
                       <div className="text-center py-12 text-[var(--text-secondary)]">
                         <Users className="h-12 w-12 mx-auto mb-3 opacity-30" />
                         <p className="font-medium">{searchQuery ? "No patients match your search" : "No patients in queue yet"}</p>
-                        <p className="text-xs mt-1">Add a patient using the form to get started</p>
                       </div>
                     ) : (
-                      <div className="space-y-2 max-h-[600px] overflow-y-auto">
-                        {filteredDashboardQueue.map((a: any) => {
-                          const statusColors: Record<string, string> = {
-                            waiting: "bg-blue-100 text-blue-700",
-                            booked: "bg-blue-100 text-blue-700",
-                            in_consultation: "bg-orange-100 text-orange-700",
-                            completed: "bg-green-100 text-green-700",
-                            cancelled: "bg-red-100 text-red-700",
-                          }
-                          return (
-                            <div key={a.id} className="flex items-center justify-between p-3 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-subtle)] gap-2">
-                              <div className="flex items-center gap-3 flex-1 min-w-0">
-                                <div className="h-10 w-10 rounded-full flex items-center justify-center font-bold text-sm flex-shrink-0" style={{ backgroundColor: primaryLight, color: primaryText }}>
-                                  {clinicData.token_prefix ? `${clinicData.token_prefix}-${a.token_number}` : a.token_number}
-                                </div>
-                                <div className="flex-1 min-w-0">
-                                  <p className="font-medium text-[var(--text-primary)] text-sm truncate">{a.patient_name}</p>
-                                  <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)] mt-0.5 flex-wrap">
-                                    <span className="flex items-center gap-1">📞 {a.patient_phone}</span>
-                                    {a.patient_phone_alt && <span className="flex items-center gap-1">📱 {a.patient_phone_alt}</span>}
-                                    {a.doctors?.name && <span style={{ color: primaryText }}>• 🩺 {a.doctors.name}</span>}
+                      <div className="space-y-4">
+                        {/* Active Queue (waiting + in_consultation) */}
+                        {activeQueue.length > 0 && (
+                          <div>
+                            <p className="text-xs font-semibold text-[var(--text-secondary)] mb-2 uppercase tracking-wide">Active Queue ({activeQueue.length})</p>
+                            <div className="space-y-2">
+                              {activeQueue.map((a: any) => {
+                                const isInConsult = a.status === "in_consultation"
+                                const isNext = nextPatient?.id === a.id
+                                return (
+                                  <div key={a.id} className={`p-3 rounded-lg border gap-2 flex items-center justify-between ${
+                                    isInConsult ? "bg-orange-50 border-orange-300 dark:bg-orange-950/30" :
+                                    isNext ? "bg-blue-50 border-blue-300 dark:bg-blue-950/30 ring-2 ring-blue-400" :
+                                    "bg-[var(--bg-subtle)] border-[var(--border-subtle)]"
+                                  }`}>
+                                    <div className="flex items-center gap-3 flex-1 min-w-0">
+                                      <div className={`h-10 w-10 rounded-full flex items-center justify-center font-bold text-sm flex-shrink-0 ${
+                                        isInConsult ? "bg-orange-500 text-white animate-pulse" :
+                                        isNext ? "bg-blue-600 text-white" :
+                                        ""
+                                      }`} style={!isInConsult && !isNext ? { backgroundColor: primaryLight, color: primaryText } : undefined}>
+                                        {clinicData.token_prefix ? `${clinicData.token_prefix}-${a.token_number}` : a.token_number}
+                                      </div>
+                                      <div className="flex-1 min-w-0">
+                                        <p className="font-medium text-[var(--text-primary)] text-sm truncate">{a.patient_name}</p>
+                                        <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)] mt-0.5 flex-wrap">
+                                          <span className="flex items-center gap-1">📞 {a.patient_phone}</span>
+                                          {a.patient_phone_alt && <span className="flex items-center gap-1">📱 {a.patient_phone_alt}</span>}
+                                          {a.doctors?.name && <span style={{ color: primaryText }}>• 🩺 {a.doctors.name}</span>}
+                                        </div>
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center gap-1.5 flex-shrink-0">
+                                      <Badge className={
+                                        a.status === "in_consultation" ? "bg-orange-100 text-orange-700" :
+                                        a.status === "booked" ? "bg-blue-100 text-blue-700" :
+                                        "bg-blue-100 text-blue-700"
+                                      }>{a.status.replace('_', ' ')}</Badge>
+                                      {!isInConsult && (
+                                        <>
+                                          <Button size="sm" variant="outline" onClick={() => updateAppointmentStatus(a.id, "in_consultation", `Called ${a.patient_name}`)}
+                                            disabled={!!actionLoading} className="h-8 text-xs bg-orange-600 hover:bg-orange-700 text-white border-orange-600">
+                                            {actionLoading === a.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <><Phone className="h-3 w-3 mr-1" /> Call</>}
+                                          </Button>
+                                          <Button size="sm" variant="outline" onClick={() => skipPatient(a)}
+                                            disabled={!!actionLoading} className="h-8 text-xs text-amber-700 border-amber-300 hover:bg-amber-50">
+                                            {actionLoading === a.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <><SkipForward className="h-3 w-3 mr-1" /> Absent</>}
+                                          </Button>
+                                          <Button size="sm" variant="outline" onClick={() => cancelPatient(a)}
+                                            disabled={!!actionLoading} className="h-8 text-xs text-red-700 border-red-300 hover:bg-red-50">
+                                            {actionLoading === a.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <><XCircle className="h-3 w-3 mr-1" /> Cancel</>}
+                                          </Button>
+                                        </>
+                                      )}
+                                      {isInConsult && (
+                                        <Button size="sm" onClick={() => completePatient(a)}
+                                          disabled={!!actionLoading} className="h-8 text-xs bg-green-600 hover:bg-green-700 text-white">
+                                          {actionLoading === a.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <><CheckCircle2 className="h-3 w-3 mr-1" /> Complete</>}
+                                        </Button>
+                                      )}
+                                    </div>
+                                  </div>
+                                )
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Skipped/Absent Queue */}
+                        {skippedQueue.length > 0 && (
+                          <div>
+                            <p className="text-xs font-semibold text-amber-700 mb-2 uppercase tracking-wide flex items-center gap-1">
+                              <UserX className="h-3 w-3" /> Absent / Skipped ({skippedQueue.length}) — Click Restore to rejoin queue
+                            </p>
+                            <div className="space-y-2">
+                              {skippedQueue.map((a: any) => (
+                                <div key={a.id} className="p-3 rounded-lg border border-dashed border-amber-300 bg-amber-50/50 dark:bg-amber-950/20 gap-2 flex items-center justify-between opacity-80">
+                                  <div className="flex items-center gap-3 flex-1 min-w-0">
+                                    <div className="h-10 w-10 rounded-full flex items-center justify-center font-bold text-sm flex-shrink-0 bg-amber-200 text-amber-800">
+                                      {clinicData.token_prefix ? `${clinicData.token_prefix}-${a.token_number}` : a.token_number}
+                                    </div>
+                                    <div className="flex-1 min-w-0">
+                                      <p className="font-medium text-[var(--text-primary)] text-sm truncate line-through">{a.patient_name}</p>
+                                      <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)] mt-0.5 flex-wrap">
+                                        <span>📞 {a.patient_phone}</span>
+                                        {a.doctors?.name && <span>• 🩺 {a.doctors.name}</span>}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-1.5 flex-shrink-0">
+                                    <Badge className="bg-amber-100 text-amber-700">Absent</Badge>
+                                    <Button size="sm" variant="outline" onClick={() => restorePatient(a)}
+                                      disabled={!!actionLoading} className="h-8 text-xs text-green-700 border-green-300 hover:bg-green-50">
+                                      {actionLoading === a.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <><RotateCcw className="h-3 w-3 mr-1" /> Restore</>}
+                                    </Button>
+                                    <Button size="sm" variant="outline" onClick={() => cancelPatient(a)}
+                                      disabled={!!actionLoading} className="h-8 text-xs text-red-700 border-red-300 hover:bg-red-50">
+                                      {actionLoading === a.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <><XCircle className="h-3 w-3 mr-1" /> Cancel</>}
+                                    </Button>
                                   </div>
                                 </div>
-                              </div>
-                              <Badge className={statusColors[a.status] || "bg-slate-100 text-slate-700"}>{a.status.replace('_', ' ')}</Badge>
+                              ))}
                             </div>
-                          )
-                        })}
+                          </div>
+                        )}
                       </div>
                     )}
                   </CardContent>
@@ -698,8 +967,6 @@ export default function CompounderDashboard() {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-base"><FileText className="h-5 w-5" style={{ color: primaryText }} /> Booking Details</CardTitle>
                 <CardDescription className="text-[var(--text-secondary)]">Filter bookings by date and doctor</CardDescription>
-
-                {/* Filters */}
                 <div className="flex flex-col sm:flex-row gap-3 mt-4 p-4 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-subtle)]">
                   <div className="flex-1">
                     <label className="text-xs font-medium text-[var(--text-secondary)] mb-1 flex items-center gap-1"><Calendar className="h-3 w-3" /> Date</label>
@@ -736,7 +1003,6 @@ export default function CompounderDashboard() {
                   <div className="text-center py-12 text-[var(--text-secondary)]">
                     <FileText className="h-12 w-12 mx-auto mb-3 opacity-30" />
                     <p className="font-medium">No bookings found</p>
-                    <p className="text-xs mt-1">Try a different date or doctor filter</p>
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
@@ -772,9 +1038,13 @@ export default function CompounderDashboard() {
                               <td className="py-2 px-3 text-[var(--text-secondary)]">{a.patient_phone_alt ? `📱 ${a.patient_phone_alt}` : "—"}</td>
                               <td className="py-2 px-3 text-[var(--text-secondary)]">🩺 {a.doctors?.name || "—"}</td>
                               <td className="py-2 px-3">
-                                <Badge className={a.status === "completed" ? "bg-green-100 text-green-700" : a.status === "in_consultation" ? "bg-orange-100 text-orange-700" : "bg-blue-100 text-blue-700"}>
-                                  {a.status.replace('_', ' ')}
-                                </Badge>
+                                <Badge className={
+                                  a.status === "completed" ? "bg-green-100 text-green-700" :
+                                  a.status === "in_consultation" ? "bg-orange-100 text-orange-700" :
+                                  a.status === "skipped" ? "bg-amber-100 text-amber-700" :
+                                  a.status === "cancelled" ? "bg-red-100 text-red-700" :
+                                  "bg-blue-100 text-blue-700"
+                                }>{a.status.replace('_', ' ')}</Badge>
                               </td>
                               <td className="py-2 px-3 text-xs text-[var(--text-tertiary)]">
                                 {new Date(a.created_at).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}
