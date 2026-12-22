@@ -78,6 +78,9 @@ export default function CompounderDashboard() {
     name: "", phone: "", alt_phone: "", age: "", gender: "Male", complaint: "",
   })
   const [bookingDate, setBookingDate] = useState<string>("")
+  const [appointmentDate, setAppointmentDate] = useState<string>("")
+  const [availableDoctors, setAvailableDoctors] = useState<any[]>([])
+  const [offDutyDoctors, setOffDutyDoctors] = useState<any[]>([])
   const [bookingDoctorFilter, setBookingDoctorFilter] = useState<string>("all")
   const [actionLoading, setActionLoading] = useState<string | null>(null)
 
@@ -182,6 +185,9 @@ export default function CompounderDashboard() {
       setMyProfile({ full_name: profile.full_name || "", phone: profile.phone || "", avatar_url: profile.avatar_url || "" })
       setClinicId(profile.clinic_id)
       setBookingDate(getTodayDateString())
+      setAppointmentDate(getTodayDateString())
+      // Initial availability check for today
+      setTimeout(() => checkDoctorAvailability(getTodayDateString()), 100)
 
       const { data: platform } = await supabase.from("platform_settings").select("brand_logo_url").limit(1).single()
       if (platform?.brand_logo_url) setBrandLogo(platform.brand_logo_url)
@@ -285,7 +291,39 @@ export default function CompounderDashboard() {
   // ═══════════════════════════════════════════════════════
   // ADD PATIENT
   // ═══════════════════════════════════════════════════════
-
+    const checkDoctorAvailability = async (selectedDate: string) => {
+    if (!clinicId || !selectedDate) return
+    
+    const supabase = createClient()
+    
+    // Fetch roster for the selected date
+    const { data: rosterData, error } = await supabase
+      .from("roster")
+      .select("doctor_id, date, start_time")
+      .eq("clinic_id", clinicId)
+      .eq("date", selectedDate)
+    
+    if (error) {
+      console.error("Failed to fetch roster:", error)
+      return
+    }
+    
+    // Get doctor IDs who have roster on this date
+    const scheduledDoctorIds = new Set(rosterData?.map((r: any) => r.doctor_id) || [])
+    
+    // Split doctors into available and off-duty
+    const available = doctors.filter((doc: any) => scheduledDoctorIds.has(doc.id))
+    const offDuty = doctors.filter((doc: any) => !scheduledDoctorIds.has(doc.id))
+    
+    setAvailableDoctors(available)
+    setOffDutyDoctors(offDuty)
+    
+    // If currently selected doctor is off-duty, clear selection
+    if (selectedDoctor && !scheduledDoctorIds.has(selectedDoctor)) {
+      setSelectedDoctor("")
+      toast.warning("Selected doctor is off-duty on this date. Please choose another.")
+    }
+  }
   const handleAddPatient = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!clinicId || !selectedDoctor) { toast.error("Please select a doctor first"); return }
@@ -295,14 +333,13 @@ export default function CompounderDashboard() {
     setAddingPatient(true)
     const supabase = createClient()
     try {
-      const todayStr = getTodayDateString()
-      const tokenNumber = await getNextSequentialToken(clinicId, selectedDoctor, todayStr)
+      const tokenNumber = await getNextSequentialToken(clinicId, selectedDoctor, appointmentDate)
 
       const insertData: any = {
         clinic_id: clinicId, doctor_id: selectedDoctor,
         patient_name: patientForm.name.trim(), patient_phone: patientForm.phone.trim(),
         token_number: tokenNumber, status: "waiting", booking_fee_paid: false,
-        created_at: new Date().toISOString(),
+        created_at: new Date(appointmentDate + "T00:00:00").toISOString(),
       }
       if (patientForm.alt_phone?.trim()) insertData.patient_phone_alt = patientForm.alt_phone.trim()
       if (patientForm.complaint?.trim()) insertData.complaint = patientForm.complaint.trim()
@@ -318,7 +355,8 @@ export default function CompounderDashboard() {
         if (retryErr) throw retryErr
       } else if (error) throw error
 
-      toast.success(`✅ Patient added — Token: ${formatToken(tokenNumber, clinicData.token_prefix)}`)
+      const isToday = appointmentDate === getTodayDateString()
+      toast.success(`✅ Patient added for ${isToday ? "today" : formatDateDisplay(new Date(appointmentDate))} — Token: ${formatToken(tokenNumber, clinicData.token_prefix)}`)
       setPatientForm({ name: "", phone: "", alt_phone: "", age: "", gender: "Male", complaint: "" })
       await loadData(supabase, clinicId)
     } catch (err: any) {
@@ -761,20 +799,46 @@ export default function CompounderDashboard() {
                   <CardContent>
                     <form onSubmit={handleAddPatient} className="space-y-3">
                       <div>
-                        <label className="text-xs font-medium text-[var(--text-secondary)]">Select Doctor *</label>
-                        <select value={selectedDoctor} onChange={e => setSelectedDoctor(e.target.value)} required disabled={emergency}
-                          className="w-full border border-[var(--border-default)] rounded-md px-3 py-2 text-sm bg-[var(--bg-surface)] text-[var(--text-primary)] disabled:bg-[var(--bg-subtle)]">
-                          <option value="">-- Choose Doctor --</option>
-                          {doctors.map((doc: any) => {
-                            const st = getDoctorStatusInfo(doc.id)
-                            return (
-                              <option key={doc.id} value={doc.id}>
-                                {st.icon} {doc.name} {doc.specialty ? `(${doc.specialty})` : ""} — {st.label}
-                              </option>
-                            )
-                          })}
-                        </select>
-                      </div>
+  <label className="text-xs font-medium text-[var(--text-secondary)]">Appointment Date *</label>
+  <Input 
+    type="date" 
+    value={appointmentDate} 
+    onChange={e => {
+      setAppointmentDate(e.target.value)
+      checkDoctorAvailability(e.target.value)
+    }}
+    min={getTodayDateString()}
+    max={(() => { const d = new Date(); d.setDate(d.getDate() + 90); return localDateKey(d) })()}
+    disabled={emergency}
+    className="h-9"
+  />
+</div>
+
+    <div>
+      <label className="text-xs font-medium text-[var(--text-secondary)]">Select Doctor *</label>
+      <select value={selectedDoctor} onChange={e => setSelectedDoctor(e.target.value)} required disabled={emergency || availableDoctors.length === 0}
+        className="w-full border border-[var(--border-default)] rounded-md px-3 py-2 text-sm bg-[var(--bg-surface)] text-[var(--text-primary)] disabled:bg-[var(--bg-subtle)]">
+        <option value="">-- Choose Doctor --</option>
+        {availableDoctors.map((doc: any) => {
+          const st = getDoctorStatusInfo(doc.id)
+          return (
+            <option key={doc.id} value={doc.id}>
+              {st.icon} {doc.name} {doc.specialty ? `(${doc.specialty})` : ""} — {st.label}
+            </option>
+          )
+        })}
+        {offDutyDoctors.map((doc: any) => (
+          <option key={doc.id} value={doc.id} disabled className="text-gray-400 opacity-50">
+            ⚪ {doc.name} {doc.specialty ? `(${doc.specialty})` : ""} — Off Duty
+          </option>
+        ))}
+      </select>
+      {offDutyDoctors.length > 0 && (
+        <p className="text-xs text-amber-600 mt-1">
+          ⚠️ {offDutyDoctors.length} doctor(s) off-duty on {formatDateDisplay(new Date(appointmentDate))}
+        </p>
+      )}
+    </div>
                       <div>
                         <label className="text-xs font-medium text-[var(--text-secondary)]">Patient Name *</label>
                         <Input value={patientForm.name} onChange={e => setPatientForm({ ...patientForm, name: e.target.value })} placeholder="Full name" required disabled={emergency} />
